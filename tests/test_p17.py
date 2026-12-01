@@ -38,8 +38,8 @@ def _walk(chapter, *, strong_all=True, deep_turns=None):
             if kind == "episode":
                 if B.episode_done_reason(ep, store, chapter, subs) or (deep_turns and n >= deep_turns):
                     break
-            elif (n == 1 and not B.sweep_followup_allowed(store, chapter, subs, ep)) or (n == 2 and not B.short_wrap_ok(store, chapter, subs, ep)) or n >= 3:
-                break
+            elif (n == 1 and not B.sweep_followup_allowed(store, chapter, subs, ep)) or n >= B.SHORT_CASE_MAX_TURNS:
+                break      # (P18) 짧은 사례는 균일하게 여는 답 + 꼬리 답
         labels = [{"sub": s, "strength": "strong", "quote": "x" * 9} for s in subs[:3]] if strong_all else []
         store = B.close_episode(store, chapter, ep, "done" if kind == "episode" else "sweep_done", labels, subs)
         cases.append((kind, sub, n))
@@ -62,15 +62,15 @@ def test_p17_own_question_ledger_rules(monkeypatch):
     assert "실행력" not in B.unasked(store, "performance_management", _subs("performance_management"))      # 종전: strong 매핑만으로 물은 것이 된다
     monkeypatch.setenv("FM_COACH_V2", "1")
     assert B.own_mode() is True and B.chapter_budget("people_management") == 27 and B.chapter_budget("performance_management") == 18
-    assert B.episode_max("performance_management") == 2 and B.RESERVE_PER_UNASKED == 2 and B.SHORT_CASE_MAX_TURNS == 3
+    assert B.episode_max("performance_management") == 2 and B.RESERVE_PER_UNASKED == 2 and B.SHORT_CASE_MAX_TURNS == 2
     # 2. 자기 질문 원장 — strong 매핑은 적지 않는다. 분석이 읽는 asked_subs·covered 는 종전대로 적힌다
     assert B.own_asked(store, "performance_management") == ["목표설정 및 공유"]
     assert "실행력" in B.unasked(store, "performance_management", _subs("performance_management"))
     assert "실행력" in store["asked_subs"]["performance_management"] and "실행력" in store["covered"]["performance_management"]
     assert B.plan_after_episode(store, "performance_management", _subs("performance_management")) != B.STATE_CLOSE
-    # 3. 다섯 영역 — 매핑이 strong 을 넓게 줘도 모든 하위역량이 자기 질문을 받은 뒤에만 닫힌다. 앞 두 사례는 상한(6턴)까지, 그 뒤는 짧게(2~3턴). 예산 안
+    # 3. 다섯 영역 — 매핑이 strong 을 넓게 줘도 모든 하위역량이 자기 질문을 받은 뒤에만 닫힌다. 앞 두 사례는 상한(6턴)까지, 그 뒤는 짧게(P18: 균일 2턴). 예산 안
     want = {"organization_management": (16, [6, 6, 2, 2]), "performance_management": (18, [6, 6, 2, 2, 2]),
-            "people_management": (27, [6, 6, 3, 2, 2, 2, 2, 2, 2]), "work_management": (18, [6, 6, 2, 2, 2]), "self_management": (16, [6, 6, 3])}
+            "people_management": (27, [6, 6, 2, 2, 2, 2, 2, 2, 2]), "work_management": (18, [6, 6, 2, 2, 2]), "self_management": (16, [6, 6, 2])}
     for ch in chapters:
         store, cases = _walk(ch)
         subs = _subs(ch)
@@ -78,9 +78,9 @@ def test_p17_own_question_ledger_rules(monkeypatch):
         assert [k for k, _s, _n in cases] == ["episode", "episode"] + ["sweep"] * (len(subs) - 2), ch
         assert [s for _k, s, _n in cases] == subs, ch                                               # 정의 순서대로 하나씩
         assert [n for _k, _s, n in cases] == want[ch][1] and B.bei_turns(store, ch) <= want[ch][0] == B.chapter_budget(ch), (ch, cases)
-    # 4. 깊은 사례가 일찍 끝나면 남은 턴은 짧은 사례의 마무리 답(세 번째 답)으로 간다 — '남은 예산 − 예약'이 1 이상일 때만
+    # 4. (P18) 깊은 사례가 일찍 끝나 턴이 남아도 짧은 사례는 2턴 — 앞쪽 짧은 사례가 여유를 먼저 쓰지 않는다(마무리 질문은 깊은 사례에만)
     store, cases = _walk("performance_management", deep_turns=4)
-    assert [n for _k, _s, n in cases] == [4, 4, 3, 3, 3] and B.bei_turns(store, "performance_management") == 17
+    assert [n for _k, _s, n in cases] == [4, 4, 2, 2, 2] and B.bei_turns(store, "performance_management") == 14 and not hasattr(B, "short_wrap_ok")
     # 5. 예약 — 자기 질문을 아직 받지 않은 하위역량 하나당 2턴. 진행 중인 사례는 '남은 예산 − 예약'이 0이 되면 닫힌다
     subs = _subs("performance_management")
     store, ep = B.new_episode({}, "performance_management", subs[0], None)
@@ -97,12 +97,11 @@ def test_p17_own_question_ledger_rules(monkeypatch):
     assert B.sweep_promote_decision(store, "performance_management", subs, sw, incident=True) is None
     store2 = {"bei_turns": {"performance_management": 15}, "anchored_subs": {"performance_management": subs[:4]}}      # 남은 3, 미질문 1(예약 2)
     assert B.sweep_followup_allowed(store2, "performance_management", subs, sw) is True
-    assert B.short_wrap_ok(store2, "performance_management", subs, {**sw, "leader_turns": 2}) is True
-    store2["bei_turns"]["performance_management"] = 16                                               # 남은 2 = 예약 2 → 여유 0
-    assert B.short_wrap_ok(store2, "performance_management", subs, {**sw, "leader_turns": 2}) is False
-    assert B.short_wrap_ok(store2, "performance_management", subs, {**sw, "leader_turns": 2, "wrap_asked": 1}) is False
+    store2["bei_turns"]["performance_management"] = 16                                               # 남은 2 = 예약 2 → 여유 0: 꼬리 질문도 내지 않는다
+    assert B.sweep_followup_allowed(store2, "performance_management", subs, sw) is False
+    assert B.sweep_followup_allowed(store2, "performance_management", subs, {**sw, "leader_turns": 2}) is False
     monkeypatch.delenv("FM_COACH_V2", raising=False)
-    assert B.short_wrap_ok(store2, "performance_management", subs, {**sw, "leader_turns": 2}) is False and B.own_mode() is False
+    assert B.own_mode() is False
 
 
 def test_p17_single_tail_line_and_handler_wiring(monkeypatch):
@@ -133,9 +132,9 @@ def test_p17_single_tail_line_and_handler_wiring(monkeypatch):
     assert asyncio.run(V.render_s(llm, **kw))[1] == "llm" and line not in llm.calls[0]["system_instruction"]
     # 턴 핸들러 — 짧은 사례의 흐름(여는 답 → 꼬리 질문 → 여유가 있으면 마무리 질문 → 닫음)과 한 번뿐이라는 표시
     src = inspect.getsource(D._submit_message_phase3a)
-    assert "elif _bei.own_mode():" in src and '_tm["bei"] = "short_tail"' in src and "_bei.short_wrap_ok(_store, chapter, _all_subs_b, _ep)" in src
-    assert '_single_v2 = mode_v2 == "mid" and _bei.own_mode() and ep_v2.get("kind") == "sweep"' in src and src.count("single_tail=_single_v2") == 2
-    assert '"short_wrap": _tm.get("short_wrap")' in src
+    assert "elif _bei.own_mode():" in src and '_tm["bei"] = "short_tail"' in src and "short_wrap_ok" not in src      # (P18) 짧은 사례에는 마무리 질문이 없다
+    assert '_single_v2 = mode_v2 == "mid" and _bei.own_mode() and (ep_v2.get("kind") == "sweep" or ep_v2.get("repeat_of") is not None)' in src
+    assert src.count("single_tail=_single_v2") == 2
     # 회귀 도구 — 자기 질문을 받은 하위역량 수 / 전체, 다섯 영역 실행
     reg = (ROOT / "tools/regression_check.py").read_text(encoding="utf-8")
     assert '"own_missing_n"' in reg and 'ap.add_argument("--all-chapters"' in reg
@@ -190,5 +189,77 @@ def test_p17_stub_route_every_sub_gets_own_question(client: TestClient, seed_dat
     eps = B.episodes(store, ch)
     assert sum(1 for e in eps if e.get("kind") == "episode" and int(e.get("leader_turns") or 0) >= 3) <= 2
     short = [e for e in eps if e.get("kind") == "sweep"]
-    assert short and all(not e.get("promote") and int(e.get("leader_turns") or 0) <= B.SHORT_CASE_MAX_TURNS for e in short), short
+    assert short and all(not e.get("promote") and int(e.get("leader_turns") or 0) <= B.SHORT_CASE_MAX_TURNS == 2 for e in short), short
+    # (P18) 리더가 앞에서 말한 일을 다시 꺼내도 다른 일을 청하지 않는다 — 받아들이고 질문 하나 뒤에 닫는다
+    rep_eps = [e for e in eps if e.get("repeat_of") is not None]
+    assert all(not e.get("repeat_asked") and e.get("status") in ("sweep_done", "no_case") for e in rep_eps), rep_eps
+    assert not [g for g in (store.get("guard_log") or []) if g.get("bei") == "repeat_ask"]
     assert {e.get("opener_sub") for e in eps} == set(subs)                                              # 하위역량마다 자기 사례(질문)가 하나씩 열렸다
+
+
+def test_p18_one_ask_repeat_accept_and_wrap_rules(monkeypatch):
+    """(2026-12-01 P18) 꼬리 질문은 한 턴 한 물음(리더 본인이 직접 한 말·행동 먼저) · 같은 일을 다시 꺼내면 받아들이고 지금 하위역량의 눈으로 질문 하나 ·
+    마무리 턴의 이해 확인은 핵심 행동 하나만, 빠진 것을 말하는 표현 없이."""
+    from diag_project.routes import diagnoses as D
+    from diag_project.services import coach_v2 as V
+
+    class _LLM:
+        def __init__(self, outs):
+            self.outs, self.calls = list(outs), []
+
+        async def _generate_with_retry(self, **kw):
+            self.calls.append(kw)
+            return self.outs.pop(0)
+    monkeypatch.delenv("FM_LLM_STUB", raising=False)
+    # 1. 지시문 — P17 에서 덧붙인 줄을 뺐다. 한 문장에 두 가지를 묶지 않는다 · 먼저 물을 것은 리더 본인이 직접 한 말·행동
+    for build in (V.build_system_s, V.build_system):
+        mid = build("mid", "Lucas", single_tail=True)
+        assert "꼬리 질문을 이번 한 번만 할 수 있다" in mid and "그 한 번으로" not in mid
+        assert "한 문장에 두 가지를 이어 묻지 않는다" in mid and "한 문장으로 묶지 않는다" in mid and "먼저 물을 것은 리더 본인이 직접 한 말·행동이다" in mid
+        assert "앞에서 이미 들려준 일을 다시 꺼냈다" not in mid and "앞에서 이미 들려준 일을 다시 꺼냈다" in build("mid", "Lucas", prior=True)
+        assert "되풀이해 간추리지 않는다" in build("mid", "Lucas", prior=True) and "다른 일을 들려 달라고 청하지 않는다" in build("mid", "Lucas", prior=True)
+        for sysm in (mid, build("mid", "Lucas", prior=True), build("wrap", "Lucas")):
+            assert not re.findall(r"[\"“]([^\"”]{6,})[\"”]", sysm) and "그 건은 들었습니다" not in sysm and "하시기로" not in sysm
+    wrap = V.build_system_s("wrap", "Lucas")
+    assert "핵심 행동 하나만" in wrap and "무엇이 확인되지 않았는지를 적지 않는다" in wrap and "기억나지 않는다거나 모른다고 답한 것" in wrap
+    assert "바로 앞 질문과 같은 것" in wrap and "일어나지 않은 일을 가정한 것" in wrap
+    wrap_h = V.build_system("wrap", "Lucas")
+    assert "핵심 행동 하나만" in wrap_h and "무엇이 확인되지 않았는지는 이 문장에 적지 않는다" in wrap_h and "바로 앞 질문과 같은 것을 다시 묻지 않는다" in wrap_h
+    # 2. 같은 일을 다시 꺼낸 경우 — 앞에서 그 일에 대해 한 말을 입력으로 넘긴다
+    case = [("model", "평가 결과를 두고 팀원과 마주 앉으신 적이 있습니까?"), ("user", "아까 말씀드린 그 일에서요, 납기가 늦은 건을 표로 정리해 보여 줬습니다.")]
+    kw = dict(mode="mid", chapter="performance_management", sub_name="성과평가 및 피드백", case=case, persona_name="Lucas")
+    good = "그 표를 보여 준 뒤 팀원에게는 어떤 말을 건네셨습니까?"
+    prior = "작년 연말 평가에서 한 팀원에게 낮은 등급을 줬습니다. 분기별로 늦은 건을 표로 정리했습니다."
+    llm = _LLM([good])
+    assert asyncio.run(V.render_s(llm, single_tail=True, prior=prior, **kw)) == (good, "llm")
+    assert "앞에서 이미 들은 같은 일" in llm.calls[0]["prompt"] and "분기별로 늦은 건을 표로 정리했습니다" in llm.calls[0]["prompt"]
+    assert "앞에서 이미 들려준 일을 다시 꺼냈다" in llm.calls[0]["system_instruction"]
+    llm = _LLM([good])
+    assert asyncio.run(V.render(llm, coach_said=[], prior=prior, **kw)) == (good, "llm") and "앞에서 이미 들은 같은 일" in llm.calls[0]["prompt"]
+    llm = _LLM([good])
+    assert asyncio.run(V.render_s(llm, **kw))[1] == "llm" and "앞에서 이미 들은 같은 일" not in llm.calls[0]["prompt"]
+    # 3. 한 턴 두 물음 — 기록에 남긴다(세션 집계). 이것만으로 다시 쓰지는 않는다
+    bundle = "그 표를 보여 주셨을 때 팀원은 어떻게 반응했고, 리더님은 그 자리에서 무엇을 하셨습니까?"
+    llm, meta = _LLM([bundle]), {}
+    assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (bundle, "llm") and meta["two_asks"] == 1 and len(llm.calls) == 1
+    llm, meta = _LLM([good]), {}
+    assert asyncio.run(V.render_s(llm, meta=meta, **kw))[1] == "llm" and "two_asks" not in meta
+    # 4. 마무리 턴 — 이해 확인에 빠진 것을 말하는 표현이 있으면 한 번 다시 쓰고, 그래도 그러면 이해 확인을 뺀다
+    wkw = dict(kw, mode="wrap", coach_said=[])
+    note = V.WRAP_NOTICES["formal"][0]
+    tq = "그 뒤 그 팀원의 납기는 어떻게 달라졌습니까?"
+    meta_sum = "면담 뒤 팀원이 어떻게 달라졌는지는 아직 비어 있다고 이해했습니다."
+    one = "늦은 건을 표로 정리해 평가 이유를 설명하신 것으로 이해했습니다."
+    llm, meta = _LLM([f"{meta_sum} {tq}", f"{one} {tq}"]), {}
+    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{one} {note} {tq}", "llm_retry") and meta["rewrite"] == "sum_meta"
+    assert "무엇이 확인되지 않았는지를 말하는 표현" in llm.calls[1]["prompt"]
+    llm, meta = _LLM([f"{meta_sum} {tq}"] * 2), {}
+    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{note} {tq}", "llm_retry") and meta["sum_drop"] == "sum_meta" and meta["parts"] == "23"
+    assert V.summary_issue([meta_sum]) == "sum_meta" and V.summary_issue([one]) is None
+    llm, meta = _LLM([f"{meta_sum} {tq}"] * 2), {}
+    assert asyncio.run(V.render(llm, meta=meta, asked=["beyond", "team"], result_filled=False, **wkw)) == (f"{note} {tq}", "llm_retry") and meta["sum_drop"] == "sum_meta"
+    # 5. 턴 핸들러 — 새 방식에서는 다른 일을 청하지 않고 받아들인다. 질문 하나 뒤(리더 턴 둘)에 닫는다. 판정 전에 시작한 호출은 쓰지 않는다
+    src = inspect.getsource(D._submit_message_phase3a)
+    assert '_v2_prior["text"] = _closed_r.get(_rep_tag) or ""' in src and "if not _v2_on and not _ep.get(\"repeat_asked\"):" in src
+    assert 'elif _v2_on and _ep.get("repeat_of") is not None and not _ep.get("repeat_asked") and int(_ep.get("leader_turns") or 0) >= 2:' in src
+    assert src.count("prior=_prior_v2") == 2 and 'if _v2_prior["text"] is not None:' in src

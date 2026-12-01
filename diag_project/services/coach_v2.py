@@ -135,11 +135,21 @@ _BAN_INNER = "- 수준 이름, 하위역량 이름, 무엇을 채웠고 무엇�
 _COMMON_BAN = _BAN_BASE + "- 예·아니오로 답할 수 있는 질문은 쓰지 않는다.\n" + _BAN_INNER
 
 
-SINGLE_TAIL_LINE = "- 이 일에서는 꼬리 질문을 이번 한 번만 할 수 있다. 그 한 번으로 리더 본인이 한 행동이 드러나야 한다.\n"      # (P17) 짧은 사례
+# (P17 → P18) 짧은 사례 — 꼬리 질문이 한 번뿐이라는 사실만 알린다. P17 에서 덧붙였던 '그 한 번으로 리더 본인이 한 행동이 드러나야 한다'는 뺐다
+#   (p17 시뮬: 꼬리 질문 10개 가운데 6개가 '팀원 반응 + 리더가 한 일'을 한 문장에 묶었다 — 한 턴 두 물음 18건).
+SINGLE_TAIL_LINE = "- 이 일에서는 꼬리 질문을 이번 한 번만 할 수 있다.\n"
+# (P18) 한 턴 한 물음 — 먼저 물을 것은 리더 본인이 직접 한 말·행동
+ONE_ASK_LINE = ("- 물음은 하나다. 한 문장에 두 가지를 이어 묻지 않는다 — 한 일과 그 뒤의 일, 리더가 한 것과 상대가 한 것을 한 문장으로 묶지 않는다.\n"
+                "- 먼저 물을 것은 리더 본인이 직접 한 말·행동이다. 그것이 이미 드러났을 때에만 다른 것을 묻는다.\n")
+# (P18) 리더가 앞에서 말한 일을 다시 꺼냈을 때 — 받아들이고, 지금 하위역량의 눈으로 그 일에서 질문 하나
+PRIOR_LINE = ("- 리더가 앞에서 이미 들려준 일을 다시 꺼냈다. 그 일을 그대로 받아들이고, 지금 다루는 하위역량의 눈으로 그 일에서 아직 듣지 못한 것 하나를 묻는다. "
+              "이미 들은 내용을 되풀이해 간추리지 않는다. 다른 일을 들려 달라고 청하지 않는다.\n")
+# (P18) 마무리 턴의 이해 확인에 넣지 않는 말 — 무엇이 비어 있다·확인되지 않았다·아직 듣지 못했다
+_SUM_META_RE = re.compile(r"비어\s*있|빠져\s*있|확인(이|은|되지)?\s*(안|않|못)|아직\s*(듣지|확인|나오지|드러나지)|듣지\s*못|남아\s*있")
 
 
 def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, target: str = "beyond",
-                 asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False) -> str:
+                 asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False, prior: bool = False) -> str:
     """team_q — 사례 중간 턴에서 팀의 방식이 됐는지·팀 밖으로 이어졌는지를 고를 수 있는 턴인가(그 사례의 세 번째 중간 턴부터 — team_question_allowed).
     target — 마무리 턴에서 물을 것(코드가 정한다 — wrap_target): 'result'(결과) | 'beyond'(팀 밖으로 이어졌는지) | 'team'(팀의 방식이 됐는지).
     asked — (P16-2) 이 사례에서 이미 물은 것('team' · 'beyond'). 물은 것은 고를 수 있는 물음에서 뺀다.
@@ -162,8 +172,8 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
             head.replace("이 사례에서", "이 일에서")      # 마무리 턴 지시문에는 '사례'라는 낱말을 쓰지 않는다(모델이 '이 사례에서 …'로 옮겨 써 린트에 걸렸다 — p16v2d)
             + "이 턴은 지금 듣고 있는 일에 대해 코치가 하는 마지막 말입니다. 두 토막을 이 순서로 씁니다.\n\n"
             "[첫째 토막]\n"
-            "- 리더가 이 일에서 한 것의 요지만 한 문장, 스무 어절 이하로 적고, 코치가 그렇게 이해했다는 말로 맺는다. 확실히 들었다고 단정하지 않는다.\n"
-            "- 한 일을 차례로 늘어놓지 않는다. 쉼표나 이음말로 여러 토막을 잇지 않고, 가장 큰 줄기 하나만 적는다.\n"
+            "- 리더가 이 일에서 한 핵심 행동 하나만 짧은 한 문장(스무 어절 이하)으로 적고, 코치가 그렇게 이해했다는 말로 맺는다. 확실히 들었다고 단정하지 않는다.\n"
+            "- 한 일을 차례로 늘어놓지 않는다. 쉼표나 이음말로 여러 토막을 잇지 않는다. 무엇을 듣지 못했는지, 무엇이 확인되지 않았는지는 이 문장에 적지 않는다.\n"
             "- 리더가 한 말로만 쓴다. 평가·칭찬·짐작을 보태지 않는다.\n\n"
             "[둘째 토막]\n"
             "- 아직 확인되지 않은 것 하나를 짧게 묻는 질문 한 문장(열다섯 어절 이하). 이야기를 넓게 청하는 질문이 아니라 빠진 것을 확인하는 질문이다. "
@@ -173,7 +183,7 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
             "앞의 두 코치 턴과 같은 말로 끝내지 않는다.\n\n"
             "[무엇을 묻는가]\n"
             + ask
-            + "- 리더가 이미 답한 것, 모른다거나 기억나지 않는다고 답한 것은 묻지 않는다. 이미 들은 것을 다시 확인하지 않는다.\n"
+            + "- 리더가 이미 답한 것, 모른다거나 기억나지 않는다고 답한 것은 묻지 않는다. 이미 들은 것을 다시 확인하지 않는다. 바로 앞 질문과 같은 것을 다시 묻지 않는다.\n"
             "- 그래서 물을 것이 없으면 첫째 토막만 쓰고 끝낸다. 닫는다거나 다음으로 넘어간다는 말은 쓰지 않는다.\n\n"
             "[그 밖]\n"
             "- 두 토막 밖의 문장은 쓰지 않는다. 하나만 더 확인하겠다고 알리는 말은 두 토막 사이에 따로 들어가므로 쓰지 않는다. "
@@ -190,6 +200,7 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
         "들은 것을 다시 전하는 말(그렇게 들었다는 말, 리더가 그렇게 말했다는 말)로 시작하지 않는다.\n"
         "- 리더의 답에서 가져오는 말은 짚을 대목을 가리키는 명사구 하나, 네 어절 이하다.\n"
         + (SINGLE_TAIL_LINE if single_tail else "")
+        + (PRIOR_LINE if prior else "")
         + "- 그 밖의 설명·머리말·번호·따옴표는 쓰지 않는다.\n\n"
     ) + ((
         "[더 물을 것이 없을 때]\n"
@@ -224,7 +235,7 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
         + pick
         + "[질문 꼴]\n"
         "- 넓게 묻는 열린 질문을 먼저 쓴다. 사실 하나만 묻는 질문은 꼭 필요할 때만 쓴다.\n"
-        "- 물음은 하나다. 한 문장에 두 가지를 이어 묻지 않는다.\n"
+        + ONE_ASK_LINE +
         "- 무엇을·어떻게·왜를 직접 묻는 말로 끝낸다. 해 줄 수 있는지 허락을 구하는 말로 끝내지 않는다. 둘 가운데 고르게 하지 않는다.\n"
         "- 앞의 두 코치 턴과 같은 말로 끝내지 않는다.\n\n"
         "[금지]\n"
@@ -232,8 +243,14 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
     )
 
 
+def _prior_block(prior: str | None) -> str:
+    """(P18) 리더가 다시 꺼낸 일에 대해 앞에서 한 말 — 여기서 답한 것은 다시 묻지 않게 입력으로 준다."""
+    t = re.sub(r"\s+", " ", (prior or "").strip())[:1500]
+    return f"[앞에서 이미 들은 같은 일 — 리더가 그때 한 말. 여기서 답한 것은 다시 묻지 않는다]\n{t}\n\n" if t else ""
+
+
 def build_user(*, chapter: str, sub_name: str | None, case: list[tuple[str, str]], coach_said: list[str], missing: list[str] | None = None,
-               note: str | None = None, with_missing: bool = True) -> str:
+               note: str | None = None, with_missing: bool = True, prior: str | None = None) -> str:
     """with_missing — '아직 덜 들은 것'(칸 이름) 줄을 넣는가. 마무리 턴에만 넣는다(P16-2 판정 — 사례 중간 턴에서는 질문이 칸 순서로 끌려갔다)."""
     from diag_project.data.competencies import COMPETENCY_FRAMEWORK
     comp = COMPETENCY_FRAMEWORK.get(chapter) or {}
@@ -245,7 +262,8 @@ def build_user(*, chapter: str, sub_name: str | None, case: list[tuple[str, str]
         f"[수준 기준 — 코치만 보는 자료]\n{level_block(chapter, sub_name)}\n\n"
         + (f"[이 사례에서 아직 덜 들은 것 — 코치만 보는 자료]\n{', '.join(missing) if missing else '(없음)'}\n\n" if with_missing else "")
         + f"[이 영역에서 코치가 이미 한 말]\n{said}\n\n"
-        f"[이 사례의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n"
+        + _prior_block(prior)
+        + f"[이 사례의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n"
         + (f"[다시 쓰기] {note}\n\n" if note else "")
         + "이제 코치가 할 말을 씁니다."
     )
@@ -335,6 +353,8 @@ RETRY_NOTES = {
     "two_q": "앞서 쓴 것에는 질문 문장이 둘이었다. 질문은 한 문장만 쓴다.",
     "sum_long": "앞서 쓴 첫째 토막은 길었다. 요지만 한 문장, 스무 어절 이하로 쓴다.",
     "sum_parts": "앞서 쓴 첫째 토막은 한 일을 여러 토막으로 이어 늘어놓았다. 가장 큰 줄기 하나만 한 문장, 스무 어절 이하로 쓴다.",
+    # (P18)
+    "sum_meta": "앞서 쓴 첫 문장에는 무엇을 듣지 못했는지, 무엇이 확인되지 않았는지를 말하는 표현이 들어 있었다. 리더가 한 핵심 행동 하나만 적고 그렇게 이해했다는 말로 맺는다.",
 }
 
 
@@ -382,6 +402,8 @@ def summary_issue(body: list[str] | None) -> str | None:
         return None
     if len(body) > 1 or len(body[0].split()) > SUMMARY_MAX_EOJEOL:
         return "sum_long"
+    if _SUM_META_RE.search(body[0]):
+        return "sum_meta"      # (P18) 무엇이 비어 있다·확인되지 않았다는 말이 이해 확인에 들어 있다
     return "sum_parts" if summary_parts(body[0]) > SUMMARY_MAX_PARTS else None
 
 
@@ -632,7 +654,7 @@ def check(text: str | None, *, mode: str, persona_name: str | None, leader_texts
 async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: list[tuple[str, str]], coach_said: list[str], missing: list[str] | None = None,
                  persona_name: str | None = None, trace: list | None = None, meta: dict | None = None, mid_n: int = 0,
                  result_filled: bool = True, beyond_n: int = 0, asked: tuple[str, ...] | list[str] | set[str] = (),
-                 can_close: bool = False, single_tail: bool = False) -> tuple[str | None, str]:
+                 can_close: bool = False, single_tail: bool = False, prior: str | None = None) -> tuple[str | None, str]:
     """(코치 턴 | None, 기록). 기록 'llm' | 'llm_retry' | 'llm_first'(다시 쓴 것이 떨어져 처음 것을 씀) | 'close'(모델이 더 물을 것이 없다고 냄) |
     'stub' | 'skip:none_left' | 'miss:<사유>'.
     호출 오류·확인 탈락·다시 쓸 것(turn_issues) 가운데 무엇이든 걸리면 한 번만 다시 부른다(턴당 합쳐 한 번 — 걸린 것이 여럿이면 사유를 함께 넘긴다).
@@ -662,14 +684,15 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
         meta["target"] = target
     can_close = bool(can_close) and mode == "mid"
     system = build_system(mode, persona_name, team_q=team_question_allowed(mid_n), target=target or "beyond", asked=asked, can_close=can_close,
-                          single_tail=(single_tail and mode == "mid"))      # (P17) 짧은 사례의 꼬리 질문은 한 번뿐이라는 사실을 알린다
+                          single_tail=(single_tail and mode == "mid"), prior=bool(prior) and mode == "mid")      # (P17) 짧은 사례의 꼬리 질문은 한 번뿐이라는 사실을 알린다
     notice = pick_notice(persona_name, coach_said) if mode == "wrap" else None
     leader_texts = [t for r, t in case if r == "user"]
     last_answer = leader_texts[-1] if leader_texts else ""
     prev_coach = list(coach_said or [])[-PREV_END_TURNS:]
     why, note, first = "empty", None, None
     for attempt in (0, 1):
-        user = build_user(chapter=chapter, sub_name=sub_name, case=case, coach_said=coach_said, missing=missing, note=note, with_missing=(mode == "wrap"))
+        user = build_user(chapter=chapter, sub_name=sub_name, case=case, coach_said=coach_said, missing=missing, note=note, with_missing=(mode == "wrap"),
+                          prior=(prior if mode == "mid" else None))
         try:
             out = await llm._generate_with_retry(prompt=user, system_instruction=system, max_tokens=MAX_TOKENS, thinking_budget=0,
                                                  call_type=f"coach_v2_{mode}", temperature=0.4)
@@ -751,7 +774,7 @@ def _finish(text: str, info: dict, issues: list[str] | str | None, how: str, met
         if ai in left and mode == "wrap":
             meta["again_dropped"] = ai
             return None, f"miss:{ai}"
-    for si in ("sum_long", "sum_parts"):
+    for si in ("sum_long", "sum_parts", "sum_meta"):
         if si in left and mode == "wrap":
             body = " ".join(body_s)
             if body and text.startswith(body):
@@ -775,6 +798,7 @@ def _finish(text: str, info: dict, issues: list[str] | str | None, how: str, met
         meta["asks"] = sorted(kinds)
     if mode == "wrap" and "beyond" in kinds:
         meta["beyond"] = 1
+    _note_two_asks(text, meta)
     return text, how
 
 
@@ -889,8 +913,9 @@ S_CLOSE_LINE = "- 이 일에 대해 충분히 들었으면 질문 대신 [닫음
 S_KIND = {
     "mid": (
         "[이번 턴 — 지금 다루는 일의 중간]\n"
-        "- 질문은 하나다. 리더가 방금 한 답의 구체적인 대목 하나를 짚어 이야기를 청한다.\n"
-        "- 무엇을 물을지: 리더 본인의 행동·판단, 사람(팀원·상대)과의 과정, 결과의 크기, 그 방식이 팀에 남았는지와 팀 밖으로 이어졌는지 — "
+        "- 리더가 방금 한 답의 구체적인 대목 하나를 짚어 이야기를 청한다.\n"
+        + ONE_ASK_LINE
+        + "- 그다음에 물을 것: 리더의 판단, 사람(팀원·상대)과의 과정, 결과의 크기, 그 방식이 팀에 남았는지와 팀 밖으로 이어졌는지 — "
         "이 가운데 지금까지 가장 덜 드러난 것.\n"
         "- 반응은 꼭 어울릴 때만 붙인다. 붙인다면 리더가 쓰지 않은 말로 짧게, 상황의 어려움을 알아주거나 뜻을 한마디로 짚는다. "
         "바로 앞 코치 턴에 반응이 있었으면 이번에는 질문만 쓴다. 평가와 칭찬은 하지 않는다.\n"
@@ -898,7 +923,10 @@ S_KIND = {
     ),
     "wrap": (
         "[이번 턴 — 지금 다루는 일의 마무리]\n"
-        "- 이해한 요지를 한 문장(스무 어절 이하)으로 적고, 이어서 확인할 것 하나를 짧게 묻는 질문을 쓴다.\n"
+        "- 먼저 이해한 것을 짧은 한 문장(스무 어절 이하)으로 적는다. 리더가 한 핵심 행동 하나만 담고, 그렇게 이해했다는 말로 맺는다.\n"
+        "- 그 문장에는 무엇을 듣지 못했는지, 무엇이 확인되지 않았는지를 적지 않는다.\n"
+        "- 이어서 아직 확인되지 않은 것 하나를 짧게 묻는 질문을 쓴다. 물음은 하나다.\n"
+        "- 묻지 않는 것: 리더가 기억나지 않는다거나 모른다고 답한 것 · 이 일에서 이미 물은 것(바로 앞 질문과 같은 것 포함) · 일어나지 않은 일을 가정한 것.\n"
         "- 하나만 더 확인하겠다고 알리는 말은 두 문장 사이에 따로 들어가므로 쓰지 않는다.\n"
         "- 수준 기준은 코치만 보는 자료다. 수준 이름이나 하위역량 이름은 말하지 않는다.\n"
         "- 물을 것이 없으면 [닫음] 이라고만 쓴다.\n"
@@ -936,15 +964,16 @@ def _sonnet_model() -> str:
     return ANALYSIS_MODEL      # 호출 계층이 분석용 표지를 보고 Sonnet 으로 바꾼다(llm_provider.resolve_model)
 
 
-def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False) -> str:
+def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False, prior: bool = False) -> str:
     """P16-3 실험의 지시문 — kind 'mid' | 'wrap' | 'rapport' | 'align'. 닫음 표지를 쓰는 길은 사례 중간 턴에서 can_close 일 때만 열어 준다(P16-2 조건 그대로)."""
     from diag_project.services.persona_register import register_hint
-    body = S_KIND[kind] + (S_CLOSE_LINE if (kind == "mid" and can_close) else "") + (SINGLE_TAIL_LINE if (kind == "mid" and single_tail) else "")
+    body = (S_KIND[kind] + (S_CLOSE_LINE if (kind == "mid" and can_close) else "") + (SINGLE_TAIL_LINE if (kind == "mid" and single_tail) else "")
+            + (PRIOR_LINE if (kind == "mid" and prior) else ""))
     return S_COMMON + body + f"\n[말투] {register_hint(persona_name)} 리더를 부를 때는 '리더님'이라고만 한다."
 
 
 def build_user_s(kind: str, *, chapter: str | None = None, sub_name: str | None = None, case: list[tuple[str, str]] | None = None,
-                 next_q: str | None = None, note: str | None = None) -> str:
+                 next_q: str | None = None, note: str | None = None, prior: str | None = None) -> str:
     """입력 — 사례 중간·마무리 턴: 영역 정의 · 하위역량 · 수준 기준 · 지금 다루는 일의 대화. 라포·영역 정의: 지금까지의 대화(라포는 이어질 고정 질문도)."""
     convo = "\n".join(f"{'코치' if r == 'model' else '리더'}: {re.sub(chr(10) + '+', ' ', t or '').strip()}" for r, t in (case or []))
     tail = (f"[다시 쓰기] {note}\n\n" if note else "") + "이제 코치가 할 말을 씁니다."
@@ -955,7 +984,8 @@ def build_user_s(kind: str, *, chapter: str | None = None, sub_name: str | None 
             f"[영역] {comp.get('name', chapter)} — {comp.get('description', '')}\n"
             f"[지금 다루는 하위역량] {sub_name or '(정해지지 않음 — 이 영역의 하위역량 전체를 참고)'}\n\n"
             f"[수준 기준 — 코치만 보는 자료]\n{level_block(chapter or '', sub_name)}\n\n"
-            f"[지금 다루는 일의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n" + tail
+            + _prior_block(prior if kind == "mid" else None)
+            + f"[지금 다루는 일의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n" + tail
         )
     return (f"[지금까지의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n"
             + (f"[이어질 질문]\n{next_q}\n\n" if (kind == "rapport" and next_q) else "") + tail)
@@ -1022,6 +1052,8 @@ def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer
         body = wrap_summary(text)
         if len(body) > 1 or (body and len(body[0].split()) > SUMMARY_MAX_EOJEOL):
             out.append("sum_long")
+        elif body and _SUM_META_RE.search(body[0]):
+            out.append("sum_meta")      # (P18) 이해 확인에 무엇이 비어 있다·확인되지 않았다는 말 — 한 번 다시 쓰고, 그래도 그러면 뺀다
     elif front_long(text, last_answer):
         out.append("front_long")
     if int((info or {}).get("n_q") or 0) >= 2:
@@ -1033,7 +1065,8 @@ def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer
 
 async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: list[tuple[str, str]], persona_name: str | None = None,
                    coach_said: list[str] | None = None, trace: list | None = None, meta: dict | None = None,
-                   asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False) -> tuple[str | None, str]:
+                   asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False,
+                   prior: str | None = None) -> tuple[str | None, str]:
     """(P16-4) Sonnet 이 쓰는 사례 중간 턴·마무리 턴 — (코치 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'close' | 'stub' | 'miss:<사유>').
     확인(빈 턴·질문 없음·말투·누설·쓸 수 없는 닫음 표지)에서 떨어지거나 다시 쓸 것(turn_issues_s)이 있으면 사유를 넘겨 한 번만 다시 부른다.
     다시 쓴 뒤: 이미 물은 것을 다시 묻는 마무리 턴은 내지 않는다('miss:again') · 여전히 긴 이해 확인은 빼고 [고정 문구 + 질문]만 · 그 밖은 그대로 쓴다(meta['left']).
@@ -1047,13 +1080,13 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
         return None, "miss:no_llm" if llm is None else "miss:no_material"
     asked = set(asked or ())
     can_close = bool(can_close) and mode == "mid"
-    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail)
+    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior))
     notice = pick_notice(persona_name, coach_said) if mode == "wrap" else None
     leader_texts = [t for r, t in case if r == "user"]
     last_answer = leader_texts[-1] if leader_texts else ""
     why, note, first = "empty", None, None
     for attempt in (0, 1):
-        user = build_user_s(mode, chapter=chapter, sub_name=sub_name, case=case, note=note)
+        user = build_user_s(mode, chapter=chapter, sub_name=sub_name, case=case, note=note, prior=prior)
         try:
             out = await llm._generate_with_retry(prompt=user, system_instruction=system, max_tokens=MAX_TOKENS, thinking_budget=0,
                                                  call_type=f"coach_v2_{mode}", model=_sonnet_model(), temperature=0.4)
@@ -1102,13 +1135,14 @@ def _finish_s(text: str, info: dict, issues: list[str], how: str, meta: dict, mo
     if "again" in left and mode == "wrap":
         meta["again_dropped"] = "again"
         return None, "miss:again"
-    if "sum_long" in left and mode == "wrap":
-        body = " ".join(body_s)
-        if body and text.startswith(body):
-            text = text[len(body):].strip()
-            meta["sum_drop"] = "sum_long"
-            meta["parts"] = str(meta.get("parts") or "").replace("1", "")
-            left.remove("sum_long")
+    for si in ("sum_long", "sum_meta"):
+        if si in left and mode == "wrap":
+            body = " ".join(body_s)
+            if body and text.startswith(body):
+                text = text[len(body):].strip()
+                meta["sum_drop"] = si
+                meta["parts"] = str(meta.get("parts") or "").replace("1", "")
+                left.remove(si)
     if left:
         meta["left"] = "+".join(left)
     kinds = asked_kinds(text)
@@ -1116,7 +1150,15 @@ def _finish_s(text: str, info: dict, issues: list[str], how: str, meta: dict, mo
         meta["asks"] = sorted(kinds)
     if mode == "wrap" and "beyond" in kinds:
         meta["beyond"] = 1
+    _note_two_asks(text, meta)
     return text, how
+
+
+def _note_two_asks(text: str | None, meta: dict) -> None:
+    """(P18) 한 턴 두 물음 — 질문 문장이 둘 이상이거나 한 문장 안에 물음이 둘이면 기록 two_asks(세션 집계에 쓴다. 이것만으로 다시 쓰지는 않는다)."""
+    qs = [x.strip() for x in split_sentences(text or "") if x.strip() and is_question(x)]
+    if len(qs) > 1 or any(two_asks(q) and not _ALT_RE.search(q) for q in qs):
+        meta["two_asks"] = 1
 
 
 def _receive_check_s(sentence: str, persona_name: str | None, leader_texts: list[str]) -> str:

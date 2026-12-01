@@ -514,12 +514,18 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
             if e is not None:
                 reason = ("모델 제안" if e.get("close_by") == "model" else {"done": "여섯 가지가 다 나옴", "turns": "턴 상한", "stalled": "진전 없음", "budget": "영역 예산",
                           "reserve": "예약(남은 예산 − 예약 = 0)", "no_case": "사례 없음", "repeat": "같은 일을 다시 말함", "sweep_done": "짧은 사례 끝"}.get(str(e.get("status")), str(e.get("status"))))
+            # (P18) 같은 일을 다시 꺼낸 사례에서 새 근거를 얻었는가 — 그 사례의 매핑이 지금 하위역량에 strong 또는 weak 근거를 줬을 때
+            lb_x = next((lb for lb in ((e or {}).get("labels") or []) if lb.get("sub") == sx), None)
+            nxt_ans = lambda r: next((y.get("content") or "" for y in rows[rows.index(r) + 1:rows.index(r) + 2] if y.get("role") == "user"), "")      # noqa: E731
             per_sub.append({"sub": sx, "own": sx in anch, "kind": (e or {}).get("kind"), "leader_turns": int((e or {}).get("leader_turns") or 0), "reason": reason,
                             "wrap": bool((e or {}).get("wrap_asked")), "repeat_of": (e or {}).get("repeat_of"), "strong_before": None,
-                            "qs": [(g(r).get("v2") or r.get("instr"), r.get("content")) for r in turns_c]})
+                            "label": (lb_x or {}).get("strength"), "label_quote": (lb_x or {}).get("quote"),
+                            "qs": [(g(r).get("v2") or r.get("instr"), r.get("content"), nxt_ans(r)) for r in turns_c]})
         own[chx] = {"subs": per_sub, "own_n": sum(1 for x in per_sub if x["own"]), "n": len(subs_x), "bei_turns": int((L_all.get("bei_turns") or {}).get(chx) or 0),
                     "budget": B.chapter_budget(chx), "wrap_yes": sum(1 for x in per_sub if x["wrap"]), "wrap_no": sum(1 for x in per_sub if x["kind"] and not x["wrap"]),
-                    "repeat_n": sum(1 for x in per_sub if x["repeat_of"] is not None)}
+                    "repeat_n": sum(1 for x in per_sub if x["repeat_of"] is not None),
+                    "repeat_new_n": sum(1 for x in per_sub if x["repeat_of"] is not None and x["label"] in ("strong", "weak")),
+                    "answers": sum(1 for r in rows if r.get("role") == "user" and r.get("chapter") == chx)}
     short_wrap = collections.Counter(str(g(r).get("short_wrap")) for r in model if g(r).get("short_wrap"))
     # ── (2026-11-25 P16-4) 선행 호출(판정과 동시에 시작한 사례 중간 턴 호출) · 턴 종류별 지연 ──
     spec = collections.Counter(str(g(r).get("v2_spec")) for r in model if g(r).get("v2_spec"))
@@ -597,7 +603,9 @@ def v2_report(tag: str, coaches: list[str], files: list[Path], ms: dict, out_dir
     row("영역 리더 턴 / 예산(영역별)", lambda v: " · ".join(f"{k.split('_')[0]} {o['bei_turns']}/{o['budget']}" for k, o in v["own"].items()))
     row("마무리 질문이 나간 사례 / 못 나간 사례(영역별)", lambda v: " · ".join(f"{k.split('_')[0]} {o['wrap_yes']}/{o['wrap_no']}" for k, o in v["own"].items()))
     row("짧은 사례의 마무리 질문 판정(asked 나감 · none 확인할 것 없음 · no_room 여유 없음)", lambda v: " · ".join(f"{k} {n}" for k, n in v["short_wrap"].items()) or "-")
-    row("리더가 앞에서 말한 일을 다시 꺼낸 사례(영역별)", lambda v: " · ".join(f"{k.split('_')[0]} {o['repeat_n']}" for k, o in v["own"].items()))
+    row("리더가 앞에서 말한 일을 다시 꺼낸 사례 / 그중 새 근거를 얻은 것(영역별)", lambda v: " · ".join(f"{k.split('_')[0]} {o['repeat_n']}/{o['repeat_new_n']}" for k, o in v["own"].items())
+        + f" — 합계 {sum(o['repeat_n'] for o in v['own'].values())}/{sum(o['repeat_new_n'] for o in v['own'].values())}")
+    row("영역별 리더 답 수 · 75초/턴 · 100초/턴(분)", lambda v: " ; ".join(f"{k.split('_')[0]} {o['answers']} · {o['answers'] * 75 / 60:.0f} · {o['answers'] * 100 / 60:.0f}" for k, o in v["own"].items()))
     row("코치의 말을 쓰는 모델", lambda v: v["coach_model"] or "haiku")
     row("선행 호출(판정과 동시에 시작) — 쓴 것 / 버린 것", lambda v: f"{v['spec_used']} / {v['spec_discarded']}")
     row("선행 호출을 쓴 턴에서 판정 뒤 더 기다린 시간(중앙, 초)", lambda v: v["spec_wait_med"])
@@ -646,9 +654,13 @@ def v2_report(tag: str, coaches: list[str], files: list[Path], ms: dict, out_dir
             for x in o["subs"]:
                 L.append(f"      - {x['sub']}: {'자기 질문 받음' if x['own'] else '자기 질문 없음'} · {'깊은 사례' if x['kind'] == 'episode' else '짧은 사례' if x['kind'] == 'sweep' else '-'}"
                          f" · 리더 턴 {x['leader_turns']} · 닫힌 사유: {x['reason']}" + (" · 마무리 질문" if x["wrap"] else "") + (f" · 앞의 사례({x['repeat_of']})를 다시 말함" if x["repeat_of"] is not None else ""))
-                if x["kind"] == "sweep":
-                    for kind_q, text_q in x["qs"]:
+                if x["kind"] == "sweep" or x["repeat_of"] is not None:
+                    for kind_q, text_q, ans_q in x["qs"]:
                         L.append(f"          · [{'마무리 질문' if kind_q == 'wrap' else '꼬리 질문' if kind_q == 'mid' else '다른 일을 청함'}] {text_q}")
+                        if x["repeat_of"] is not None:
+                            L.append(f"            리더: {ans_q}")
+                if x["repeat_of"] is not None:
+                    L.append(f"          → 이 사례의 매핑이 이 하위역량에 준 근거: {x['label'] or '없음'}" + (f" — {x['label_quote']}" if x.get("label_quote") else ""))
         L.append(f"사례 {len(v['ledger'])}개 — 턴 수와 닫힌 사유:")
         for e in v["ledger"]:
             L.append(f"   - [{e['chapter']} #{e['idx']} {e['kind']} · {e['sub']}] 리더 턴 {e['leader_turns']} · 중간 턴 {e['mid_n']} · {e['wrap']} · 닫힌 사유: {e['reason']}"

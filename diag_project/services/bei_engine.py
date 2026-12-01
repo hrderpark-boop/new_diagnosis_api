@@ -86,12 +86,12 @@ DEFAULT_BUDGET = 18
 #   자기 질문 원장 = anchored_subs — 여는 질문이나 훑는 질문을 실제로 낸 하위역량만 적힌다(그 질문에 그런 일이 없다고 답한 것 포함). strong 매핑은 적지 않는다.
 #   분석이 읽는 asked_subs·covered 는 그대로 둔다(채점이 달라지지 않는다).
 #   · 영역 종료 · 다음 사례 고르기 · 훑는 질문 대상 · 미질문 예약은 모두 자기 질문 원장 기준 — 모든 하위역량이 자기 질문을 받은 뒤에만 영역을 닫는다.
-#   · 깊이 배분: 영역의 앞 두 사례는 지금처럼 깊게(사례 상한까지), 그 뒤 하위역량은 짧은 사례(여는 답 + 꼬리 답, 여유가 있으면 마무리 답까지 셋).
+#   · 깊이 배분: 영역의 앞 두 사례는 지금처럼 깊게(사례 상한까지), 그 뒤 하위역량은 짧은 사례(여는 답 + 꼬리 답 — P18 부터 균일 2턴, 마무리 질문 없음).
 #     예약은 자기 질문을 아직 받지 않은 하위역량 하나당 2턴으로 통일(strong 여부로 가르지 않는다). 진행 중인 사례는 '남은 예산 − 예약'이 0이 되면 닫는다.
 #   · 짧은 사례는 일반 사례로 올리지 않는다(종전: 실제 사건이면 4턴까지). 세 번째 깊은 사례도 열지 않는다.
 #   · 사람관리 예산 24 → 27(하위역량 9개: 6 + 6 + 7×2 = 26).
 OWN_CHAPTER_BUDGET: dict[str, int] = {"people_management": 27}
-SHORT_CASE_MAX_TURNS = 3              # 짧은 사례의 리더 답 상한 — 여는 답 · 꼬리 답 · (여유가 있고 확인할 것이 있으면) 마무리 답
+SHORT_CASE_MAX_TURNS = 2              # (P18) 짧은 사례는 균일하게 여는 답 + 꼬리 답 — 마무리 질문은 깊은 사례에만(P17 은 여유가 있으면 3턴: 앞쪽 짧은 사례가 여유를 먼저 썼다)
 
 
 def own_mode() -> bool:
@@ -595,16 +595,6 @@ def sweep_followup_allowed(store: dict | None, chapter: str | None, all_subs: li
     if own_mode():
         return remaining(store, chapter) - reserve_turns(store, chapter, all_subs) >= 1      # (P17) 다른 미질문 하위역량의 예약(2턴씩)을 건드리지 않을 때
     return remaining(store, chapter) > len(unasked(store, chapter, all_subs))
-
-
-def short_wrap_ok(store: dict | None, chapter: str | None, all_subs: list[str], ep: dict | None) -> bool:
-    """(P17) 짧은 사례의 마무리 질문(세 번째 답)을 낼 수 있는가 — 꼬리 답까지 들은 자리에서 '남은 예산 − 예약'이 1 이상일 때만.
-    확인할 것이 있는지는 마무리 턴 호출이 정한다(없으면 내지 않는다)."""
-    if not own_mode() or not ep or ep.get("kind") != "sweep" or ep.get("wrap_asked") or ep.get("wrap_skip"):
-        return False
-    if int(ep.get("leader_turns") or 0) != SHORT_CASE_MAX_TURNS - 1:
-        return False
-    return remaining(store, chapter) - reserve_turns(store, chapter, all_subs) >= 1
 
 
 # ── (2026-11-12 P11b-7) 보완 질문에서 나온 사례 ─────────────────────────────
