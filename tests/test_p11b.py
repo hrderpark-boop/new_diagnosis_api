@@ -2660,7 +2660,9 @@ def test_p16_2_no_echo_once_per_case_short_summary_and_early_receives(monkeypatc
     sys.path.insert(0, str(root / "tools"))
     import sim_leader as S
     prof = S._load_profile(str(root / "tools/sim_profiles/detail_team_lead.json"))
-    assert len(prof["episodes"]) == 13 and all(_re.search(r"\d|두 명|세 |다섯|네 명|이틀|석 달", e["action"] + e["result"]) for e in prof["episodes"])
+    base_eps = [e for e in prof["episodes"] if e["chapter"] in ("organization_management", "people_management")]      # (P17) 그 밖의 세 영역 사례 여섯 개가 더해졌다
+    assert len(base_eps) == 13 and all(_re.search(r"\d|두 명|세 |다섯|네 명|이틀|석 달", e["action"] + e["result"]) for e in base_eps)
+    assert {e["chapter"] for e in prof["episodes"]} >= {"performance_management", "work_management", "self_management"}
     assert "두세 문장" in prof["persona"]["style"] and "수치" in prof["persona"]["style"] and prof["persona"]["role"]
     assert all(len(prof["onboarding"][k]) <= 12 for k in ("smalltalk", "smalltalk_more", "expectation", "intro_reply"))
     reg = (root / "tools/regression_check.py").read_text(encoding="utf-8")

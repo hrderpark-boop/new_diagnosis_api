@@ -135,8 +135,11 @@ _BAN_INNER = "- 수준 이름, 하위역량 이름, 무엇을 채웠고 무엇�
 _COMMON_BAN = _BAN_BASE + "- 예·아니오로 답할 수 있는 질문은 쓰지 않는다.\n" + _BAN_INNER
 
 
+SINGLE_TAIL_LINE = "- 이 일에서는 꼬리 질문을 이번 한 번만 할 수 있다. 그 한 번으로 리더 본인이 한 행동이 드러나야 한다.\n"      # (P17) 짧은 사례
+
+
 def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, target: str = "beyond",
-                 asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False) -> str:
+                 asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False) -> str:
     """team_q — 사례 중간 턴에서 팀의 방식이 됐는지·팀 밖으로 이어졌는지를 고를 수 있는 턴인가(그 사례의 세 번째 중간 턴부터 — team_question_allowed).
     target — 마무리 턴에서 물을 것(코드가 정한다 — wrap_target): 'result'(결과) | 'beyond'(팀 밖으로 이어졌는지) | 'team'(팀의 방식이 됐는지).
     asked — (P16-2) 이 사례에서 이미 물은 것('team' · 'beyond'). 물은 것은 고를 수 있는 물음에서 뺀다.
@@ -186,7 +189,8 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
         "- 질문은 묻는 말로 바로 시작한다. 리더의 답을 절로 옮겨 놓고 시작하지 않는다. "
         "들은 것을 다시 전하는 말(그렇게 들었다는 말, 리더가 그렇게 말했다는 말)로 시작하지 않는다.\n"
         "- 리더의 답에서 가져오는 말은 짚을 대목을 가리키는 명사구 하나, 네 어절 이하다.\n"
-        "- 그 밖의 설명·머리말·번호·따옴표는 쓰지 않는다.\n\n"
+        + (SINGLE_TAIL_LINE if single_tail else "")
+        + "- 그 밖의 설명·머리말·번호·따옴표는 쓰지 않는다.\n\n"
     ) + ((
         "[더 물을 것이 없을 때]\n"
         "- 이 일에서 수준을 가릴 만큼 이미 들어서 더 물을 것이 없으면, 질문을 쓰지 않고 [닫음] 이라고만 쓴다. 까닭이나 다른 말은 붙이지 않는다.\n\n"
@@ -628,7 +632,7 @@ def check(text: str | None, *, mode: str, persona_name: str | None, leader_texts
 async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: list[tuple[str, str]], coach_said: list[str], missing: list[str] | None = None,
                  persona_name: str | None = None, trace: list | None = None, meta: dict | None = None, mid_n: int = 0,
                  result_filled: bool = True, beyond_n: int = 0, asked: tuple[str, ...] | list[str] | set[str] = (),
-                 can_close: bool = False) -> tuple[str | None, str]:
+                 can_close: bool = False, single_tail: bool = False) -> tuple[str | None, str]:
     """(코치 턴 | None, 기록). 기록 'llm' | 'llm_retry' | 'llm_first'(다시 쓴 것이 떨어져 처음 것을 씀) | 'close'(모델이 더 물을 것이 없다고 냄) |
     'stub' | 'skip:none_left' | 'miss:<사유>'.
     호출 오류·확인 탈락·다시 쓸 것(turn_issues) 가운데 무엇이든 걸리면 한 번만 다시 부른다(턴당 합쳐 한 번 — 걸린 것이 여럿이면 사유를 함께 넘긴다).
@@ -657,7 +661,8 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
     if target:
         meta["target"] = target
     can_close = bool(can_close) and mode == "mid"
-    system = build_system(mode, persona_name, team_q=team_question_allowed(mid_n), target=target or "beyond", asked=asked, can_close=can_close)
+    system = build_system(mode, persona_name, team_q=team_question_allowed(mid_n), target=target or "beyond", asked=asked, can_close=can_close,
+                          single_tail=(single_tail and mode == "mid"))      # (P17) 짧은 사례의 꼬리 질문은 한 번뿐이라는 사실을 알린다
     notice = pick_notice(persona_name, coach_said) if mode == "wrap" else None
     leader_texts = [t for r, t in case if r == "user"]
     last_answer = leader_texts[-1] if leader_texts else ""
@@ -931,10 +936,10 @@ def _sonnet_model() -> str:
     return ANALYSIS_MODEL      # 호출 계층이 분석용 표지를 보고 Sonnet 으로 바꾼다(llm_provider.resolve_model)
 
 
-def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False) -> str:
+def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False) -> str:
     """P16-3 실험의 지시문 — kind 'mid' | 'wrap' | 'rapport' | 'align'. 닫음 표지를 쓰는 길은 사례 중간 턴에서 can_close 일 때만 열어 준다(P16-2 조건 그대로)."""
     from diag_project.services.persona_register import register_hint
-    body = S_KIND[kind] + (S_CLOSE_LINE if (kind == "mid" and can_close) else "")
+    body = S_KIND[kind] + (S_CLOSE_LINE if (kind == "mid" and can_close) else "") + (SINGLE_TAIL_LINE if (kind == "mid" and single_tail) else "")
     return S_COMMON + body + f"\n[말투] {register_hint(persona_name)} 리더를 부를 때는 '리더님'이라고만 한다."
 
 
@@ -1028,7 +1033,7 @@ def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer
 
 async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: list[tuple[str, str]], persona_name: str | None = None,
                    coach_said: list[str] | None = None, trace: list | None = None, meta: dict | None = None,
-                   asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False) -> tuple[str | None, str]:
+                   asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False) -> tuple[str | None, str]:
     """(P16-4) Sonnet 이 쓰는 사례 중간 턴·마무리 턴 — (코치 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'close' | 'stub' | 'miss:<사유>').
     확인(빈 턴·질문 없음·말투·누설·쓸 수 없는 닫음 표지)에서 떨어지거나 다시 쓸 것(turn_issues_s)이 있으면 사유를 넘겨 한 번만 다시 부른다.
     다시 쓴 뒤: 이미 물은 것을 다시 묻는 마무리 턴은 내지 않는다('miss:again') · 여전히 긴 이해 확인은 빼고 [고정 문구 + 질문]만 · 그 밖은 그대로 쓴다(meta['left']).
@@ -1042,7 +1047,7 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
         return None, "miss:no_llm" if llm is None else "miss:no_material"
     asked = set(asked or ())
     can_close = bool(can_close) and mode == "mid"
-    system = build_system_s(mode, persona_name, can_close=can_close)
+    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail)
     notice = pick_notice(persona_name, coach_said) if mode == "wrap" else None
     leader_texts = [t for r, t in case if r == "user"]
     last_answer = leader_texts[-1] if leader_texts else ""

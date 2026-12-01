@@ -1251,13 +1251,15 @@ async def _submit_message_phase3a(
         다듬은 기록(지운 평서문·다시 쓴 까닭·뗀 앞 절)은 guard 기록 v2_meta 에 남긴다.
         can_close — (P16-2 판정) 사례 중간 턴에서 모델이 닫기를 제안할 수 있는 턴인가. 제안하면 기록이 'close'."""
         _meta_v2: dict = {}
+        # (2026-12-01 P17) 짧은 사례의 꼬리 질문은 한 번뿐이다 — 그 사실을 지시문에 알린다
+        _single_v2 = mode_v2 == "mid" and _bei.own_mode() and ep_v2.get("kind") == "sweep"
         if _cv2.sonnet():
             # (2026-11-25 P16-4) 코치의 말을 Sonnet 이 쓴다 — 지시문은 P16-3 실험의 것, 입력은 이 사례의 대화. 뒤처리는 최소(coach_v2.render_s)
             _out_s = await _cv2.render_s(
                 llm, mode=mode_v2, chapter=chapter, sub_name=ep_v2.get("opener_sub"), case=_ep_transcript(ep_v2),
                 coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
                 persona_name=(state.get("coach_persona") or {}).get("name"), trace=_call_drops, meta=_meta_v2,
-                asked=list(ep_v2.get("v2_asked") or []), can_close=can_close)
+                asked=list(ep_v2.get("v2_asked") or []), can_close=can_close, single_tail=_single_v2)
             _tm["v2_meta"] = {**_meta_v2, "how": _out_s[1]}
             return _out_s
         _out_v2 = await _cv2.render(
@@ -1265,7 +1267,7 @@ async def _submit_message_phase3a(
             coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
             missing=[_bei.SLOT_LABELS[k] for k in _bei.unfilled_slots(ep_v2)],
             persona_name=(state.get("coach_persona") or {}).get("name"), trace=_call_drops, meta=_meta_v2, mid_n=int(ep_v2.get("v2_mid_n") or 0),
-            can_close=can_close,
+            can_close=can_close, single_tail=_single_v2,
             # (P16-1d → P16-1e) 마무리 질문의 대상은 코드가 정한다 — 이 사례의 결과 칸이 찼는가 · 이 영역에서 팀 밖을 물은 마무리 질문 수(사례 원장)
             result_filled="result" in _bei.filled_slots(ep_v2),
             beyond_n=sum(1 for _e_v2 in _bei.episodes(session.self_assessment_data or {}, chapter) if _e_v2.get("wrap_beyond")),
@@ -1617,6 +1619,23 @@ async def _submit_message_phase3a(
                     if _no_case and int(_ep.get("leader_turns") or 0) <= 1:
                         await _close_and_map(_ep, "no_case")
                         _next_after_close()
+                    elif _bei.own_mode():
+                        # (2026-12-01 P17) 짧은 사례 — 여는 답 뒤 꼬리 질문 하나, 그 답 뒤에 '남은 예산 − 예약'이 1 이상이고 확인할 것이 있으면 마무리 질문 하나.
+                        #   일반 사례로 올리지 않는다(자기 질문을 아직 받지 않은 하위역량마다 2턴씩 남겨 둬야 한다).
+                        _lt_sh = int(_ep.get("leader_turns") or 0)
+                        _w_sh = None
+                        if _lt_sh == 1 and _bei.sweep_followup_allowed(_store, chapter, _all_subs_b, _ep):
+                            _bei_ep = _ep; instruction_used = "SWEEP_FOLLOWUP"; _tm["bei"] = "short_tail"
+                            _w_sh = "tail"
+                        elif _bei.short_wrap_ok(_store, chapter, _all_subs_b, _ep):
+                            _w_sh = await _v2_try_wrap(_ep, "sweep_done", follow_instr="SWEEP_FOLLOWUP")
+                            _tm["short_wrap"] = "asked" if _w_sh else "none"
+                        elif _lt_sh >= 2:
+                            _tm["short_wrap"] = "no_room"
+                        if _w_sh is None:
+                            _ep["promote_end"] = "short"
+                            await _close_and_map(_ep, "sweep_done" if _bei.filled_slots(_ep) else "no_case")
+                            _next_after_close()
                     else:
                         # (2026-11-12 P11b-7) 보완 질문의 답이 실제 사건이면 일반 사례처럼 올린다 — 빠진 것만 묻고 리더 턴 최대 4, 미질문 예약은 지킨다.
                         #   예산이 모자라면 올리지 않고 종전대로(앵커 + 후속 1턴). 어느 쪽으로 갔는지 원장(항목의 promote·promote_end)에 적는다.
@@ -4454,6 +4473,8 @@ async def _submit_message_phase3a(
             #   (P16-4) v2_spec 판정과 동시에 시작한 사례 중간 턴 호출: used(썼다) | discarded(버렸다) · v2_spec_s 그 호출에 걸린 시간 · v2_wait_s 판정 뒤 더 기다린 시간
             "v2_spec": _tm.get("v2_spec"), "v2_spec_s": _tm.get("v2_spec_s"), "v2_wait_s": _tm.get("v2_wait_s"),
             "coach_model": ("sonnet" if _cv2.sonnet() else None),
+            #   (P17) short_wrap 짧은 사례의 마무리 질문: asked(나감) | none(확인할 것이 없거나 호출이 떨어짐) | no_room(남은 예산 − 예약이 1 미만)
+            "short_wrap": _tm.get("short_wrap"),
             # (P14b → P15) recv_rule 전환 턴에 붙인 것: C·C+ 받는 말 | pass 넘김말 · main_stmt_cut 본 호출이 쓴 평서문을 지운 수 · specify_q 구체화 전용 호출 결과 · two_q_regen 두 물음 다시 쓰기
             "recv_rule": _tm.get("recv_rule"), "main_stmt_cut": _tm.get("main_stmt_cut"), "specify_q": _tm.get("specify_q"), "two_q_regen": _tm.get("two_q_regen"),
             "call_drops": (_call_drops or None),      # (P14d-4) 전용 호출에서 탈락한 문장 [[호출, 사유, 문장], …]

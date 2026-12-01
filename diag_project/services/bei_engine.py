@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import re
 
 SLOT_KEYS: tuple[str, ...] = ("context", "action", "reaction", "result", "criterion", "reflection")
@@ -79,6 +80,24 @@ CHAPTER_BUDGET: dict[str, int] = {
 CHAPTER_EPISODE_MAX: dict[str, int] = {"people_management": 2}   # (P9-1) 사람관리는 사례 2개까지 — 나머지 턴은 전수 질문에 쓴다
 DEFAULT_BUDGET = 18
 
+# ── (2026-12-01 P17) 모든 하위역량이 자기 질문을 받게 하기 — 새 방식(FM_COACH_V2=1)에서만 ───────────────────────────
+#   12/1 운영 Lucas 성과관리: 사례 셋(리더 답 5·6·4)만 묻고 영역이 닫혔다 — 문제해결·실행력은 여는 질문도 받지 못했다. 예산(18턴 중 15턴)이 아니라
+#   '사례 매핑에서 strong 근거를 받은 하위역량을 물은 것으로 기록'하는 규칙 때문이었다(로컬 시뮬 원장 8개 영역 모두에서 영역당 1~3개가 그랬다).
+#   자기 질문 원장 = anchored_subs — 여는 질문이나 훑는 질문을 실제로 낸 하위역량만 적힌다(그 질문에 그런 일이 없다고 답한 것 포함). strong 매핑은 적지 않는다.
+#   분석이 읽는 asked_subs·covered 는 그대로 둔다(채점이 달라지지 않는다).
+#   · 영역 종료 · 다음 사례 고르기 · 훑는 질문 대상 · 미질문 예약은 모두 자기 질문 원장 기준 — 모든 하위역량이 자기 질문을 받은 뒤에만 영역을 닫는다.
+#   · 깊이 배분: 영역의 앞 두 사례는 지금처럼 깊게(사례 상한까지), 그 뒤 하위역량은 짧은 사례(여는 답 + 꼬리 답, 여유가 있으면 마무리 답까지 셋).
+#     예약은 자기 질문을 아직 받지 않은 하위역량 하나당 2턴으로 통일(strong 여부로 가르지 않는다). 진행 중인 사례는 '남은 예산 − 예약'이 0이 되면 닫는다.
+#   · 짧은 사례는 일반 사례로 올리지 않는다(종전: 실제 사건이면 4턴까지). 세 번째 깊은 사례도 열지 않는다.
+#   · 사람관리 예산 24 → 27(하위역량 9개: 6 + 6 + 7×2 = 26).
+OWN_CHAPTER_BUDGET: dict[str, int] = {"people_management": 27}
+SHORT_CASE_MAX_TURNS = 3              # 짧은 사례의 리더 답 상한 — 여는 답 · 꼬리 답 · (여유가 있고 확인할 것이 있으면) 마무리 답
+
+
+def own_mode() -> bool:
+    """자기 질문 원장 기준으로 영역을 진행하는가 — 새 방식(FM_COACH_V2=1)이 켜져 있을 때만. 끄면 종전 규칙 그대로."""
+    return os.getenv("FM_COACH_V2") == "1"
+
 STATE_CONFIRM, STATE_ALIGN, STATE_EPISODE, STATE_SWEEP, STATE_CLOSE = "confirm", "align", "episode", "sweep", "close"
 BEI_INSTRUCTIONS = frozenset({"EPISODE_OPEN", "EPISODE_PROBE", "NO_CASE_REFRAME", "SWEEP_ANCHOR", "SWEEP_FOLLOWUP"})   # (P7-1) EPISODE_RETRY → NO_CASE_REFRAME
 # 이 instruction 의 코치 턴 뒤 리더 답은 BEI 리더 턴이다(ALIGN 앵커 답 포함)
@@ -91,6 +110,8 @@ _NO_CASE_RE = re.compile(r"(없(어요|습니다|는데요|네요|었어요|었�
 
 # ── 기본 조회 ─────────────────────────────────────────────────────────────────
 def chapter_budget(chapter: str | None) -> int:
+    if own_mode() and (chapter or "") in OWN_CHAPTER_BUDGET:
+        return OWN_CHAPTER_BUDGET[chapter or ""]
     return CHAPTER_BUDGET.get(chapter or "", DEFAULT_BUDGET)
 
 
@@ -467,20 +488,36 @@ def uncovered(store: dict | None, chapter: str | None, all_subs: list[str], prio
     return [s for s in order_by_priority(list(all_subs), list(priority or [])) if s not in skip]
 
 
+def own_asked(store: dict | None, chapter: str | None) -> list[str]:
+    """(P17) 자기 질문을 받은 하위역량 — 여는 질문이나 훑는 질문을 실제로 낸 것(anchored_subs). strong 매핑만 받은 하위역량은 들어 있지 않다."""
+    return _list(store, "anchored_subs", chapter)
+
+
 def unasked(store: dict | None, chapter: str | None, all_subs: list[str]) -> list[str]:
     """(2026-11-10 P9-1) 아직 한 번도 묻지 않은 하위역량 — asked(여는 앵커·SWEEP 앵커·strong 매핑)·no_case·unconfirmed 어디에도 없는 것.
-    챕터 종료 조건과 예약 턴 수의 기준이다."""
+    챕터 종료 조건과 예약 턴 수의 기준이다.
+    (P17) 새 방식에서는 자기 질문 원장 기준 — 다른 사례에서 strong 근거가 잡혔어도 자기 질문을 받지 않았으면 미질문이다."""
+    if own_mode():
+        own = set(own_asked(store, chapter))
+        return [s for s in all_subs if s not in own]
     done = set(_list(store, "asked_subs", chapter)) | set(_list(store, "no_case_subs", chapter)) | set(_list(store, "unconfirmed", chapter)) \
         | covered_set(store, chapter) | set(_list(store, "sweep_asked", chapter)) | set(_list(store, "repeat_subs", chapter))
     return [s for s in all_subs if s not in done]
 
 
 def episode_max(chapter: str | None) -> int:
+    if own_mode():
+        return EPISODE_MIN      # (P17) 깊은 사례는 영역의 앞 두 개 — 그 뒤 하위역량은 짧은 사례로
     return CHAPTER_EPISODE_MAX.get(chapter or "", EPISODE_MAX)
 
 
 def pick_opener(store: dict | None, chapter: str | None, all_subs: list[str], priority: list[str] | None = None) -> str | None:
-    """다음 사례를 여는 하위역량 — 미커버 중 이전 사례의 여는 하위역량이 아닌 첫 항목. 전부 썼으면 미커버 첫 항목."""
+    """다음 사례를 여는 하위역량 — 미커버 중 이전 사례의 여는 하위역량이 아닌 첫 항목. 전부 썼으면 미커버 첫 항목.
+    (P17) 새 방식에서는 자기 질문을 아직 받지 않은 첫 하위역량(정의 순서·priority)."""
+    if own_mode():
+        from diag_project.services.traversal import order_by_priority
+        un = set(unasked(store, chapter, all_subs))
+        return next((s for s in order_by_priority(list(all_subs), list(priority or [])) if s in un), None)
     used = {e.get("opener_sub") for e in episodes(store, chapter) if e.get("opener_sub")}
     cands = uncovered(store, chapter, all_subs, priority)
     fresh = [s for s in cands if s not in used]
@@ -494,7 +531,10 @@ def sweep_count(store: dict | None, chapter: str | None) -> int:
 
 def sweep_target(store: dict | None, chapter: str | None, all_subs: list[str], priority: list[str] | None = None) -> str | None:
     """다음 SWEEP 하위역량 — (2026-11-10 P9-1) 미질문 항목 먼저(전수 질문), 그 다음 물었지만 strong 근거가 없는 항목(예산이 남았을 때만).
-    챕터당 상한은 없다. 미질문이 남아 있으면 예산이 0 이어도 앵커 1턴은 낸다."""
+    챕터당 상한은 없다. 미질문이 남아 있으면 예산이 0 이어도 앵커 1턴은 낸다.
+    (P17) 새 방식에서는 자기 질문을 아직 받지 않은 첫 하위역량 — 다 받았으면 None(strong 근거가 없다고 다시 훑지 않는다)."""
+    if own_mode():
+        return pick_opener(store, chapter, all_subs, priority)
     asked = set(_list(store, "sweep_asked", chapter))
     cands = [s for s in uncovered(store, chapter, all_subs, priority) if s not in asked]
     un = set(unasked(store, chapter, all_subs))
@@ -525,6 +565,13 @@ def plan_after_episode(store: dict | None, chapter: str | None, all_subs: list[s
     rem = remaining(store, chapter)
     unc = uncovered(store, chapter, all_subs)
     un = unasked(store, chapter, all_subs)
+    if own_mode():
+        # (P17) 모든 하위역량이 자기 질문을 받은 뒤에만 닫는다. 깊은 사례는 앞 두 개(나머지 하위역량의 예약 2턴씩을 빼고 최소 턴이 남을 때), 그 뒤는 짧은 사례.
+        if not un:
+            return STATE_CLOSE
+        if n < EPISODE_MIN and rem - RESERVE_PER_UNASKED * max(0, len(un) - 1) >= EPISODE_OPEN_MIN_REMAINING:
+            return STATE_EPISODE
+        return STATE_SWEEP
     if not unc and not un:
         return STATE_CLOSE
     # (2026-11-10 P9-1) 종료 조건은 "모든 하위역량 asked" 하나 — 미질문이 남아 있으면 예산이 0 이어도 SWEEP(앵커 1턴)로 간다.
@@ -545,7 +592,19 @@ def sweep_followup_allowed(store: dict | None, chapter: str | None, all_subs: li
         return False
     if slots_complete(ep):
         return False
+    if own_mode():
+        return remaining(store, chapter) - reserve_turns(store, chapter, all_subs) >= 1      # (P17) 다른 미질문 하위역량의 예약(2턴씩)을 건드리지 않을 때
     return remaining(store, chapter) > len(unasked(store, chapter, all_subs))
+
+
+def short_wrap_ok(store: dict | None, chapter: str | None, all_subs: list[str], ep: dict | None) -> bool:
+    """(P17) 짧은 사례의 마무리 질문(세 번째 답)을 낼 수 있는가 — 꼬리 답까지 들은 자리에서 '남은 예산 − 예약'이 1 이상일 때만.
+    확인할 것이 있는지는 마무리 턴 호출이 정한다(없으면 내지 않는다)."""
+    if not own_mode() or not ep or ep.get("kind") != "sweep" or ep.get("wrap_asked") or ep.get("wrap_skip"):
+        return False
+    if int(ep.get("leader_turns") or 0) != SHORT_CASE_MAX_TURNS - 1:
+        return False
+    return remaining(store, chapter) - reserve_turns(store, chapter, all_subs) >= 1
 
 
 # ── (2026-11-12 P11b-7) 보완 질문에서 나온 사례 ─────────────────────────────
@@ -558,6 +617,8 @@ SWEEP_PROMOTE_MIN_ROOM = 2            # 예약을 빼고 이만큼은 남아야 
 
 def sweep_promote_decision(store: dict | None, chapter: str | None, all_subs: list[str], ep: dict | None, *, incident: bool | None) -> str | None:
     """보완 질문의 첫 답을 보고 정한다 — 'promoted'(일반 사례로 올림) | 'no_budget'(사건이지만 예산 부족, 종전대로) | None(사건이 아니거나 이미 정했다)."""
+    if own_mode():
+        return None                                   # (P17) 짧은 사례는 일반 사례로 올리지 않는다 — 여는 답 + 꼬리 답(+ 마무리 답)
     if not ep or ep.get("kind") != "sweep" or ep.get("promote") or int(ep.get("leader_turns") or 0) != 1 or incident is not True:
         return None
     if slots_complete(ep):

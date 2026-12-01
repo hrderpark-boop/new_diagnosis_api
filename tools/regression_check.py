@@ -372,7 +372,8 @@ def collect(path: Path) -> dict:
 
 
 # ── (2026-11-24 P16-1c) 코치 턴 새 방식(FM_COACH_V2=1) 집계 — 합격·불합격을 판정하지 않는다. 0이어야 하는 것만 맨 위에 적는다 ──────────
-V2_ZERO = (("빈 코치 턴", "empty_n"), ("서버 오류", "server_err"), ("형식미해결", "format_miss"), ("깨진 문장", "broken_total"), ("누설(가드)", "leak_n"), ("누설(린트)", "lint_n"),
+CHAPTERS_RUN = 2      # (P17) --all-chapters 면 5
+V2_ZERO = (("자기 질문을 받지 못한 하위역량", "own_missing_n"), ("빈 코치 턴", "empty_n"), ("서버 오류", "server_err"), ("형식미해결", "format_miss"), ("깨진 문장", "broken_total"), ("누설(가드)", "leak_n"), ("누설(린트)", "lint_n"),
            ("기존 경로로 떨어진 턴", "fallback_n"), ("물음표가 잘못 붙은 문장", "qmark_n"))
 # (P16-1d) 묻는 꼴이 아닌 끝에 붙은 물음표
 _WRONG_QMARK_RE = re.compile(r"(궁금(해요|합니다|하네요)|여쭤볼게요|여쭤보겠습니다|여쭙겠습니다|물어볼게요|주세요|주십시오)\?")
@@ -484,6 +485,42 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
                         "mid_n": int(e.get("v2_mid_n") or 0), "status": e.get("status"), "reason": reason,
                         "wrap": "마무리 턴" if e.get("wrap_asked") else ("마무리 턴 없이 넘김말" if e.get("wrap_skip") else "-"), "asked": e.get("v2_asked") or []})
     closes = [f"t{r.get('t')}" for r in model if g(r).get("v2_close")]
+    # ── (2026-12-01 P17) 자기 질문을 받은 하위역량 수 / 전체 — 영역별. 하위역량마다 자기 사례(여는 질문·훑는 질문)와 그 사례의 리더 턴·닫힌 사유 ──
+    from diag_project.data.competencies import COMPETENCY_FRAMEWORK
+    from diag_project.services import bei_engine as B
+    L_all = data.get("ledger") or {}
+    ch_seen = [c for c in COMPETENCY_FRAMEWORK if c != "supplementary" and ((L_all.get("episodes") or {}).get(c) or (L_all.get("bei_turns") or {}).get(c))]
+    # 사례마다 그 사례에서 나간 코치 턴(여는 질문 뒤) — 원장의 사례 순서와 대화의 여는 턴 순서를 맞춘다
+    case_rows: dict = {}
+    for r in rows:
+        if r.get("role") != "model":
+            continue
+        chx = r.get("chapter")
+        if r.get("instr") in ("COMPETENCY_ALIGN", "EPISODE_OPEN", "SWEEP_ANCHOR"):
+            case_rows.setdefault(chx, []).append([])
+        elif case_rows.get(chx) and g(r).get("v2") in ("mid", "wrap") or (case_rows.get(chx) and r.get("instr") == "NO_CASE_REFRAME"):
+            case_rows[chx][-1].append(r)
+    own: dict = {}
+    for chx in ch_seen:
+        subs_x = [v["name"] for v in COMPETENCY_FRAMEWORK[chx]["indicators"].values()]
+        anch = set((L_all.get("anchored_subs") or {}).get(chx) or [])
+        eps_x = (L_all.get("episodes") or {}).get(chx) or []
+        per_sub = []
+        for sx in subs_x:
+            e = next((x for x in eps_x if x.get("opener_sub") == sx), None)
+            i_e = eps_x.index(e) if e is not None else None
+            turns_c = (case_rows.get(chx) or [])[i_e] if (i_e is not None and i_e < len(case_rows.get(chx) or [])) else []
+            reason = None
+            if e is not None:
+                reason = ("모델 제안" if e.get("close_by") == "model" else {"done": "여섯 가지가 다 나옴", "turns": "턴 상한", "stalled": "진전 없음", "budget": "영역 예산",
+                          "reserve": "예약(남은 예산 − 예약 = 0)", "no_case": "사례 없음", "repeat": "같은 일을 다시 말함", "sweep_done": "짧은 사례 끝"}.get(str(e.get("status")), str(e.get("status"))))
+            per_sub.append({"sub": sx, "own": sx in anch, "kind": (e or {}).get("kind"), "leader_turns": int((e or {}).get("leader_turns") or 0), "reason": reason,
+                            "wrap": bool((e or {}).get("wrap_asked")), "repeat_of": (e or {}).get("repeat_of"), "strong_before": None,
+                            "qs": [(g(r).get("v2") or r.get("instr"), r.get("content")) for r in turns_c]})
+        own[chx] = {"subs": per_sub, "own_n": sum(1 for x in per_sub if x["own"]), "n": len(subs_x), "bei_turns": int((L_all.get("bei_turns") or {}).get(chx) or 0),
+                    "budget": B.chapter_budget(chx), "wrap_yes": sum(1 for x in per_sub if x["wrap"]), "wrap_no": sum(1 for x in per_sub if x["kind"] and not x["wrap"]),
+                    "repeat_n": sum(1 for x in per_sub if x["repeat_of"] is not None)}
+    short_wrap = collections.Counter(str(g(r).get("short_wrap")) for r in model if g(r).get("short_wrap"))
     # ── (2026-11-25 P16-4) 선행 호출(판정과 동시에 시작한 사례 중간 턴 호출) · 턴 종류별 지연 ──
     spec = collections.Counter(str(g(r).get("v2_spec")) for r in model if g(r).get("v2_spec"))
     def _kind(r):      # noqa: E306
@@ -513,6 +550,7 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
             "skip_n": len(skips), "skip_list": skips, "early": early, "sum_drop_n": sum(1 for r in wrap if meta(r).get("sum_drop")),
             "front_cut_n": sum(1 for r in mid if meta(r).get("front_cut")),
             "ledger": led, "close_n": len(closes), "close_list": closes, "stmt_cut_n": sum(int(meta(r).get("stmt_cut") or 0) for r in mid),
+            "own": own, "own_missing_n": sum(o["n"] - o["own_n"] for o in own.values()), "short_wrap": dict(short_wrap),
             "spec_used": int(spec.get("used", 0)), "spec_discarded": int(spec.get("discarded", 0)), "lat_rows": lat_rows,
             "spec_wait_med": (spec_wait[len(spec_wait) // 2] if spec_wait else None), "coach_model": next((g(r).get("coach_model") for r in model if g(r).get("coach_model")), None),
             "chapters_n": len({r.get("chapter") for r in model if r.get("chapter")}),
@@ -554,6 +592,12 @@ def v2_report(tag: str, coaches: list[str], files: list[Path], ms: dict, out_dir
     row("닫힌 사유(사례 수)", lambda v: " · ".join(f"{k} {n}" for k, n in collections.Counter(e["reason"] for e in v["ledger"] if e["status"] not in (None, "open")).items()))
     row("다시 쓴 턴 / 새 방식 턴", lambda v: f"{v['rewrite_n']} / {v['v2_n']}")
     # (P16-4)
+    # (P17)
+    row("자기 질문을 받은 하위역량 / 전체(영역별)", lambda v: " · ".join(f"{k.split('_')[0]} {o['own_n']}/{o['n']}" for k, o in v["own"].items()))
+    row("영역 리더 턴 / 예산(영역별)", lambda v: " · ".join(f"{k.split('_')[0]} {o['bei_turns']}/{o['budget']}" for k, o in v["own"].items()))
+    row("마무리 질문이 나간 사례 / 못 나간 사례(영역별)", lambda v: " · ".join(f"{k.split('_')[0]} {o['wrap_yes']}/{o['wrap_no']}" for k, o in v["own"].items()))
+    row("짧은 사례의 마무리 질문 판정(asked 나감 · none 확인할 것 없음 · no_room 여유 없음)", lambda v: " · ".join(f"{k} {n}" for k, n in v["short_wrap"].items()) or "-")
+    row("리더가 앞에서 말한 일을 다시 꺼낸 사례(영역별)", lambda v: " · ".join(f"{k.split('_')[0]} {o['repeat_n']}" for k, o in v["own"].items()))
     row("코치의 말을 쓰는 모델", lambda v: v["coach_model"] or "haiku")
     row("선행 호출(판정과 동시에 시작) — 쓴 것 / 버린 것", lambda v: f"{v['spec_used']} / {v['spec_discarded']}")
     row("선행 호출을 쓴 턴에서 판정 뒤 더 기다린 시간(중앙, 초)", lambda v: v["spec_wait_med"])
@@ -596,6 +640,15 @@ def v2_report(tag: str, coaches: list[str], files: list[Path], ms: dict, out_dir
         L.append(f"라포·영역 정의 턴 {len(v['early'])}개(영역 정의 쪽은 받는 말 한 문장만 싣는다):")
         for e in v["early"]:
             L.append(f"   - [t{e['t']} {e['instr']}" + (f" · {e['recv']}" if e["recv"] else "") + f" · 첫 문장 {e['first_eojeol']}어절 · 겹친 내용 낱말 {e['shared']}] 리더: {e['leader'][:120]} → 코치: {e['text']}")
+        L.append("하위역량별 자기 질문(P17):")
+        for chx, o in v["own"].items():
+            L.append(f"   [{chx}] 자기 질문 {o['own_n']}/{o['n']} · 리더 턴 {o['bei_turns']}/{o['budget']} · 마무리 질문 나감 {o['wrap_yes']} / 못 나감 {o['wrap_no']}")
+            for x in o["subs"]:
+                L.append(f"      - {x['sub']}: {'자기 질문 받음' if x['own'] else '자기 질문 없음'} · {'깊은 사례' if x['kind'] == 'episode' else '짧은 사례' if x['kind'] == 'sweep' else '-'}"
+                         f" · 리더 턴 {x['leader_turns']} · 닫힌 사유: {x['reason']}" + (" · 마무리 질문" if x["wrap"] else "") + (f" · 앞의 사례({x['repeat_of']})를 다시 말함" if x["repeat_of"] is not None else ""))
+                if x["kind"] == "sweep":
+                    for kind_q, text_q in x["qs"]:
+                        L.append(f"          · [{'마무리 질문' if kind_q == 'wrap' else '꼬리 질문' if kind_q == 'mid' else '다른 일을 청함'}] {text_q}")
         L.append(f"사례 {len(v['ledger'])}개 — 턴 수와 닫힌 사유:")
         for e in v["ledger"]:
             L.append(f"   - [{e['chapter']} #{e['idx']} {e['kind']} · {e['sub']}] 리더 턴 {e['leader_turns']} · 중간 턴 {e['mid_n']} · {e['wrap']} · 닫힌 사유: {e['reason']}"
@@ -620,7 +673,7 @@ def run_sim(tag: str, coach: str, out_dir: Path, port: int) -> tuple[int, float]
     env = dict(os.environ, SIM_OUT=str(out_dir), RP_PORT_BASE=str(port), FM_PREWARM="0")
     log = out_dir / f"run_{tag}_{coach}.log"
     with open(log, "w", encoding="utf-8") as f:
-        rc = subprocess.run([sys.executable, "tools/sim_leader.py", tag, "--coaches", coach, "--chapters", "2", "--provider", "claude",
+        rc = subprocess.run([sys.executable, "tools/sim_leader.py", tag, "--coaches", coach, "--chapters", str(CHAPTERS_RUN), "--provider", "claude",
                              "--topics", TOPICS, "--profile", PROFILE], cwd=str(ROOT), env=env, stdout=f, stderr=subprocess.STDOUT).returncode
     m = re.search(r"시뮬 리더 호출 비용[^$]*\$([\d.]+)", log.read_text(encoding="utf-8", errors="replace"))
     return rc, float(m.group(1)) if m else 0.0
@@ -636,6 +689,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-run", action="store_true", help="시뮬을 돌리지 않고 있는 결과만 판정한다(LLM 호출 없음)")
     ap.add_argument("--v2", action="store_true", help="코치 턴 새 방식(FM_COACH_V2=1)으로 돌리고 새 방식 집계를 낸다 — 조건 판정 없음")
     ap.add_argument("--profile", default=None, help="(P16-2) 시뮬 리더 프로필(기본: 요약형 팀장) — 예: tools/sim_profiles/detail_team_lead.json")
+    ap.add_argument("--all-chapters", action="store_true", help="(P17) 다섯 영역을 모두 돈다(기본은 조직관리·사람관리 두 영역)")
     ap.add_argument("--coach-model", default="", help="(P16-4) sonnet — 코치의 말을 Sonnet 이 쓰게 한다(FM_COACH_MODEL=sonnet, --v2 와 함께)")
     args = ap.parse_args(argv)
     if args.profile:
@@ -645,6 +699,9 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["FM_COACH_V2"] = "1"
     if args.coach_model.strip():
         os.environ["FM_COACH_MODEL"] = args.coach_model.strip().lower()
+    if args.all_chapters:
+        global TOPICS, CHAPTERS_RUN
+        TOPICS, CHAPTERS_RUN = "조직관리,성과관리,사람관리,일관리,자기관리", 5
     coaches = ["1", "4"] if args.pair else [c for c in args.coaches.split(",") if c in COACH_NAMES]
     if not (set(coaches) & POLITE_COACHES and set(coaches) & FORMAL_COACHES):
         print("주의: 해요체 코치(1·3·5)와 합쇼체 코치(2·4)가 각각 1명 이상 들어가야 한다 — 지금 조합은 한쪽 말투가 빠졌다.", flush=True)
