@@ -1261,7 +1261,9 @@ async def _submit_message_phase3a(
                 llm, mode=mode_v2, chapter=chapter, sub_name=ep_v2.get("opener_sub"), case=_ep_transcript(ep_v2),
                 coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
                 persona_name=(state.get("coach_persona") or {}).get("name"), trace=_call_drops, meta=_meta_v2,
-                asked=list(ep_v2.get("v2_asked") or []), can_close=can_close, single_tail=_single_v2, prior=_prior_v2)
+                asked=list(ep_v2.get("v2_asked") or []), can_close=can_close, single_tail=_single_v2, prior=_prior_v2,
+                # (2026-12-01 P19-2) 이 영역에서 팀 밖을 물은 마무리 질문 수 — 확산에서 리더가 한 일을 묻는 줄은 영역당 횟수 안에서만 넣는다
+                beyond_n=sum(1 for _e_v2 in _bei.episodes(session.self_assessment_data or {}, chapter) if _e_v2.get("wrap_beyond")))
             _tm["v2_meta"] = {**_meta_v2, "how": _out_s[1]}
             return _out_s
         _out_v2 = await _cv2.render(
@@ -1321,6 +1323,9 @@ async def _submit_message_phase3a(
             if ep.get("wrap_asked") or ep.get("wrap_skip"):
                 _own_c = False      # (P16-1) 마무리 턴을 거친 사례는 넘김말로 넘어간다 — 이해한 바는 마무리 턴에서 이미 확인했다
                 #                     (P16-2) 물을 것이 남지 않아 마무리 턴을 건너뛴 사례도 넘김말로(되짚는 받는 말을 부르지 않는다)
+            if _bei.own_mode() and (ep.get("kind") == "sweep" or ep.get("repeat_of") is not None):
+                _own_c = False      # (2026-12-01 P19-3) 짧은 사례(여는 답 + 꼬리 답)를 닫는 전환 턴 — 받는 말을 부르지 않고 넘김말만
+                #                     (p18 시뮬: 짧은 사례를 닫으며 붙은 받는 말이 방금 들은 답을 되짚었다)
             _echo_n_c = int((_store.get("trans_echo") or {}).get(chapter) or 0)
             _can_c = _rcv_c(_bei_user_text, _prev_user_c)
             _echo_c = (status not in ("no_case", "repeat") and _can_c and _own_c and _echo_n_c < TRANS_ECHO_MAX and not os.getenv("FM_LLM_STUB"))

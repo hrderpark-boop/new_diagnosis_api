@@ -144,12 +144,25 @@ ONE_ASK_LINE = ("- 물음은 하나다. 한 문장에 두 가지를 이어 묻�
 # (P18) 리더가 앞에서 말한 일을 다시 꺼냈을 때 — 받아들이고, 지금 하위역량의 눈으로 그 일에서 질문 하나
 PRIOR_LINE = ("- 리더가 앞에서 이미 들려준 일을 다시 꺼냈다. 그 일을 그대로 받아들이고, 지금 다루는 하위역량의 눈으로 그 일에서 아직 듣지 못한 것 하나를 묻는다. "
               "이미 들은 내용을 되풀이해 간추리지 않는다. 다른 일을 들려 달라고 청하지 않는다.\n")
+# (2026-12-01 P19-1) 짧은 사례의 꼬리 질문 — 리더 본인이 직접 한 말·행동을 묻는다. 팀원·상대의 반응은 묻지 않는다.
+#   P18 분석: 2턴 사례 15개 가운데 꼬리 질문이 리더의 행동을 물은 11개는 Lv.3 8, 팀원의 반응을 물은 4개는 Lv.3 1 — 한 번뿐인 꼬리 질문이 반응에 쓰이면
+#   리더가 한 일이 드러나지 않아 수준이 낮게 잡혔다. 입력에 그 하위역량의 Lv.2·Lv.3 서술을 따로 주고(TAIL_LEVELS_LINE), 특정 행동을 했느냐고 이끌지 않게 한다.
+SHORT_TAIL_LINE = "- 이 꼬리 질문은 리더 본인이 직접 한 말이나 행동을 묻는다. 팀원이나 상대가 어떻게 반응했는지, 어떻게 받아들였는지는 묻지 않는다.\n"
+TAIL_LEVELS_LINE = ("- 입력의 [이 하위역량의 Lv.2·Lv.3 서술]에 견주어, 리더의 답에서 아직 드러나지 않은 리더의 행동이 나오게 묻는다. "
+                    "특정한 행동을 했는지를 묻지 않고, 그 대목을 어떻게 했는지를 묻는다.\n")
+# (P19-2) 마무리 턴 — 팀 밖으로 이어졌다는 답을 들었는데 누가 넓혔는지가 드러나지 않았으면 그 확산에서 리더 본인이 한 일을 묻는다
+#   (P18 분석: 팀 밖 답이 Lv.4 근거로 쓰인 곳 0 — 리더가 직접 넓힌 것인지가 드러나지 않았다). 영역당 팀 밖 횟수(BEYOND_MAX) 안에서만 넣는다.
+SPREAD_OWN_LINE = "- 리더가 이 방식이 팀 밖으로 이어졌다고 답했는데 그것을 누가 넓혔는지가 드러나지 않았으면, 물을 것은 그 확산에서 리더 본인이 직접 한 일이다.\n"
+_SPREAD_RE = re.compile(r"확산|넓히|넓혀|넓힌|퍼지|퍼뜨|전파")
+# 주어가 리더가 아닌 사람이고 그 사람이 받아들인 것을 묻는 꼴 — bei_engine.asks_reaction 이 놓치는 높임 꼴('…팀원분은 어떻게 받아들이셨나요')
+_OTHER_ACCEPT_RE = re.compile(r"(팀원|직원|구성원|강사|교육생|상대|동료|상사|후배|선배|담당자|그분|그\s?사람)(분)?(들)?(이|은|는|도|께서|께서는)\s[^.?]{0,30}받아들")
 # (P18) 마무리 턴의 이해 확인에 넣지 않는 말 — 무엇이 비어 있다·확인되지 않았다·아직 듣지 못했다
 _SUM_META_RE = re.compile(r"비어\s*있|빠져\s*있|확인(이|은|되지)?\s*(안|않|못)|아직\s*(듣지|확인|나오지|드러나지)|듣지\s*못|남아\s*있")
 
 
 def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, target: str = "beyond",
-                 asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False, prior: bool = False) -> str:
+                 asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False, prior: bool = False,
+                 tail_levels: bool = False, spread: bool = False) -> str:
     """team_q — 사례 중간 턴에서 팀의 방식이 됐는지·팀 밖으로 이어졌는지를 고를 수 있는 턴인가(그 사례의 세 번째 중간 턴부터 — team_question_allowed).
     target — 마무리 턴에서 물을 것(코드가 정한다 — wrap_target): 'result'(결과) | 'beyond'(팀 밖으로 이어졌는지) | 'team'(팀의 방식이 됐는지).
     asked — (P16-2) 이 사례에서 이미 물은 것('team' · 'beyond'). 물은 것은 고를 수 있는 물음에서 뺀다.
@@ -167,7 +180,11 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
                           "- 리더가 이 일에서 남에게 옮길 수 있는 기준·절차·양식·도구를 만들지 않았다면, 그 대신 그 방식이 팀의 운영 방식이 됐는지를 물어도 된다.\n")),
             "team": ("- 그 방식이 팀의 운영 방식이 됐는지를 묻는다.\n"
                      "- 팀 밖으로 이어졌는지는 이 턴에서 묻지 않는다.\n"),
-        }[target if target in ("result", "beyond", "team") else "beyond"]
+            # (P19-2) 코드가 정한 대상은 없지만 팀 밖으로 이어졌다는 답을 들은 사례 — 아래 조건 줄만 따른다
+            "none": "- 그 밖에는 묻지 않는다(첫째 토막만 쓴다).\n",
+        }[target if target in ("result", "beyond", "team", "none") else "beyond"]
+        if spread:
+            ask = SPREAD_OWN_LINE + "- 위에 해당하지 않으면 아래를 따른다.\n" + ask
         return (
             head.replace("이 사례에서", "이 일에서")      # 마무리 턴 지시문에는 '사례'라는 낱말을 쓰지 않는다(모델이 '이 사례에서 …'로 옮겨 써 린트에 걸렸다 — p16v2d)
             + "이 턴은 지금 듣고 있는 일에 대해 코치가 하는 마지막 말입니다. 두 토막을 이 순서로 씁니다.\n\n"
@@ -199,7 +216,7 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
         "- 질문은 묻는 말로 바로 시작한다. 리더의 답을 절로 옮겨 놓고 시작하지 않는다. "
         "들은 것을 다시 전하는 말(그렇게 들었다는 말, 리더가 그렇게 말했다는 말)로 시작하지 않는다.\n"
         "- 리더의 답에서 가져오는 말은 짚을 대목을 가리키는 명사구 하나, 네 어절 이하다.\n"
-        + (SINGLE_TAIL_LINE if single_tail else "")
+        + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (TAIL_LEVELS_LINE if tail_levels else "") if single_tail else "")
         + (PRIOR_LINE if prior else "")
         + "- 그 밖의 설명·머리말·번호·따옴표는 쓰지 않는다.\n\n"
     ) + ((
@@ -243,6 +260,28 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
     )
 
 
+def tail_levels_block(chapter: str | None, sub_name: str | None) -> str:
+    """(P19-1) 짧은 사례의 꼬리 질문 입력 — 그 하위역량의 Lv.2·Lv.3 서술(data/competencies.py). 하위역량이 정해지지 않았으면 빈 문자열(지시문 줄도 넣지 않는다)."""
+    from diag_project.data.competencies import COMPETENCY_FRAMEWORK
+    inds = (COMPETENCY_FRAMEWORK.get(chapter or "") or {}).get("indicators") or {}
+    ind = next((v for v in inds.values() if v.get("name") == sub_name), None)
+    if not ind:
+        return ""
+    return f"[이 하위역량의 Lv.2·Lv.3 서술 — 코치만 보는 자료]\n  Lv.2: {ind['levels'][2]}\n  Lv.3: {ind['levels'][3]}\n\n"
+
+
+def asks_other_reaction(text: str | None) -> bool:
+    """(P19-1) 이 코치 말의 질문이 팀원·상대의 반응이나 받아들임을 묻는가 — 질문 문장만 본다(bei_engine.asks_reaction + 높임 꼴 보완)."""
+    from diag_project.services.bei_engine import asks_reaction
+    return any(asks_reaction(x) or _OTHER_ACCEPT_RE.search(x) for x in split_sentences(text or "") if x.strip() and is_question(x))
+
+
+def spread_own(leader_texts: list[str] | None, beyond_n: int | None) -> bool:
+    """(P19-2) 마무리 턴에 '그 확산에서 리더 본인이 한 일' 줄을 넣는가 — 이 사례의 리더 답에 팀 밖 낱말이 있고, 이 영역에서 팀 밖을 물은 마무리 질문이
+    BEYOND_MAX 번 미만일 때. 누가 넓혔는지가 이미 드러났는지는 모델이 본다(줄이 조건문이다)."""
+    return beyond_n is not None and int(beyond_n) < BEYOND_MAX and any(_BEYOND_RE.search(t or "") for t in (leader_texts or []))
+
+
 def _prior_block(prior: str | None) -> str:
     """(P18) 리더가 다시 꺼낸 일에 대해 앞에서 한 말 — 여기서 답한 것은 다시 묻지 않게 입력으로 준다."""
     t = re.sub(r"\s+", " ", (prior or "").strip())[:1500]
@@ -250,7 +289,7 @@ def _prior_block(prior: str | None) -> str:
 
 
 def build_user(*, chapter: str, sub_name: str | None, case: list[tuple[str, str]], coach_said: list[str], missing: list[str] | None = None,
-               note: str | None = None, with_missing: bool = True, prior: str | None = None) -> str:
+               note: str | None = None, with_missing: bool = True, prior: str | None = None, tail_levels: str | None = None) -> str:
     """with_missing — '아직 덜 들은 것'(칸 이름) 줄을 넣는가. 마무리 턴에만 넣는다(P16-2 판정 — 사례 중간 턴에서는 질문이 칸 순서로 끌려갔다)."""
     from diag_project.data.competencies import COMPETENCY_FRAMEWORK
     comp = COMPETENCY_FRAMEWORK.get(chapter) or {}
@@ -262,6 +301,7 @@ def build_user(*, chapter: str, sub_name: str | None, case: list[tuple[str, str]
         f"[수준 기준 — 코치만 보는 자료]\n{level_block(chapter, sub_name)}\n\n"
         + (f"[이 사례에서 아직 덜 들은 것 — 코치만 보는 자료]\n{', '.join(missing) if missing else '(없음)'}\n\n" if with_missing else "")
         + f"[이 영역에서 코치가 이미 한 말]\n{said}\n\n"
+        + (tail_levels or "")
         + _prior_block(prior)
         + f"[이 사례의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n"
         + (f"[다시 쓰기] {note}\n\n" if note else "")
@@ -353,6 +393,8 @@ RETRY_NOTES = {
     "two_q": "앞서 쓴 것에는 질문 문장이 둘이었다. 질문은 한 문장만 쓴다.",
     "sum_long": "앞서 쓴 첫째 토막은 길었다. 요지만 한 문장, 스무 어절 이하로 쓴다.",
     "sum_parts": "앞서 쓴 첫째 토막은 한 일을 여러 토막으로 이어 늘어놓았다. 가장 큰 줄기 하나만 한 문장, 스무 어절 이하로 쓴다.",
+    # (P19-1)
+    "reaction": "앞서 쓴 질문은 팀원이나 상대가 어떻게 반응했는지, 어떻게 받아들였는지를 물었다. 그것은 묻지 않는다. 리더 본인이 직접 한 말이나 행동을 묻는다.",
     # (P18)
     "sum_meta": "앞서 쓴 첫 문장에는 무엇을 듣지 못했는지, 무엇이 확인되지 않았는지를 말하는 표현이 들어 있었다. 리더가 한 핵심 행동 하나만 적고 그렇게 이해했다는 말로 맺는다.",
 }
@@ -674,6 +716,12 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
     asked = set(asked or ())
     from diag_project.services.intro_messages import line_register
     target = wrap_target(result_filled, beyond_n, asked) if mode == "wrap" else None
+    # (P19-2) 팀 밖으로 이어졌다는 답을 들은 사례의 마무리 턴 — 누가 넓혔는지가 드러나지 않았으면 그 확산에서 리더가 한 일을 묻게 한다(영역당 횟수 안에서)
+    spread = mode == "wrap" and bool(result_filled) and spread_own([t for r, t in case if r == "user"], beyond_n)
+    if spread:
+        meta["spread"] = 1
+        asked = asked - {"beyond"}      # 이 사례에서 팀 밖을 이미 물었어도 이 물음은 낼 수 있다
+        target = target or "none"
     if mode == "wrap" and target is None:
         meta["target"] = "none"
         return None, "skip:none_left"
@@ -683,8 +731,10 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
     if target:
         meta["target"] = target
     can_close = bool(can_close) and mode == "mid"
+    single_tail = bool(single_tail) and mode == "mid"
+    levels = tail_levels_block(chapter, sub_name) if single_tail else ""      # (P19-1) 짧은 사례의 꼬리 질문 — 그 하위역량의 Lv.2·Lv.3 서술
     system = build_system(mode, persona_name, team_q=team_question_allowed(mid_n), target=target or "beyond", asked=asked, can_close=can_close,
-                          single_tail=(single_tail and mode == "mid"), prior=bool(prior) and mode == "mid")      # (P17) 짧은 사례의 꼬리 질문은 한 번뿐이라는 사실을 알린다
+                          single_tail=single_tail, prior=bool(prior) and mode == "mid", tail_levels=bool(levels), spread=spread)      # (P17) 짧은 사례의 꼬리 질문은 한 번뿐이라는 사실을 알린다
     notice = pick_notice(persona_name, coach_said) if mode == "wrap" else None
     leader_texts = [t for r, t in case if r == "user"]
     last_answer = leader_texts[-1] if leader_texts else ""
@@ -692,7 +742,7 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
     why, note, first = "empty", None, None
     for attempt in (0, 1):
         user = build_user(chapter=chapter, sub_name=sub_name, case=case, coach_said=coach_said, missing=missing, note=note, with_missing=(mode == "wrap"),
-                          prior=(prior if mode == "mid" else None))
+                          prior=(prior if mode == "mid" else None), tail_levels=levels)
         try:
             out = await llm._generate_with_retry(prompt=user, system_instruction=system, max_tokens=MAX_TOKENS, thinking_budget=0,
                                                  call_type=f"coach_v2_{mode}", temperature=0.4)
@@ -716,7 +766,7 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
             if trace is not None:
                 trace.append([f"coach_v2:{mode}", why, text[:200]])
             continue
-        issues = turn_issues(text, info, prev_coach, mode=mode, last_answer=last_answer, banned=asked, capped=capped)
+        issues = turn_issues(text, info, prev_coach, mode=mode, last_answer=last_answer, banned=asked, capped=capped, single_tail=single_tail)
         if issues and attempt == 0:
             first = (text, info, issues)
             note = " ".join(RETRY_NOTES[i] for i in issues)
@@ -732,7 +782,7 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
 
 
 def turn_issues(text: str | None, info: dict | None, prev_coach: list[str] | str | None, *, mode: str, last_answer: str | None,
-                banned: set[str] | None = None, capped: bool = False) -> list[str]:
+                banned: set[str] | None = None, capped: bool = False, single_tail: bool = False) -> list[str]:
     """(P16-2) 이 턴에서 한 번 다시 쓰게 할 것 전부 — 이 사례에서 이미 물은 것을 다시 물음(again) · 영역당 횟수를 채운 팀 밖 물음(beyond, 마무리 턴) ·
     마무리 턴의 이해 확인(sum_long | sum_parts) · 사례 중간 턴의 되받는 앞 절(heard | front | borrow) · 사례 중간 턴의 질문 문장이 둘(two_q) ·
     질문 꼴(question_issue 가 고른 하나 — 사례 중간 턴은 permit 뿐). 걸린 순서대로."""
@@ -752,6 +802,8 @@ def turn_issues(text: str | None, info: dict | None, prev_coach: list[str] | str
             out.append(ei)
         if (info or {}).get("q_cut"):
             out.append("two_q")      # (P16-2 판정) 질문 문장이 둘 — 한 번 다시 쓴다. 그래도 둘이면 첫 질문만 남는다(tidy)
+        if single_tail and asks_other_reaction(text):
+            out.append("reaction")      # (P19-1) 짧은 사례의 꼬리 질문이 팀원·상대의 반응을 물었다 — 한 번 다시 쓴다(그래도 그러면 그대로 쓴다)
     qi = question_issue(text, prev_coach, mode=mode)
     if qi:
         out.append(qi)
@@ -796,8 +848,8 @@ def _finish(text: str, info: dict, issues: list[str] | str | None, how: str, met
     kinds = asked_kinds(text)
     if kinds:
         meta["asks"] = sorted(kinds)
-    if mode == "wrap" and "beyond" in kinds:
-        meta["beyond"] = 1
+    if mode == "wrap" and ("beyond" in kinds or (meta.get("spread") and _SPREAD_RE.search(_last_question(text)))):
+        meta["beyond"] = 1          # (P19-2) 확산에서 리더가 한 일을 물은 마무리 질문도 영역당 팀 밖 횟수에 센다
     _note_two_asks(text, meta)
     return text, how
 
@@ -964,16 +1016,19 @@ def _sonnet_model() -> str:
     return ANALYSIS_MODEL      # 호출 계층이 분석용 표지를 보고 Sonnet 으로 바꾼다(llm_provider.resolve_model)
 
 
-def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False, prior: bool = False) -> str:
+def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False, prior: bool = False,
+                   tail_levels: bool = False, spread: bool = False) -> str:
     """P16-3 실험의 지시문 — kind 'mid' | 'wrap' | 'rapport' | 'align'. 닫음 표지를 쓰는 길은 사례 중간 턴에서 can_close 일 때만 열어 준다(P16-2 조건 그대로)."""
     from diag_project.services.persona_register import register_hint
-    body = (S_KIND[kind] + (S_CLOSE_LINE if (kind == "mid" and can_close) else "") + (SINGLE_TAIL_LINE if (kind == "mid" and single_tail) else "")
-            + (PRIOR_LINE if (kind == "mid" and prior) else ""))
+    body = (S_KIND[kind] + (S_CLOSE_LINE if (kind == "mid" and can_close) else "")
+            + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (TAIL_LEVELS_LINE if tail_levels else "") if (kind == "mid" and single_tail) else "")      # (P19-1)
+            + (PRIOR_LINE if (kind == "mid" and prior) else "")
+            + (SPREAD_OWN_LINE if (kind == "wrap" and spread) else ""))      # (P19-2)
     return S_COMMON + body + f"\n[말투] {register_hint(persona_name)} 리더를 부를 때는 '리더님'이라고만 한다."
 
 
 def build_user_s(kind: str, *, chapter: str | None = None, sub_name: str | None = None, case: list[tuple[str, str]] | None = None,
-                 next_q: str | None = None, note: str | None = None, prior: str | None = None) -> str:
+                 next_q: str | None = None, note: str | None = None, prior: str | None = None, tail_levels: str | None = None) -> str:
     """입력 — 사례 중간·마무리 턴: 영역 정의 · 하위역량 · 수준 기준 · 지금 다루는 일의 대화. 라포·영역 정의: 지금까지의 대화(라포는 이어질 고정 질문도)."""
     convo = "\n".join(f"{'코치' if r == 'model' else '리더'}: {re.sub(chr(10) + '+', ' ', t or '').strip()}" for r, t in (case or []))
     tail = (f"[다시 쓰기] {note}\n\n" if note else "") + "이제 코치가 할 말을 씁니다."
@@ -984,6 +1039,7 @@ def build_user_s(kind: str, *, chapter: str | None = None, sub_name: str | None 
             f"[영역] {comp.get('name', chapter)} — {comp.get('description', '')}\n"
             f"[지금 다루는 하위역량] {sub_name or '(정해지지 않음 — 이 영역의 하위역량 전체를 참고)'}\n\n"
             f"[수준 기준 — 코치만 보는 자료]\n{level_block(chapter or '', sub_name)}\n\n"
+            + ((tail_levels or "") if kind == "mid" else "")
             + _prior_block(prior if kind == "mid" else None)
             + f"[지금 다루는 일의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n" + tail
         )
@@ -1042,7 +1098,8 @@ def tidy_s(text: str | None, *, mode: str, notice: str | None = None) -> tuple[s
     return " ".join(body + ([put] if put else []) + qs).strip(), info
 
 
-def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer: str | None, asked: set[str] | None = None) -> list[str]:
+def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer: str | None, asked: set[str] | None = None,
+                  single_tail: bool = False) -> list[str]:
     """Sonnet 이 쓴 사례 턴에서 한 번 다시 쓰게 할 것 — again(이 사례에서 이미 물은 팀의 방식·팀 밖) · sum_long(마무리 턴의 이해 확인이 두 문장 이상이거나
     스무 어절 초과) · front_long(사례 중간 턴의 앞 절) · two_q(질문 문장이 둘) · jeohui(코치 말의 '저희')."""
     out: list[str] = []
@@ -1058,6 +1115,8 @@ def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer
         out.append("front_long")
     if int((info or {}).get("n_q") or 0) >= 2:
         out.append("two_q")
+    if single_tail and mode == "mid" and asks_other_reaction(text):
+        out.append("reaction")      # (P19-1) 짧은 사례의 꼬리 질문이 팀원·상대의 반응을 물었다 — 한 번 다시 쓴다(그래도 그러면 그대로 쓴다)
     if "저희" in (text or ""):
         out.append("jeohui")
     return out
@@ -1066,7 +1125,7 @@ def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer
 async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: list[tuple[str, str]], persona_name: str | None = None,
                    coach_said: list[str] | None = None, trace: list | None = None, meta: dict | None = None,
                    asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False,
-                   prior: str | None = None) -> tuple[str | None, str]:
+                   prior: str | None = None, beyond_n: int | None = None) -> tuple[str | None, str]:
     """(P16-4) Sonnet 이 쓰는 사례 중간 턴·마무리 턴 — (코치 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'close' | 'stub' | 'miss:<사유>').
     확인(빈 턴·질문 없음·말투·누설·쓸 수 없는 닫음 표지)에서 떨어지거나 다시 쓸 것(turn_issues_s)이 있으면 사유를 넘겨 한 번만 다시 부른다.
     다시 쓴 뒤: 이미 물은 것을 다시 묻는 마무리 턴은 내지 않는다('miss:again') · 여전히 긴 이해 확인은 빼고 [고정 문구 + 질문]만 · 그 밖은 그대로 쓴다(meta['left']).
@@ -1080,13 +1139,20 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
         return None, "miss:no_llm" if llm is None else "miss:no_material"
     asked = set(asked or ())
     can_close = bool(can_close) and mode == "mid"
-    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior))
-    notice = pick_notice(persona_name, coach_said) if mode == "wrap" else None
     leader_texts = [t for r, t in case if r == "user"]
+    single_tail = bool(single_tail) and mode == "mid"
+    levels = tail_levels_block(chapter, sub_name) if single_tail else ""      # (P19-1) 짧은 사례의 꼬리 질문 — 그 하위역량의 Lv.2·Lv.3 서술
+    # (P19-2) beyond_n — 이 영역에서 팀 밖을 물은 마무리 질문 수(호출자가 원장에서 읽어 넘긴다). 넘기지 않으면 확산 줄을 넣지 않는다
+    spread = mode == "wrap" and spread_own(leader_texts, beyond_n)
+    if spread:
+        meta["spread"] = 1
+        asked = asked - {"beyond"}      # 이 사례에서 팀 밖을 이미 물었어도 이 물음은 낼 수 있다
+    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), tail_levels=bool(levels), spread=spread)
+    notice = pick_notice(persona_name, coach_said) if mode == "wrap" else None
     last_answer = leader_texts[-1] if leader_texts else ""
     why, note, first = "empty", None, None
     for attempt in (0, 1):
-        user = build_user_s(mode, chapter=chapter, sub_name=sub_name, case=case, note=note, prior=prior)
+        user = build_user_s(mode, chapter=chapter, sub_name=sub_name, case=case, note=note, prior=prior, tail_levels=levels)
         try:
             out = await llm._generate_with_retry(prompt=user, system_instruction=system, max_tokens=MAX_TOKENS, thinking_budget=0,
                                                  call_type=f"coach_v2_{mode}", model=_sonnet_model(), temperature=0.4)
@@ -1112,7 +1178,7 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
             if trace is not None:
                 trace.append([f"coach_v2:{mode}", why, text[:200]])
             continue
-        issues = turn_issues_s(text, info, mode=mode, last_answer=last_answer, asked=asked)
+        issues = turn_issues_s(text, info, mode=mode, last_answer=last_answer, asked=asked, single_tail=single_tail)
         if issues and attempt == 0:
             first = (text, info, issues)
             note = " ".join(RETRY_NOTES[i] for i in issues)
@@ -1148,8 +1214,8 @@ def _finish_s(text: str, info: dict, issues: list[str], how: str, meta: dict, mo
     kinds = asked_kinds(text)
     if kinds:
         meta["asks"] = sorted(kinds)
-    if mode == "wrap" and "beyond" in kinds:
-        meta["beyond"] = 1
+    if mode == "wrap" and ("beyond" in kinds or (meta.get("spread") and _SPREAD_RE.search(_last_question(text)))):
+        meta["beyond"] = 1          # (P19-2) 확산에서 리더가 한 일을 물은 마무리 질문도 영역당 팀 밖 횟수에 센다
     _note_two_asks(text, meta)
     return text, how
 
