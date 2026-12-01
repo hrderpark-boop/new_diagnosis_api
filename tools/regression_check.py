@@ -527,6 +527,21 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
                     "repeat_new_n": sum(1 for x in per_sub if x["repeat_of"] is not None and x["label"] in ("strong", "weak")),
                     "answers": sum(1 for r in rows if r.get("role") == "user" and r.get("chapter") == chx)}
     short_wrap = collections.Counter(str(g(r).get("short_wrap")) for r in model if g(r).get("short_wrap"))
+    # ── (2026-12-01 P19) 짧은 사례의 꼬리 질문 전체와 그중 팀원·상대의 반응을 물은 것 · 사례를 닫는 전환 턴에 받는 말이 붙은 수(그중 짧은 사례를 닫은 턴) ──
+    short_tails = [{"chapter": chx, "sub": x["sub"], "text": text_q, "answer": ans_q, "react": V.asks_other_reaction(text_q), "repeat": x["repeat_of"] is not None}
+                   for chx, o in own.items() for x in o["subs"] if (x["kind"] == "sweep" or x["repeat_of"] is not None)
+                   for kind_q, text_q, ans_q in x["qs"] if kind_q == "mid"]
+    recv_used, seen_cases = [], {}
+    for r in model:
+        chx = r.get("chapter")
+        if g(r).get("pre_recv") == "used":
+            eps_r = (L_all.get("episodes") or {}).get(chx) or []
+            i_prev = seen_cases.get(chx, 0) - 1
+            e_prev = eps_r[i_prev] if 0 <= i_prev < len(eps_r) else {}
+            recv_used.append({"t": r.get("t"), "short": e_prev.get("kind") == "sweep" or e_prev.get("repeat_of") is not None, "mode": g(r).get("pre_recv_mode"),
+                              "text": (r.get("content") or "")[:140]})
+        if r.get("instr") in ("COMPETENCY_ALIGN", "EPISODE_OPEN", "SWEEP_ANCHOR"):
+            seen_cases[chx] = seen_cases.get(chx, 0) + 1
     # ── (2026-11-25 P16-4) 선행 호출(판정과 동시에 시작한 사례 중간 턴 호출) · 턴 종류별 지연 ──
     spec = collections.Counter(str(g(r).get("v2_spec")) for r in model if g(r).get("v2_spec"))
     def _kind(r):      # noqa: E306
@@ -556,6 +571,7 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
             "skip_n": len(skips), "skip_list": skips, "early": early, "sum_drop_n": sum(1 for r in wrap if meta(r).get("sum_drop")),
             "front_cut_n": sum(1 for r in mid if meta(r).get("front_cut")),
             "ledger": led, "close_n": len(closes), "close_list": closes, "stmt_cut_n": sum(int(meta(r).get("stmt_cut") or 0) for r in mid),
+            "short_tails": short_tails, "recv_used": recv_used, "spread_n": sum(1 for r in wrap if meta(r).get("spread")),
             "own": own, "own_missing_n": sum(o["n"] - o["own_n"] for o in own.values()), "short_wrap": dict(short_wrap),
             "spec_used": int(spec.get("used", 0)), "spec_discarded": int(spec.get("discarded", 0)), "lat_rows": lat_rows,
             "spec_wait_med": (spec_wait[len(spec_wait) // 2] if spec_wait else None), "coach_model": next((g(r).get("coach_model") for r in model if g(r).get("coach_model")), None),
@@ -605,6 +621,10 @@ def v2_report(tag: str, coaches: list[str], files: list[Path], ms: dict, out_dir
     row("짧은 사례의 마무리 질문 판정(asked 나감 · none 확인할 것 없음 · no_room 여유 없음)", lambda v: " · ".join(f"{k} {n}" for k, n in v["short_wrap"].items()) or "-")
     row("리더가 앞에서 말한 일을 다시 꺼낸 사례 / 그중 새 근거를 얻은 것(영역별)", lambda v: " · ".join(f"{k.split('_')[0]} {o['repeat_n']}/{o['repeat_new_n']}" for k, o in v["own"].items())
         + f" — 합계 {sum(o['repeat_n'] for o in v['own'].values())}/{sum(o['repeat_new_n'] for o in v['own'].values())}")
+    # (P19)
+    row("짧은 사례의 꼬리 질문 / 그중 팀원·상대의 반응을 물은 것", lambda v: f"{len(v['short_tails'])} / {sum(1 for x in v['short_tails'] if x['react'])}")
+    row("사례를 닫는 전환 턴에 받는 말이 붙은 수 / 그중 짧은 사례를 닫은 턴", lambda v: f"{len(v['recv_used'])} / {sum(1 for x in v['recv_used'] if x['short'])}")
+    row("마무리 턴 가운데 '확산에서 리더가 한 일' 줄이 들어간 것", lambda v: v["spread_n"])
     row("영역별 리더 답 수 · 75초/턴 · 100초/턴(분)", lambda v: " ; ".join(f"{k.split('_')[0]} {o['answers']} · {o['answers'] * 75 / 60:.0f} · {o['answers'] * 100 / 60:.0f}" for k, o in v["own"].items()))
     row("코치의 말을 쓰는 모델", lambda v: v["coach_model"] or "haiku")
     row("선행 호출(판정과 동시에 시작) — 쓴 것 / 버린 것", lambda v: f"{v['spec_used']} / {v['spec_discarded']}")
@@ -648,6 +668,12 @@ def v2_report(tag: str, coaches: list[str], files: list[Path], ms: dict, out_dir
         L.append(f"라포·영역 정의 턴 {len(v['early'])}개(영역 정의 쪽은 받는 말 한 문장만 싣는다):")
         for e in v["early"]:
             L.append(f"   - [t{e['t']} {e['instr']}" + (f" · {e['recv']}" if e["recv"] else "") + f" · 첫 문장 {e['first_eojeol']}어절 · 겹친 내용 낱말 {e['shared']}] 리더: {e['leader'][:120]} → 코치: {e['text']}")
+        L.append(f"짧은 사례의 꼬리 질문 {len(v['short_tails'])}개(P19) — [반응] 표시는 팀원·상대의 반응을 물은 것(코드 판별):")
+        for x in v["short_tails"]:
+            L.append(f"   - [{x['chapter'].split('_')[0]} · {x['sub']}{' · 같은 일' if x['repeat'] else ''}]{' [반응]' if x['react'] else ''} {x['text']}")
+            L.append(f"       리더: {x['answer']}")
+        L.append(f"전환 턴에 받는 말이 붙은 턴 {len(v['recv_used'])}개:")
+        L += [f"   - t{x['t']} {'(짧은 사례를 닫음) ' if x['short'] else ''}{x['text']}" for x in v["recv_used"]]
         L.append("하위역량별 자기 질문(P17):")
         for chx, o in v["own"].items():
             L.append(f"   [{chx}] 자기 질문 {o['own_n']}/{o['n']} · 리더 턴 {o['bei_turns']}/{o['budget']} · 마무리 질문 나감 {o['wrap_yes']} / 못 나감 {o['wrap_no']}")
@@ -702,6 +728,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--v2", action="store_true", help="코치 턴 새 방식(FM_COACH_V2=1)으로 돌리고 새 방식 집계를 낸다 — 조건 판정 없음")
     ap.add_argument("--profile", default=None, help="(P16-2) 시뮬 리더 프로필(기본: 요약형 팀장) — 예: tools/sim_profiles/detail_team_lead.json")
     ap.add_argument("--all-chapters", action="store_true", help="(P17) 다섯 영역을 모두 돈다(기본은 조직관리·사람관리 두 영역)")
+    ap.add_argument("--topics", default=None, help="(P19) 돌 영역을 쉼표로 — 예: 성과관리,사람관리 (영역 수도 그 개수로 맞춘다)")
     ap.add_argument("--coach-model", default="", help="(P16-4) sonnet — 코치의 말을 Sonnet 이 쓰게 한다(FM_COACH_MODEL=sonnet, --v2 와 함께)")
     args = ap.parse_args(argv)
     if args.profile:
@@ -711,9 +738,12 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["FM_COACH_V2"] = "1"
     if args.coach_model.strip():
         os.environ["FM_COACH_MODEL"] = args.coach_model.strip().lower()
+    global TOPICS, CHAPTERS_RUN
     if args.all_chapters:
-        global TOPICS, CHAPTERS_RUN
         TOPICS, CHAPTERS_RUN = "조직관리,성과관리,사람관리,일관리,자기관리", 5
+    if args.topics:
+        TOPICS = ",".join(x.strip() for x in args.topics.split(",") if x.strip())
+        CHAPTERS_RUN = len(TOPICS.split(","))
     coaches = ["1", "4"] if args.pair else [c for c in args.coaches.split(",") if c in COACH_NAMES]
     if not (set(coaches) & POLITE_COACHES and set(coaches) & FORMAL_COACHES):
         print("주의: 해요체 코치(1·3·5)와 합쇼체 코치(2·4)가 각각 1명 이상 들어가야 한다 — 지금 조합은 한쪽 말투가 빠졌다.", flush=True)
