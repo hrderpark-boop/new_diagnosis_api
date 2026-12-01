@@ -469,14 +469,50 @@ def detect_pause_request(text: str | None) -> bool:
     return any(kw in stripped for kw in PAUSE_KEYWORDS)
 
 
+# ── (2026-12-01 P19 판정) 종료·메타 판별 — 낱말이 리더의 사례 답 속에 섞여 있으면 종료 요청·메타 질문으로 읽지 않는다 ─────────
+#   p19l 시뮬: 사례 답 "과정이 다 끝난 날 회식을 했습니다"의 '다 끝난'이 종료 요청으로 읽혀 사람관리가 리더 턴 16/27 에서 끝났고(하위역량 셋이 질문을 못 받음),
+#   "항목마다 근거가 되는 일을 적어 두고 …"의 '근거가'가 메타 질문으로 읽혔다. 종전에는 답 전체에서 낱말이 한 번이라도 나오면 걸렸다.
+#   지금은 문장 단위로 본다 — 낱말이 든 그 문장이 (가) 지난 일을 서술하는 문장이 아니고 (나) 남의 말을 옮긴 것이 아닐 때만 센다.
+#   메타 질문은 그 문장이 코치에게 묻는 꼴(물음표·묻는 어미·믿기 어렵다는 말)일 때만 센다.
+_SENT_SPLIT_RE = re.compile(r"(?<=[.?!…])\s+|\n+")
+_PAST_END_RE = re.compile(r"([가-힣])(습니다|어요|아요|다|죠|지요|는데요|거든요|고요|더라고요|더군요|네요|답니다)[\s.!…~]*$")
+_QUOTED_AFTER_RE = re.compile(r"^[가-힣 ]{0,8}?(이)?(라고|라며|라는|라던|다고|자고|냐고)")
+# '다 끝난'은 뒤에 묻거나 확인하는 말이 올 때만 종료 요청이다('다 끝난 건가요') — '다 끝난 날', '다 끝난 뒤'는 지난 일의 서술이다
+_ALL_DONE_ASK_RE = re.compile(r"^\s*(건가요|건지요|건지|거죠|거지요|겁니까|걸까요|거예요|거에요|건가|것\s*같|거\s*같)")
+_META_ASK_RE = re.compile(r"\?|(나요|가요|까요|니까|는지요|은지요|인지요|건지요|는지|은지|인지|건지|죠|지요)[\s.!…~]*$|궁금|모르겠|의심|못\s*믿|믿기\s*어렵|믿을\s*수\s*(있|없)")
+
+
+def _is_past_narrative(rest: str) -> bool:
+    """낱말 뒤로 이어진 문장의 끝이 지난 일을 서술하는 꼴인가 — 받침 ㅆ(과거) 뒤에 평서 어미('…을 했습니다', '…했어요', '…였죠')."""
+    m = _PAST_END_RE.search(rest or "")
+    #   '겠'(하겠습니다 — 지금의 뜻)과 '있'(있습니다)은 받침이 ㅆ 이어도 과거가 아니다
+    return bool(m) and m.group(1) not in ("겠", "있") and (ord(m.group(1)) - 0xAC00) % 28 == 20
+
+
+def _keyword_hits(text: str, keywords: list[str]):
+    """(낱말, 그 낱말이 든 문장, 문장에서 낱말 뒤로 이어진 부분) — 문장 단위로."""
+    for sent in _SENT_SPLIT_RE.split(text or ""):
+        sent = sent.strip()
+        for kw in keywords:
+            i = sent.find(kw)
+            if i >= 0:
+                yield kw, sent, sent[i + len(kw):]
+
+
+def _addressed_now(kw: str, rest: str) -> bool:
+    """그 낱말이 지금 코치에게 하는 말에 들어 있는가 — 지난 일의 서술·남의 말을 옮긴 것이 아니다."""
+    return not _is_past_narrative(rest) and not _QUOTED_AFTER_RE.search(rest or "")
+
+
 def detect_meta_question(text: str | None) -> bool:
-    """시스템에 대한 메타 질문 감지 — 짧은 발화(≤META_MAX_LEN)에서만."""
+    """시스템에 대한 메타 질문 감지 — 짧은 발화(≤META_MAX_LEN)에서만.
+    (P19 판정) 낱말이 든 문장이 코치에게 묻는 꼴일 때만 — 사례를 서술하는 문장 속의 낱말('근거가 되는 일을 적어 두고')은 메타 질문이 아니다."""
     if not text:
         return False
     t = text.strip()
     if len(t) > META_MAX_LEN and "?" not in t:
         return False
-    return any(kw in t for kw in META_KEYWORDS)
+    return any(_META_ASK_RE.search(sent) and _addressed_now(kw, rest) for kw, sent, rest in _keyword_hits(t, META_KEYWORDS))
 
 
 def detect_closing_intent(text: str | None) -> str | None:
@@ -488,12 +524,17 @@ def detect_closing_intent(text: str | None) -> str | None:
     - None:       종료 신호 없음
 
     라우팅은 decider 가 챕터 맥락(마지막 챕터 여부·진행량)과 함께 판단한다.
+    (P19 판정) 종료 요청은 리더가 코치에게 그만하자고 청하는 말일 때만 — 문장 단위로 보고, 낱말이 든 문장이 지난 일의 서술이거나
+    남의 말을 옮긴 것이면 세지 않는다. '다 끝난'은 뒤에 묻거나 확인하는 말이 올 때만 센다.
     """
     if not text:
         return None
-    if any(kw in text for kw in CLOSING_EXPLICIT_KEYWORDS):
-        return "explicit"
-    if any(kw in text for kw in CLOSING_SOFT_KEYWORDS):
+    for kw, _sent, rest in _keyword_hits(text, CLOSING_EXPLICIT_KEYWORDS):
+        if kw == "다 끝난" and not _ALL_DONE_ASK_RE.search(rest):
+            continue
+        if _addressed_now(kw, rest):
+            return "explicit"
+    if any(_addressed_now(kw, rest) for kw, _sent, rest in _keyword_hits(text, CLOSING_SOFT_KEYWORDS)):
         return "soft"
     return None
 

@@ -527,6 +527,9 @@ def _get_key_to_korean_map() -> dict:
     return {c.key: c.name for c in _get_framework().competencies}
 
 
+NO_CHAPTER_TRANSCRIPT = "이 영역에 대한 대화 기록이 없습니다."      # 그 영역의 리더·코치 대화가 한 줄도 없을 때 심층 분석 입력에 들어가는 문구
+
+
 def _get_competency_keys() -> list:
     return [c.key for c in _get_framework().competencies]
 
@@ -2398,6 +2401,21 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
         순차로 돌리던 것과 결과가 같다. 심층분석이 끝난 대역량부터 바로 게이트로
         넘겨(파이프라인) 다른 대역량의 심층분석과 겹치게 한다.
         """
+        if os.getenv("FM_ANALYZE_PROGRESSED_ONLY") == "1" and (relevant_utterances or "").strip() == NO_CHAPTER_TRANSCRIPT:
+            # (2026-12-01 P19 판정 4) 시험용 — 대화가 진행되지 않은 영역은 심층 분석·게이트를 부르지 않고 '미측정' 결과를 그대로 쓴다.
+            #   기본은 꺼져 있다(운영 동작 그대로 — 다섯 영역을 모두 분석한다). 두 영역만 돈 시뮬의 분석 비용을 줄이려는 도구용 스위치다.
+            sub_names = [ind["name"] for ind in COMPETENCY_FRAMEWORK[key]["indicators"].values()] if key in COMPETENCY_FRAMEWORK else []
+            result = self._build_error_fallback(sub_names, reason="대화 없음")
+            for _k in ("_error_fallback", "_error_reason"):
+                result.pop(_k, None)      # 분석 실패가 아니라 '진짜 미측정'이다
+            for _k in ("strength_point", "growth_point"):
+                result[_k] = "-"
+            result["gap_analysis"] = result["comment"] = "이 영역은 대화가 진행되지 않았습니다."
+            logger.info("⏭️ 진행되지 않은 영역 건너뜀(시험용 스위치) [%s·o%d]", key, outer_idx)
+            if progress is not None:
+                progress.deep_done(key, outer_idx)
+                progress.unit_done(key, outer_idx)
+            return result
         try:
             result = await self._analyze_single_competency(
                 competency_key=key, relevant_utterances=relevant_utterances,
@@ -2436,7 +2454,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
 
         def chapter_data(key: str) -> str:
             return (chapter_transcripts.get(key)
-                    or "이 영역에 대한 대화 기록이 없습니다.")
+                    or NO_CHAPTER_TRANSCRIPT)
 
         def full_for(key: str) -> str:
             i = last_idx.get(key)

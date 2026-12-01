@@ -154,6 +154,19 @@ TAIL_LEVELS_LINE = ("- 입력의 [이 하위역량의 Lv.2·Lv.3 서술]에 견�
 #   (P18 분석: 팀 밖 답이 Lv.4 근거로 쓰인 곳 0 — 리더가 직접 넓힌 것인지가 드러나지 않았다). 영역당 팀 밖 횟수(BEYOND_MAX) 안에서만 넣는다.
 SPREAD_OWN_LINE = "- 리더가 이 방식이 팀 밖으로 이어졌다고 답했는데 그것을 누가 넓혔는지가 드러나지 않았으면, 물을 것은 그 확산에서 리더 본인이 직접 한 일이다.\n"
 _SPREAD_RE = re.compile(r"확산|넓히|넓혀|넓힌|퍼지|퍼뜨|전파")
+# (P19 판정 2) 짧은 사례 — 여는 답에 팀 밖에서도 쓰인다는 내용이 있고 누가 넓혔는지가 없으면, 하나뿐인 꼬리 질문은 그 확산에서 리더 본인이 한 일(다른 것보다 먼저)
+#   p19h 분석: 의사소통(2턴 사례)은 여는 답에 '다른 부서들도 그 양식으로 보고합니다'만 있었고 누가 넓혔는지를 물을 자리가 없었다.
+SHORT_TAIL_SPREAD_LINE = ("- 리더가 이 방식이 팀 밖에서도 쓰인다고 했는데 그것을 누가 넓혔는지는 말하지 않았다. "
+                          "이 꼬리 질문은 다른 것보다 먼저, 그 확산에서 리더 본인이 직접 한 일을 묻는다.\n")
+# (P19 판정 3) '팀 밖으로 이어졌다는 답'의 판별 — 문장 단위. 팀 밖을 가리키는 말(_SPREAD_PLACE_RE)이 있고, 거기서도 쓴다는 뜻(_SPREAD_ALSO_RE: '…에서도', '…들도',
+#   '…까지' · 넓어졌다는 동사)이 있고, 부정하는 문장이 아닐 때만 센다. p19 시뮬: '팀 밖으로 이어지지는 않았습니다'(부정 답)와 '외부 강사'에 걸려 줄이 헛들어갔고,
+#   '다른 본부'는 못 잡았다. 누가 넓혔는지가 이미 드러났는지(_SPREAD_AGENT_RE: 팀 밖을 가리키는 문장에 제안·설득·지시 같은 행위가 있다)도 코드가 본다.
+_SPREAD_PLACE_RE = re.compile(r"팀\s*(밖|바깥)|(다른|타)\s*[가-힣]{0,4}\s*(부서|팀(?!원)|본부|조직|지점|사업부|계열사)|전사|전\s*부서|본부\s*(전체|차원)|회사\s*(전체|차원)")
+_SPREAD_ALSO_RE = re.compile(r"(팀\s*(밖|바깥)|부서|팀|본부|조직|지점|사업부|계열사|전사|회사)[가-힣 ]{0,10}?(에서도|에도|에까지|들도|도|까지|로도)(?=[\s,.]|$)"
+                             r"|확산|확대|퍼졌|퍼지|넓혔|넓혀|넓어|전파|도입(했|됐|되)|채택")
+_SPREAD_NEG_RE = re.compile(r"않았|않습니다|않아요|않고|못\s*했|못했|없습니다|없었|없어요|아닙니다|아니에요|안에서만|에서만\s")
+_SPREAD_AGENT_RE = re.compile(r"제안|설득|찾아가|요청|건의|지시|(하|내|쓰)라고|넘겨|가져가|쓰기로\s*했|도입했|채택했|맞추자고|넣자고")
+_SENT_RE = re.compile(r"(?<=[.?!…])\s+|\n+")
 # 주어가 리더가 아닌 사람이고 그 사람이 받아들인 것을 묻는 꼴 — bei_engine.asks_reaction 이 놓치는 높임 꼴('…팀원분은 어떻게 받아들이셨나요')
 _OTHER_ACCEPT_RE = re.compile(r"(팀원|직원|구성원|강사|교육생|상대|동료|상사|후배|선배|담당자|그분|그\s?사람)(분)?(들)?(이|은|는|도|께서|께서는)\s[^.?]{0,30}받아들")
 # (P18) 마무리 턴의 이해 확인에 넣지 않는 말 — 무엇이 비어 있다·확인되지 않았다·아직 듣지 못했다
@@ -162,7 +175,7 @@ _SUM_META_RE = re.compile(r"비어\s*있|빠져\s*있|확인(이|은|되지)?\s*
 
 def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, target: str = "beyond",
                  asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False, prior: bool = False,
-                 tail_levels: bool = False, spread: bool = False) -> str:
+                 tail_levels: bool = False, spread: bool = False, tail_spread: bool = False) -> str:
     """team_q — 사례 중간 턴에서 팀의 방식이 됐는지·팀 밖으로 이어졌는지를 고를 수 있는 턴인가(그 사례의 세 번째 중간 턴부터 — team_question_allowed).
     target — 마무리 턴에서 물을 것(코드가 정한다 — wrap_target): 'result'(결과) | 'beyond'(팀 밖으로 이어졌는지) | 'team'(팀의 방식이 됐는지).
     asked — (P16-2) 이 사례에서 이미 물은 것('team' · 'beyond'). 물은 것은 고를 수 있는 물음에서 뺀다.
@@ -216,7 +229,7 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
         "- 질문은 묻는 말로 바로 시작한다. 리더의 답을 절로 옮겨 놓고 시작하지 않는다. "
         "들은 것을 다시 전하는 말(그렇게 들었다는 말, 리더가 그렇게 말했다는 말)로 시작하지 않는다.\n"
         "- 리더의 답에서 가져오는 말은 짚을 대목을 가리키는 명사구 하나, 네 어절 이하다.\n"
-        + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (TAIL_LEVELS_LINE if tail_levels else "") if single_tail else "")
+        + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (SHORT_TAIL_SPREAD_LINE if tail_spread else (TAIL_LEVELS_LINE if tail_levels else "")) if single_tail else "")
         + (PRIOR_LINE if prior else "")
         + "- 그 밖의 설명·머리말·번호·따옴표는 쓰지 않는다.\n\n"
     ) + ((
@@ -276,10 +289,26 @@ def asks_other_reaction(text: str | None) -> bool:
     return any(asks_reaction(x) or _OTHER_ACCEPT_RE.search(x) for x in split_sentences(text or "") if x.strip() and is_question(x))
 
 
+def spread_state(leader_texts: list[str] | None) -> str:
+    """(P19 판정 3) 이 사례의 리더 답에서 팀 밖 확산이 어디까지 드러났는가 — 'none'(팀 밖에서도 쓰인다는 말이 없다) |
+    'heard'(쓰인다는 말은 있는데 누가 넓혔는지는 없다) | 'known'(누가 넓혔는지까지 나왔다 — 리더 본인이든 다른 사람이든).
+    문장 단위로 본다. 부정하는 문장('…이어지지는 않았습니다', '…안에서만 합니다')은 세지 않는다."""
+    heard = known = False
+    for t in (leader_texts or []):
+        for sent in _SENT_RE.split(t or ""):
+            if not _SPREAD_PLACE_RE.search(sent) or _SPREAD_NEG_RE.search(sent):
+                continue
+            if _SPREAD_ALSO_RE.search(sent):
+                heard = True
+            if _SPREAD_AGENT_RE.search(sent):
+                known = True
+    return "known" if (heard and known) else "heard" if heard else "none"
+
+
 def spread_own(leader_texts: list[str] | None, beyond_n: int | None) -> bool:
-    """(P19-2) 마무리 턴에 '그 확산에서 리더 본인이 한 일' 줄을 넣는가 — 이 사례의 리더 답에 팀 밖 낱말이 있고, 이 영역에서 팀 밖을 물은 마무리 질문이
-    BEYOND_MAX 번 미만일 때. 누가 넓혔는지가 이미 드러났는지는 모델이 본다(줄이 조건문이다)."""
-    return beyond_n is not None and int(beyond_n) < BEYOND_MAX and any(_BEYOND_RE.search(t or "") for t in (leader_texts or []))
+    """(P19-2 → 판정 3) 마무리 턴에 '그 확산에서 리더 본인이 한 일' 줄을 넣는가 — 이 사례의 리더 답에 팀 밖에서도 쓰인다는 말이 있고 누가 넓혔는지는
+    아직 없고(spread_state == 'heard'), 이 영역에서 팀 밖을 물은 마무리 질문이 BEYOND_MAX 번 미만일 때. 이미 누가 넓혔는지 들었으면 넣지 않는다."""
+    return beyond_n is not None and int(beyond_n) < BEYOND_MAX and spread_state(leader_texts) == "heard"
 
 
 def _prior_block(prior: str | None) -> str:
@@ -732,9 +761,13 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
         meta["target"] = target
     can_close = bool(can_close) and mode == "mid"
     single_tail = bool(single_tail) and mode == "mid"
-    levels = tail_levels_block(chapter, sub_name) if single_tail else ""      # (P19-1) 짧은 사례의 꼬리 질문 — 그 하위역량의 Lv.2·Lv.3 서술
+    # (P19 판정 2) 짧은 사례 — 여는 답에 팀 밖에서도 쓰인다는 말이 있고 누가 넓혔는지가 없으면 하나뿐인 꼬리 질문은 그 확산에서 리더가 한 일
+    tail_spread = single_tail and spread_state([t for r, t in case if r == "user"]) == "heard"
+    if tail_spread:
+        meta["tail_spread"] = 1
+    levels = tail_levels_block(chapter, sub_name) if (single_tail and not tail_spread) else ""      # (P19-1) 그 하위역량의 Lv.2·Lv.3 서술
     system = build_system(mode, persona_name, team_q=team_question_allowed(mid_n), target=target or "beyond", asked=asked, can_close=can_close,
-                          single_tail=single_tail, prior=bool(prior) and mode == "mid", tail_levels=bool(levels), spread=spread)      # (P17) 짧은 사례의 꼬리 질문은 한 번뿐이라는 사실을 알린다
+                          single_tail=single_tail, prior=bool(prior) and mode == "mid", tail_levels=bool(levels), spread=spread, tail_spread=tail_spread)      # (P17) 짧은 사례의 꼬리 질문은 한 번뿐이라는 사실을 알린다
     notice = pick_notice(persona_name, coach_said) if mode == "wrap" else None
     leader_texts = [t for r, t in case if r == "user"]
     last_answer = leader_texts[-1] if leader_texts else ""
@@ -1017,11 +1050,12 @@ def _sonnet_model() -> str:
 
 
 def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False, prior: bool = False,
-                   tail_levels: bool = False, spread: bool = False) -> str:
+                   tail_levels: bool = False, spread: bool = False, tail_spread: bool = False) -> str:
     """P16-3 실험의 지시문 — kind 'mid' | 'wrap' | 'rapport' | 'align'. 닫음 표지를 쓰는 길은 사례 중간 턴에서 can_close 일 때만 열어 준다(P16-2 조건 그대로)."""
     from diag_project.services.persona_register import register_hint
     body = (S_KIND[kind] + (S_CLOSE_LINE if (kind == "mid" and can_close) else "")
-            + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (TAIL_LEVELS_LINE if tail_levels else "") if (kind == "mid" and single_tail) else "")      # (P19-1)
+            + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (SHORT_TAIL_SPREAD_LINE if tail_spread else (TAIL_LEVELS_LINE if tail_levels else ""))
+               if (kind == "mid" and single_tail) else "")      # (P19-1 · 판정 2: 확산을 물어야 하는 턴에는 Lv.2·Lv.3 서술 줄 대신 확산 줄)
             + (PRIOR_LINE if (kind == "mid" and prior) else "")
             + (SPREAD_OWN_LINE if (kind == "wrap" and spread) else ""))      # (P19-2)
     return S_COMMON + body + f"\n[말투] {register_hint(persona_name)} 리더를 부를 때는 '리더님'이라고만 한다."
@@ -1141,13 +1175,18 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
     can_close = bool(can_close) and mode == "mid"
     leader_texts = [t for r, t in case if r == "user"]
     single_tail = bool(single_tail) and mode == "mid"
-    levels = tail_levels_block(chapter, sub_name) if single_tail else ""      # (P19-1) 짧은 사례의 꼬리 질문 — 그 하위역량의 Lv.2·Lv.3 서술
+    # (P19 판정 2) 짧은 사례 — 여는 답에 팀 밖에서도 쓰인다는 말이 있고 누가 넓혔는지가 없으면 하나뿐인 꼬리 질문은 그 확산에서 리더가 한 일
+    tail_spread = single_tail and spread_state(leader_texts) == "heard"
+    if tail_spread:
+        meta["tail_spread"] = 1
+    levels = tail_levels_block(chapter, sub_name) if (single_tail and not tail_spread) else ""      # (P19-1) 그 하위역량의 Lv.2·Lv.3 서술
     # (P19-2) beyond_n — 이 영역에서 팀 밖을 물은 마무리 질문 수(호출자가 원장에서 읽어 넘긴다). 넘기지 않으면 확산 줄을 넣지 않는다
     spread = mode == "wrap" and spread_own(leader_texts, beyond_n)
     if spread:
         meta["spread"] = 1
         asked = asked - {"beyond"}      # 이 사례에서 팀 밖을 이미 물었어도 이 물음은 낼 수 있다
-    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), tail_levels=bool(levels), spread=spread)
+    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), tail_levels=bool(levels), spread=spread,
+                            tail_spread=tail_spread)
     notice = pick_notice(persona_name, coach_said) if mode == "wrap" else None
     last_answer = leader_texts[-1] if leader_texts else ""
     why, note, first = "empty", None, None

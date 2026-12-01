@@ -131,6 +131,9 @@ class Leader:
             ep = self.pick_episode(chapter or "", target_sub, allow_reuse=(instr == "SWEEP_ANCHOR"))
             reuse = ep is not None and ep["id"] in self.used
             self.start_episode(ep)
+            # (2026-12-01 P19 판정 5) '사례 없음'으로 둔 하위역량 — 다음 여는 질문이 올 때까지 계속 없다고 답한다.
+            #   p19l: 재질문 턴에는 겨냥 하위역량이 넘어오지 않아, 사례 없음으로 둔 성과지표 관리 자리에서 성과평가 사례를 대신 꺼냈다.
+            self._no_case_open = ep is None and bool(target_sub) and target_sub in (self.p.get("no_case_subs") or [])
             if ep is None:
                 return self._no_case_reply()
             if reuse:   # 이미 말한 사례 — 상황은 다시 말하지 않고 '아까 그 일에서' 한 행동을 말한다
@@ -146,6 +149,8 @@ class Leader:
         if _vr and self.current is not None and instr in ("EPISODE_PROBE", "SWEEP_FOLLOWUP") and self.rng.random() < _vr:
             return self.rng.choice(self.p.get("vague_replies") or ["글쎄요, 잘 모르겠어요."])
         if self.current is None:
+            if getattr(self, "_no_case_open", False):
+                return self._no_case_reply()      # (P19 판정 5) 다른 하위역량의 사례를 대신 꺼내지 않는다
             ep = self.pick_episode(chapter or "", target_sub)
             self.start_episode(ep)
             if ep is None:
@@ -585,6 +590,8 @@ def main(argv=None) -> int:
     ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--dump", help="sim_result_*.json 전문 출력")
     ap.add_argument("--analyze", help="sim_result_*.json 의 세션을 분석(Sonnet 1회) — 지시문에 횟수·USD 가 있을 때만")
+    ap.add_argument("--progressed-only", action="store_true",
+                    help="(P19, 시험용) --analyze 와 함께 — 대화가 진행된 영역만 분석한다(FM_ANALYZE_PROGRESSED_ONLY=1). 운영은 늘 다섯 영역을 분석한다")
     args = ap.parse_args(argv)
     if getattr(args, "topics", None):
         os.environ["SIM_TOPICS"] = args.topics
@@ -592,6 +599,8 @@ def main(argv=None) -> int:
         _serve()
         return 0
     if args.analyze:
+        if args.progressed_only:
+            os.environ["FM_ANALYZE_PROGRESSED_ONLY"] = "1"      # 분석 서버가 이 환경 변수를 물려받는다
         asyncio.run(analyze_result(args.analyze))
         return 0
     if args.dump:
