@@ -182,7 +182,9 @@ _RULE9_HALF = (
     "   · Lv.2 + 표시: Lv.2 는 충족하고 Lv.3 의 핵심 행동 둘 가운데 하나만 확인된다.\n"
     "   · Lv.3 + 표시: 팀에 자리 잡은 방식을 리더 본인이 직접 팀 밖으로 넓혔고, 넓힌 뒤의 운영도 본인이 맡고 있다. 조직의 공식 제도·정책은 아니다. "
     "넓히기만 하고 넓힌 뒤의 운영이 없으면 표시하지 않는다. 다른 부서가 따라 쓰게 된 경위에 리더 본인의 행동이 없으면 표시하지 않는다. "
+    "넓힌 뒤의 운영이란 넓힌 뒤에도 리더 본인이 계속 맡는 일(진행·집계·점검·보완)이다. 넓히는 과정에서 한 설명·안내·교육은 운영으로 세지 않는다. "
     "upper_quote 에는 팀 밖 대상이 드러난 문장을 넣는다.\n"
+    "   · upper_quote 는 이 항목 하위역량의 근거 사례에서 나온 리더 발화여야 한다. 다른 하위역량을 다룬 사례의 발화로 표시하지 않는다.\n"
     "   · 태도·의도·계획·남이 한 일은 윗 단계 행동으로 세지 않는다. 사례에 없는 행동을 짐작해 표시하지 않는다.\n"
     "   · 항목에 [중간 기준] 이 있으면 그 문장이 이 하위역량의 기준이다.\n"
     "   · 규칙 3 으로 한 단계 내린 경우에도, 내리기 전 단계의 핵심 행동 일부가 리더 본인의 행동으로 확인되면 표시한다.\n"
@@ -190,7 +192,7 @@ _RULE9_HALF = (
 )
 assert _RULE9_HEAD in GATE_SYSTEM
 GATE_SYSTEM_HALF = GATE_SYSTEM[:GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_HALF
-HALF_PROMPT_VERSION = "2026-12-02.half-v1"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다
+HALF_PROMPT_VERSION = "2026-12-02.half-v2"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다
 
 
 def _half_on() -> bool:
@@ -291,12 +293,20 @@ def scope_fix(verified: int | None, reason: str) -> tuple:
     return 3, True, "Lv.4 범위 미충족(팀 안 장치) → Lv.3"
 
 
+# (2026-12-02 P20-1 판정 3) 중간 점수 경로의 사유문은 윗 단계에 못 미치는 까닭('공식 제도로 정해졌다는 사실은 없고', '넓힌 뒤의 운영이 없어
+#   표시하지 않는다')을 적는다 — 준 수준의 결락이 아니므로 그런 문장으로는 내리지 않는다. 스위치가 꺼져 있으면 이 판별을 쓰지 않는다.
+_HALF_UPPER_RE = re.compile(r"윗\s*단계|표시|공식[^.]{0,12}(제도|정책)|제도·정책|정책으로|퍼졌|퍼지|확산|넓힌\s*뒤|넓히|팀\s*밖")
+
+
 def concession_fix(verified: int | None, reason: str) -> tuple:
     """(verified_level, fixed:bool, note). 결락 서술 + 같은 레벨 수여 → n-1(최소 2)."""
     if not verified or verified < 2 or not reason:
         return verified, False, ""
+    _half = _half_on()
     mx = _CONCESSION_CROSS_RE.search(reason)
-    if mx and int(mx.group(3)) == verified:
+    # (P20-1 판정 3) 결락을 적은 앞 문장까지 보고 윗 단계 이야기인지 가린다
+    _mx_ctx = reason[reason.rfind(".", 0, mx.start()) + 1:mx.end()] if mx else ""
+    if mx and int(mx.group(3)) == verified and not (_half and _HALF_UPPER_RE.search(_mx_ctx)):
         new = max(2, verified - 1)
         if new != verified:
             return new, True, f"결락 서술 후 Lv.{verified} 수여 → Lv.{new} (E-2): {mx.group(0)[:80]}"
@@ -307,6 +317,8 @@ def concession_fix(verified: int | None, reason: str) -> tuple:
         higher = [int(x) for x in _LV_RE.findall(sent) if int(x) > verified]
         if higher:
             continue                      # 상위 레벨 결락 언급 — 정상
+        if _half and _HALF_UPPER_RE.search(sent):
+            continue                      # (P20-1 판정 3) 윗 단계·표시에 못 미치는 까닭을 적은 문장 — 정상
         new = max(2, verified - 1)
         if new == verified:
             return verified, False, ""
@@ -326,22 +338,35 @@ def quote_outside_team(quote: str | None) -> bool:
     return bool(_OUTSIDE_TEAM_RE.search(q) or _QUOTE_UNIT_RE.search(q))
 
 
-def _half_sources(it: dict) -> list[str]:
-    """표시 인용을 대조할 리더 발화 원문 — 이 항목의 근거 인용과, 그 근거가 속한 사례의 리더 발화."""
-    out = [str(e) for e in (it.get("evidence") or [])]
-    for ep in it.get("episodes") or []:
+def _episode_texts(eps: list | None) -> list[str]:
+    out: list[str] = []
+    for ep in eps or []:
         out.extend(str(t) for t in (ep.get("leader_texts") or []) if t)
         if not ep.get("leader_texts") and ep.get("text"):
             out.append(str(ep["text"]))
     return out
 
 
-def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, sources: list[str]) -> Dict[str, Any]:
+def _half_sources(it: dict) -> list[str]:
+    """표시 인용을 대조할 리더 발화 원문 — 이 항목의 근거 인용과, 그 근거가 속한 사례의 리더 발화(다른 사례 것도 들어 있을 수 있다)."""
+    return [str(e) for e in (it.get("evidence") or [])] + _episode_texts(it.get("episodes"))
+
+
+def _half_own_sources(it: dict) -> list[str] | None:
+    """(P20-1 판정 2) 이 하위역량의 근거 사례에서 나온 리더 발화 — 표시 인용은 여기에 있어야 한다. 근거 사례 정보가 없으면(own_episodes 없음) None
+    → 종전처럼 _half_sources 전체로 대조한다."""
+    own = it.get("own_episodes")
+    return None if own is None else _episode_texts(own)
+
+
+def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, sources: list[str],
+              own_sources: list[str] | None = None) -> Dict[str, Any]:
     """게이트가 낸 표시를 확인해 판정에 실을 칸을 만든다(순수 함수).
       통과: {"upper_partial": True, "upper_quote": 원문에 있는 문장}
-      버림: {"upper_partial": False, "upper_rejected": "level"|"verbatim"|"scope", "upper_quote_raw": 게이트가 낸 인용}
+      버림: {"upper_partial": False, "upper_rejected": "level"|"verbatim"|"case"|"scope", "upper_quote_raw": 게이트가 낸 인용}
       표시 없음: {"upper_partial": False}
     버리는 경우 — level: 수준이 0·4 이거나 코드 검증(결락 서술·Lv.4 범위)으로 수준이 바뀌었다 · verbatim: 인용이 리더 발화 원문에 없다 ·
+    case: 인용이 원문에는 있지만 이 하위역량의 근거 사례가 아닌 다른 사례의 발화다(own_sources 가 주어졌을 때) ·
     scope: Lv.3 + 표시인데 인용에 팀 밖 대상이 없다."""
     if raw.get("upper_partial") is not True:
         return {"upper_partial": False}
@@ -350,10 +375,15 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
     if not verified or verified >= 4 or level_changed:
         return rej("level")
     # 원문 대조 — 통째로 맞으면 그대로, 아니면 문장으로 나눠 원문에 있는 문장만(한 문장 이상) 남긴다
-    kept = filter_verbatim([raw_q], sources, max_n=1) or filter_verbatim(
-        [s for s in re.split(r"(?<=[.!?。])\s+", raw_q) if s.strip()], sources, max_n=3)
+    _sents = [s for s in re.split(r"(?<=[.!?。])\s+", raw_q) if s.strip()]
+    _match = lambda src: filter_verbatim([raw_q], src, max_n=1) or filter_verbatim(_sents, src, max_n=3)   # noqa: E731
+    kept = _match(sources)
     if not kept:
         return rej("verbatim")
+    if own_sources is not None:             # (판정 2) 그 하위역량의 근거 사례에서 나온 문장만 남긴다 — 없으면 표시를 버린다
+        kept = _match(own_sources)
+        if not kept:
+            return rej("case")
     quote = " ".join(kept)
     if verified == 3 and not quote_outside_team(quote):
         return rej("scope")
@@ -428,7 +458,8 @@ async def gate_verify_levels(
             out[sub] = _pending("레벨 기준 서술 없음")
             continue
         it = {"sub_name": sub, "evidence": info["evidence"],
-              "claimed_level": claimed, "ref": ref, "ck": ck, "episodes": _eps, "ep_hash": _h}
+              "claimed_level": claimed, "ref": ref, "ck": ck, "episodes": _eps, "ep_hash": _h,
+              "own_episodes": info.get("own_episodes")}       # (P20-1 판정 2) 없으면 None
         if llm is not None and ck in _INFLIGHT:
             shared.append((it, _INFLIGHT[ck]))
             continue
@@ -612,7 +643,7 @@ async def _judge_batch(competency_key: str, items: list, llm,
             if _sfix:
                 logger.info("🔧 레벨게이트 범위 검증 [%s/%s] %s", competency_key, it["sub_name"], _snote)
             # (P20-1) '윗 단계 일부 확인' 표시 — 인용이 리더 발화 원문에 있고(3+ 는 팀 밖 대상까지) 수준이 코드 검증으로 바뀌지 않았을 때만 남긴다
-            _half = half_mark(r, verified, _cfix or _sfix, _half_sources(it)) if _half_on() else {}
+            _half = half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it)) if _half_on() else {}
             if _half.get("upper_rejected"):
                 logger.info("🔧 레벨게이트 반 단계 표시 버림 [%s/%s] %s", competency_key, it["sub_name"], _half["upper_rejected"])
             verdict = {

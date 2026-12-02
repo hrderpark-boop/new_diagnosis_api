@@ -25,6 +25,16 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+def _own_episodes(episodes: list, chapter: str, sub: str):
+    """(2026-12-02 P20-1 판정 2) 이 하위역량의 근거 사례 — 그 하위역량으로 연 사례(opener_sub). 그런 사례가 없으면 그 하위역량에 매핑된 사례.
+    사례에 '연 하위역량' 정보가 아예 없으면(옛 세션·사례 색인 없음) None — 호출 쪽은 종전처럼 근거가 속한 사례 전체를 쓴다."""
+    eps = [e for e in (episodes or []) if e.get("chapter") == chapter]
+    if not any(e.get("opener_sub") for e in eps):
+        return None
+    own = [e for e in eps if e.get("opener_sub") == sub]
+    return own or [e for e in eps if sub in (e.get("mapped") or [])]
+
+
 def _half_level_on() -> bool:
     """(2026-12-02 P20-1) 중간 점수 스위치 FM_HALF_LEVEL=1."""
     from diag_project.services.scoring import half_level_on
@@ -2099,7 +2109,9 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                 s: {"evidence": p.get("evidence") or [],
                     "claimed_level": (p.get("level") or 1),
                     # (P6-1) 이 근거가 속한 사례들 — 게이트는 사례 전체를 보고 판정한다. (가) 자기 챕터 사례만 묶고, 교차 사례는 단독 1건
-                    "episodes": _efe(p.get("evidence") or [], _eps_g, ckey)}
+                    "episodes": _efe(p.get("evidence") or [], _eps_g, ckey),
+                    # (P20-1 판정 2) 이 하위역량의 근거 사례 — 반 단계 표시의 인용은 여기서 나온 발화여야 한다
+                    "own_episodes": _own_episodes(_eps_g, ckey, s)}
                 for s, p in parsed.items()
                 if s in asked_set and p.get("evidence")
             }

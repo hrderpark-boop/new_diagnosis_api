@@ -267,3 +267,146 @@ def test_p20_coach_spread_question_asks_who_and_what_now(monkeypatch):
     assert key not in V.build_system("mid", "Daniel", team_q=False)
     assert key in V.build_system("mid", "Daniel", single_tail=True, tail_spread=True)
     assert key not in V.build_system("mid", "Daniel", team_q=False, single_tail=True, tail_levels=True)
+
+
+# ── (2026-12-02 P20-1 판정) 운영의 뜻 · 표시 인용은 그 하위역량의 근거 사례에서 · 결락 서술 검증 · 넓힌 일을 들은 사례의 확산 질문 ──
+def test_p20j_gate_rule_says_what_operation_means(monkeypatch):
+    from diag_project.services import level_gate as LG
+    from diag_project.data.half_levels import HALF_COMMON, HALF_LEVEL_CRITERIA
+    for text in (LG.GATE_SYSTEM_HALF, HALF_COMMON[3]):
+        assert "넓힌 뒤에도 리더 본인이 계속 맡는 일(진행·집계·점검·보완)" in text and "설명·안내·교육은 운영으로 세지 않는다" in text
+    assert "다른 하위역량을 다룬 사례의 발화로 표시하지 않는다" in LG.GATE_SYSTEM_HALF
+    assert "안내" not in HALF_LEVEL_CRITERIA["의사소통"][3]              # 넓히는 과정의 안내는 운영이 아니다
+    assert "넓힌 뒤에도 리더 본인이 계속 맡는 일" not in LG.GATE_SYSTEM   # 꺼진 경로의 지시문은 그대로
+    assert LG.HALF_PROMPT_VERSION == "2026-12-02.half-v2"
+
+
+def test_p20j_mark_quote_must_come_from_own_case(monkeypatch):
+    from diag_project.services import level_gate as LG
+    other = ["그 표를 다른 부서에도 넘겨서 지금은 제가 달마다 취합을 맡고 있습니다."]
+    own = ["원인을 따져 보니 확인 순서가 빠져 있어서 점검 순서를 새로 적었습니다."]
+    raw = {"upper_partial": True, "upper_quote": other[0]}
+    # 근거 사례 정보가 없으면(옛 세션) 종전처럼 근거가 속한 사례 전체로 대조한다
+    assert LG.half_mark(raw, 3, False, own + other)["upper_partial"] is True
+    # 원문에는 있지만 다른 사례의 발화 → 버림(case). 자기 사례의 발화면 통과
+    rej = LG.half_mark(raw, 3, False, own + other, own)
+    assert rej["upper_partial"] is False and rej["upper_rejected"] == "case" and rej["upper_quote_raw"] == other[0]
+    assert LG.half_mark({"upper_partial": True, "upper_quote": own[0]}, 2, False, own + other, own) == {"upper_partial": True, "upper_quote": own[0]}
+    assert LG.half_mark({"upper_partial": True, "upper_quote": "없는 문장을 지어 적었습니다."}, 2, False, own + other, own)["upper_rejected"] == "verbatim"
+    # 사례를 연 하위역량 — 사례 원장의 first_turn_index 와 그 사례 구간 메시지의 첫 turn_index 로 잇는다. no_case 사례는 이벤트가 없다
+    from diag_project.services.episode_context import build_episode_index
+    msgs = [{"role": "user", "content": "첫 사례 답", "event_id": "e1", "turn_index": 8, "chapter": "performance_management"},
+            {"role": "model", "content": "질문", "event_id": "e1", "turn_index": 9, "chapter": "performance_management"},
+            {"role": "user", "content": "셋째 사례 답", "event_id": "e2", "turn_index": 15, "chapter": "performance_management"}]
+    events = [{"id": "e1", "chapter": "performance_management", "summary": "사례 1: 첫", "mapped_subcompetency": "목표설정 및 공유, 문제해결"},
+              {"id": "e2", "chapter": "performance_management", "summary": "보완: 셋째", "mapped_subcompetency": "문제해결"}]
+    store = {"episodes": {"performance_management": [
+        {"idx": 1, "opener_sub": "목표설정 및 공유", "status": "turns", "first_turn_index": 8},
+        {"idx": 2, "opener_sub": "성과지표 관리(KPI)", "status": "no_case", "first_turn_index": 13},
+        {"idx": 1, "opener_sub": "문제해결", "status": "sweep_done", "first_turn_index": 15}]}}
+    eps = build_episode_index(msgs, events, store)
+    assert [e["opener_sub"] for e in eps] == ["목표설정 및 공유", "문제해결"]
+    assert [e["opener_sub"] for e in build_episode_index(msgs, events, None)] == [None, None]
+    # 그 하위역량의 근거 사례 — 그 하위역량으로 연 사례. 없으면 매핑된 사례. 사례에 '연 하위역량' 정보가 없으면 None
+    from diag_project.llm_service import _own_episodes
+    assert [e["id"] for e in _own_episodes(eps, "performance_management", "문제해결")] == ["e2"]        # 첫 사례에도 매핑돼 있지만 자기 사례만
+    assert [e["id"] for e in _own_episodes(eps, "performance_management", "목표설정 및 공유")] == ["e1"]
+    assert _own_episodes(eps, "performance_management", "실행력") == []
+    assert _own_episodes(build_episode_index(msgs, events, None), "performance_management", "문제해결") is None
+    assert _own_episodes([], "performance_management", "문제해결") is None
+
+
+def test_p20j_gate_drops_mark_quoted_from_other_case(monkeypatch):
+    from diag_project.services import level_gate as LG, analysis_cache as AC
+    _on(monkeypatch)
+    monkeypatch.setenv("GATE_VOTES", "1")
+    monkeypatch.setattr(AC, "get", lambda *a, **k: None)
+    monkeypatch.setattr(AC, "set", lambda *a, **k: None)
+    LG._GATE_CACHE.clear()
+    own_ep = {"id": "e2", "chapter": "performance_management", "label": "성과관리 보완", "leader_texts": [Q_IN], "text": Q_IN, "opener_sub": "문제해결"}
+    other_ep = {"id": "e1", "chapter": "performance_management", "label": "성과관리 사례 1", "leader_texts": [Q_OUT], "text": Q_OUT, "opener_sub": "성과지표 관리(KPI)"}
+    res = [{"idx": 1, "supported_level": 3, "category": "구체행동", "reason": "옆 본부와 같이 쓰고 취합을 맡음", "upper_partial": True, "upper_quote": Q_OUT}]
+    calls: list = []
+    out = asyncio.run(LG.gate_verify_levels("performance_management", {"문제해결": {
+        "evidence": [Q_IN, Q_OUT], "claimed_level": 3, "episodes": [own_ep, other_ep], "own_episodes": [own_ep]}}, _gate_llm(res, calls)))
+    LG._GATE_CACHE.clear()
+    v = out["문제해결"]
+    assert v["verified_level"] == 3 and v["upper_partial"] is False and v["upper_rejected"] == "case"
+
+
+def test_p20j_concession_fix_ignores_upper_step_sentences(monkeypatch):
+    from diag_project.services import level_gate as LG
+    upper = ("현업 지표를 직접 만들어 팀 지표로 삼았고 미달 과정은 실습을 고쳤다. "
+             "다만 이것이 조직의 공식 지표 제도·정책으로 정해졌다는 사실은 사례에 없고 두 본부 적용에 그친다.")
+    no_ops = "양식을 만들어 팀이 쓰게 했다. 다만 넓힌 뒤 본인이 맡는 일은 사례에 없어 표시를 붙이지 않는다."
+    lack = "기준을 제안했다는 말은 있다. 다만 팀이 그 기준을 채택했다는 근거는 없다."
+    # 꺼진 경로 — 종전 그대로(세 문장 모두 결락 서술로 읽어 한 단계 내린다)
+    monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
+    assert [LG.concession_fix(3, t)[0] for t in (upper, no_ops, lack)] == [2, 2, 2]
+    # 켜진 경로 — 윗 단계·표시에 못 미치는 까닭을 적은 문장으로는 내리지 않는다. 준 수준의 결락은 종전처럼 내린다
+    _on(monkeypatch)
+    assert LG.concession_fix(3, upper) == (3, False, "") and LG.concession_fix(3, no_ops) == (3, False, "")
+    v, fixed, note = LG.concession_fix(3, lack)
+    assert v == 2 and fixed and "결락 서술" in note
+    assert LG.concession_fix(3, "근거는 없음. 그래도 Lv.3 이 맞다.")[0] == 2
+    assert LG.concession_fix(3, "공식 제도로 정해졌다는 근거는 없음. 그래도 Lv.3 이고 표시를 붙인다.")[0] == 3
+
+
+OPEN_KNOWN = "그래서 제가 구매 부서와 물류 부서에 제안해 같은 점검표를 쓰게 했고, 지금은 다른 본부에서도 그 표를 씁니다."
+OPEN_KNOWN_OPS = OPEN_KNOWN + " 달마다 취합은 지금도 제가 맡고 있습니다."
+OPEN_HEARD = "점검표를 만들어 팀이 쓰게 했습니다. 지금은 다른 본부에서도 그 표를 씁니다."
+
+
+def test_p20j_coach_asks_what_leader_runs_after_spread(monkeypatch):
+    from diag_project.services import coach_v2 as V
+    for line in (V.SHORT_TAIL_OPS_LINE, V.WRAP_OPS_LINE, V.MID_OPS_LINE):
+        assert not any(q in line for q in "\"'“”‘’") and "계속 맡고 있는 일" in line and "누가 넓혔는지는 다시 묻지 않는다" in line
+    assert V.spread_state([OPEN_KNOWN]) == "known" and V.spread_state([OPEN_HEARD]) == "heard"
+    assert V.spread_ops_said([OPEN_KNOWN_OPS]) and not V.spread_ops_said([OPEN_KNOWN])
+    # 꺼져 있으면 종전 그대로 — 넓힌 일을 이미 들은 사례에는 확산 질문을 따로 넣지 않는다
+    monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
+    assert V.spread_ops_only([OPEN_KNOWN]) is False
+    _on(monkeypatch)
+    assert V.spread_ops_only([OPEN_KNOWN]) is True and V.spread_ops_only([OPEN_KNOWN_OPS]) is False and V.spread_ops_only([OPEN_HEARD]) is False
+    who = V.SPREAD_OPS_LINE.strip()
+    for build in (V.build_system_s, V.build_system):
+        tail = build("mid", "Daniel", single_tail=True, spread_ops="tail")
+        assert V.SHORT_TAIL_OPS_LINE.strip() in tail and who not in tail and V.TAIL_LEVELS_LINE.strip() not in tail
+        wrap = build("wrap", "Daniel", spread_ops="wrap")
+        assert V.WRAP_OPS_LINE.strip() in wrap and who not in wrap and V.SPREAD_OWN_LINE.strip() not in wrap
+        mid = build("mid", "Daniel", spread_ops="mid")
+        assert V.MID_OPS_LINE.strip() in mid and who not in mid
+        plain = build("mid", "Daniel")
+        assert V.MID_OPS_LINE.strip() not in plain and V.SHORT_TAIL_OPS_LINE.strip() not in plain
+    # 짧은 사례의 하나뿐인 꼬리 질문 — 넓힌 뒤 맡은 일을 묻는 줄이 들어가고 Lv.2·Lv.3 자료는 넣지 않는다(Sonnet · Haiku 경로)
+    monkeypatch.delenv("FM_LLM_STUB", raising=False)
+    case = [("model", "최근에 일하는 방식을 고쳐 본 일이 있습니까?"), ("user", OPEN_KNOWN)]
+    q = "그 점검표가 다른 본부까지 쓰이게 된 뒤에 리더님이 지금도 맡고 계신 일은 무엇입니까?"
+    for fn, extra in ((V.render_s, {}), (V.render, {"coach_said": [], "mid_n": 0})):
+        llm, meta = _LLM([q]), {}
+        text, how = asyncio.run(fn(llm, mode="mid", chapter="work_management", sub_name="업무 개선 관리(표준화)", case=case, persona_name="Daniel",
+                                   single_tail=True, meta=meta, **extra))
+        assert meta.get("tail_ops") == 1 and not meta.get("tail_spread"), (fn.__name__, meta)
+        sysmsg = llm.calls[0]["system_instruction"]
+        assert V.SHORT_TAIL_OPS_LINE.strip() in sysmsg and "Lv.2·Lv.3 서술" not in llm.calls[0]["prompt"]
+    # 맡은 일을 이미 말한 사례 — 줄을 넣지 않는다(종전처럼 Lv.2·Lv.3 서술로 묻는다)
+    llm, meta = _LLM([q]), {}
+    asyncio.run(V.render_s(llm, mode="mid", chapter="work_management", sub_name="업무 개선 관리(표준화)", case=[case[0], ("user", OPEN_KNOWN_OPS)],
+                           persona_name="Daniel", single_tail=True, meta=meta))
+    assert not meta.get("tail_ops") and V.SHORT_TAIL_OPS_LINE.strip() not in llm.calls[0]["system_instruction"]
+    # 깊은 사례의 마무리 턴 — 영역당 팀 밖 횟수 안에서만
+    wcase = case + [("model", "그 표를 처음 만들 때 무엇부터 정하셨습니까?"), ("user", "항목 여섯 개를 먼저 정했습니다.")]
+    for n, want in ((0, True), (V.BEYOND_MAX, False)):
+        llm, meta = _LLM(["점검표를 직접 만들어 넓히셨다고 이해했습니다. 넓힌 뒤에 리더님이 맡고 계신 일은 무엇입니까?"]), {}
+        asyncio.run(V.render_s(llm, mode="wrap", chapter="work_management", sub_name="업무 개선 관리(표준화)", case=wcase, persona_name="Daniel",
+                               meta=meta, beyond_n=n))
+        assert (V.WRAP_OPS_LINE.strip() in llm.calls[0]["system_instruction"]) is want and bool(meta.get("spread")) is want
+
+
+class _LLM:
+    def __init__(self, outs):
+        self.outs, self.calls = list(outs), []
+
+    async def _generate_with_retry(self, **kw):
+        self.calls.append(kw)
+        return self.outs.pop(0)

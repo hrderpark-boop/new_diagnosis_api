@@ -54,6 +54,23 @@ def build_episode_index(messages: Iterable[Any], events: Iterable[Any], store: d
         if eid is None:
             continue
         by_event.setdefault(str(eid), []).append(str(_attr(m, "content") or ""))
+    # (2026-12-02 P20-1 판정 2) 이 사례를 연 하위역량 — 사례 원장(store.episodes[챕터])의 first_turn_index 와 그 사례 구간 메시지(event_id 태깅)의
+    #   첫 turn_index 로 잇는다(사례 종료 때 first_turn_index 이후의 메시지에 event_id 를 붙이므로 둘이 같다). 원장이 없으면 None.
+    first_turn: dict[str, int] = {}
+    for m in msgs:
+        eid, ti = _attr(m, "event_id"), _attr(m, "turn_index")
+        if eid is not None and ti is not None:
+            first_turn[str(eid)] = min(int(ti), first_turn.get(str(eid), int(ti)))
+    ledger = ((store or {}).get("episodes") or {}) if isinstance(store, dict) else {}
+
+    def _opener(chapter: str, eid: str) -> str | None:
+        t0 = first_turn.get(eid)
+        if t0 is None:
+            return None
+        cands = [ep for ep in (ledger.get(chapter) or []) if isinstance(ep, dict) and ep.get("first_turn_index") is not None
+                 and int(ep["first_turn_index"]) <= t0 and ep.get("status") not in ("no_case", "repeat")]
+        return (max(cands, key=lambda ep: int(ep["first_turn_index"])).get("opener_sub") or None) if cands else None
+
     out: list[dict] = []
     for e in events or []:
         eid = str(_attr(e, "id"))
@@ -69,7 +86,7 @@ def build_episode_index(messages: Iterable[Any], events: Iterable[Any], store: d
             text = text[:EPISODE_TEXT_MAX_CHARS].rsplit(" ", 1)[0] + "…"
         mapped = [s.strip() for s in str(_attr(e, "mapped_subcompetency") or "").split(",") if s.strip()]
         out.append({"id": eid, "chapter": chapter, "kind": kind, "label": f"{_chapter_name(chapter)} {head}".strip(),
-                    "leader_texts": leader_texts, "text": text, "mapped": mapped})
+                    "leader_texts": leader_texts, "text": text, "mapped": mapped, "opener_sub": _opener(chapter, eid)})
     return out
 
 
