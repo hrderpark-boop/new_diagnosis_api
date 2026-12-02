@@ -68,7 +68,7 @@ def test_p20_gate_prompt_schema_and_cache_key_behind_switch(monkeypatch):
     from diag_project.services import level_gate as LG
     from diag_project import llm_schemas as SC
     items = [{"sub_name": "문제해결", "evidence": ["e"], "claimed_level": 3, "ref": {1: "a", 2: "b", 3: "c", 4: "d"}},
-             {"sub_name": "전략적 사고", "evidence": ["e"], "claimed_level": 2, "ref": {1: "a", 2: "b", 3: "c", 4: "d"}}]
+             {"sub_name": "문장이 없는 하위역량", "evidence": ["e"], "claimed_level": 2, "ref": {1: "a", 2: "b", 3: "c", 4: "d"}}]
     monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
     off_sys, off_body, off_key = LG.gate_system(), LG._build_gate_body(items), LG._cache_key("p", "s", ["e"], 3, "claude")
     assert off_sys is LG.GATE_SYSTEM and "upper_partial" not in off_body and "[중간 기준]" not in off_body
@@ -81,7 +81,7 @@ def test_p20_gate_prompt_schema_and_cache_key_behind_switch(monkeypatch):
     assert on_sys.startswith(off_sys[:off_sys.index("9. (Lv.4 범위)")]) and "조직의 공식 제도·정책으로 정해지고" in on_sys
     assert "10. (윗 단계 일부 확인)" in on_sys and "넓히기만 하고 넓힌 뒤의 운영이 없으면 표시하지 않는다" in on_sys
     assert "태도·의도·계획·남이 한 일은 윗 단계 행동으로 세지 않는다" in on_sys
-    # 본문 — 채택된 문장이 있는 하위역량에만 [중간 기준], 출력에 표시·인용 칸
+    # 본문 — 문장이 있는 하위역량에만 [중간 기준], 출력에 표시·인용 칸 ((P21) 26개 모두 문장이 있어 없는 이름으로 확인한다)
     assert on_body.count("[중간 기준]") == 1 and "Lv.3+: 재발 방지 절차가 팀에 자리 잡았고" in on_body
     assert '"upper_partial": <true|false>' in on_body and "upper_quote" in on_body
     assert LG.HALF_PROMPT_VERSION in LG._cache_key("p", "s", ["e"], 3, "claude") and LG._persist_key("p", "s", ["e"], 3, "claude") != \
@@ -89,12 +89,16 @@ def test_p20_gate_prompt_schema_and_cache_key_behind_switch(monkeypatch):
     half = SC.level_gate_schema(half=True)
     SC.assert_claude_compatible(half)
     assert {"upper_partial", "upper_quote"} <= set(half["properties"]["results"]["items"]["properties"])
-    # 채택된 문장은 성과관리·사람관리 14개
-    from diag_project.data.half_levels import HALF_LEVEL_CRITERIA, half_criteria
+    # 채택된 문장은 성과관리·사람관리 14개. (P21) 조직관리·일관리·자기관리 12개는 임시 채택(사용자 검토 전)으로 함께 들어 있다 — 합쳐 26개
+    from diag_project.data.half_levels import HALF_LEVEL_CRITERIA, PROVISIONAL_SUBS, half_criteria
     from diag_project.data.competencies import COMPETENCY_FRAMEWORK as F
     names = [i["name"] for ck in ("performance_management", "people_management") for i in F[ck]["indicators"].values()]
-    assert sorted(HALF_LEVEL_CRITERIA) == sorted(names) and all(set(v) == {1, 2, 3} for v in HALF_LEVEL_CRITERIA.values())
-    assert half_criteria("전략적 사고") == {}
+    all_names = [i["name"] for ck in F for i in F[ck]["indicators"].values()]
+    assert sorted(HALF_LEVEL_CRITERIA) == sorted(all_names) and all(set(v) == {1, 2, 3} for v in HALF_LEVEL_CRITERIA.values())
+    assert sorted(set(HALF_LEVEL_CRITERIA) - PROVISIONAL_SUBS) == sorted(names) and len(PROVISIONAL_SUBS) == 12
+    assert half_criteria("없는 하위역량") == {}
+    # (P21) 넓히는 과정의 교육·안내는 운영이 아니다 — 디지털 활용 능력의 Lv.3+ 문장은 점검·보완을 계속 맡는 것으로
+    assert "점검·보완을 계속 맡음" in HALF_LEVEL_CRITERIA["디지털 활용 능력"][3] and "안내서를 만들어 넓히고" not in HALF_LEVEL_CRITERIA["디지털 활용 능력"][3]
 
 
 def test_p20_votes_use_value_median(monkeypatch):
