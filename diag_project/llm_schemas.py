@@ -74,13 +74,15 @@ def deep_analysis_schema(sub_indicators: List[str] | None) -> Dict[str, Any]:
     })
 
 
-def level_gate_schema() -> Dict[str, Any]:
-    """레벨 게이트(services/level_gate._build_gate_prompt): {"results": [{idx, supported_level, category, reason}]}."""
+def level_gate_schema(half: bool = False) -> Dict[str, Any]:
+    """레벨 게이트(services/level_gate._build_gate_prompt): {"results": [{idx, supported_level, category, reason}]}.
+    (2026-12-02 P20-1) half=True(FM_HALF_LEVEL=1)면 '윗 단계 일부 확인' 표시(upper_partial)와 그 근거 인용(upper_quote) 칸이 더 있다."""
     item = _obj({
         "idx": _INT,
         "supported_level": _INT,
         "category": {"type": "string", "enum": ["구체행동", "태도", "일반화", "부재"]},
         "reason": _STR,
+        **({"upper_partial": _BOOL, "upper_quote": _STR} if half else {}),
     })
     return _obj({"results": _arr(item)})
 

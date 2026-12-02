@@ -68,7 +68,7 @@ def level_reference(competency_key: str, sub_name: str) -> Dict[int, str]:
 
 def _build_gate_prompt(items: list) -> str:
     """배치 게이트 프롬프트 전문(정적 지시 + 본문) — 테스트·로그용. 실제 호출은 _build_gate_body + GATE_SYSTEM(system, cache)."""
-    return GATE_SYSTEM + "\n\n" + _build_gate_body(items)
+    return gate_system() + "\n\n" + _build_gate_body(items)
 
 
 async def _call_gate_llm(llm, prompt: str, episodes_text: str = ""):
@@ -79,12 +79,13 @@ async def _call_gate_llm(llm, prompt: str, episodes_text: str = ""):
         n_params = len(inspect.signature(llm).parameters)
     except (TypeError, ValueError):
         n_params = 1
+    _sys = gate_system()                # (P20-1) FM_HALF_LEVEL=1 이면 중간 단계 규칙이 든 지시문
     if n_params >= 3:
-        return await llm(prompt, GATE_SYSTEM, episodes_text or None)
+        return await llm(prompt, _sys, episodes_text or None)
     body = (episodes_text + "\n\n" + prompt) if episodes_text else prompt
     if n_params >= 2:
-        return await llm(body, GATE_SYSTEM)
-    return await llm(GATE_SYSTEM + "\n\n" + body)
+        return await llm(body, _sys)
+    return await llm(_sys + "\n\n" + body)
 
 
 def _episodes_block_for(items: list) -> str:
@@ -100,9 +101,15 @@ def _build_gate_body(items: list) -> str:
     """배치 게이트 본문. items: [{sub_name, evidence, claimed_level, ref, episodes?}].
     (P6) 항목에 사례가 있으면 '[사례 참조] 사례 A 의 일부 — 레벨은 사례 A 전체의 행동으로' 한 줄을 붙인다(사례 전문은 _episodes_block_for)."""
     blocks = []
+    half = _half_on()
     for i, it in enumerate(items, 1):
         ref = it["ref"]
         ref_txt = "\n".join(f"  · Lv.{lv}: {ref.get(lv, '')}" for lv in (1, 2, 3, 4))
+        if half:                                     # (P20-1) 이 하위역량의 중간 기준 문장(채택된 것이 있을 때만)
+            from diag_project.data.half_levels import half_criteria
+            _hc = half_criteria(it["sub_name"])
+            if _hc:
+                ref_txt += "\n[중간 기준]\n" + "\n".join(f"  · Lv.{lv}+: {_hc[lv]}" for lv in (1, 2, 3) if _hc.get(lv))
         ev_txt = "\n".join(f"  - {e}" for e in it["evidence"])
         letters = it.get("_letters") or []
         ep_line = (f"\n[사례 참조] 위 인용은 사례 {', '.join(letters)} 의 일부다 — 어디를 보라는 표시일 뿐이며, 레벨은 그 사례 전체에서 리더가 실제로 한 행동으로 판정한다."
@@ -112,6 +119,14 @@ def _build_gate_body(items: list) -> str:
             f"[레벨 기준 서술]\n{ref_txt}\n[리더 발화(근거)]\n{ev_txt}{ep_line}"
         )
     body = "\n\n".join(blocks)
+    if half:
+        return (
+            f"{body}\n\n"
+            '출력(JSON, 마크다운 금지): {"results": [{"idx": <번호>, '
+            '"supported_level": <0~4 정수>, "category": "구체행동|태도|일반화|부재", '
+            '"reason": "판정 근거 한 줄", "upper_partial": <true|false>, '
+            '"upper_quote": "<upper_partial 이 true 일 때만 — 윗 단계 행동이 드러난 리더 발화 원문, 아니면 빈 문자열>"}]}'
+        )
     return (
         f"{body}\n\n"
         '출력(JSON, 마크다운 금지): {"results": [{"idx": <번호>, '
@@ -152,6 +167,47 @@ GATE_SYSTEM = (
 )
 
 
+# ── (2026-12-02 P20-1) 중간 점수 — FM_HALF_LEVEL=1 일 때만 쓰는 지시문. 끄면 GATE_SYSTEM 그대로(정수 채점) ──────────────
+#   규칙 9 를 '팀 밖 범위'에서 '조직의 공식 제도·정책으로 정해져 퍼짐'으로 좁히고, 규칙 10(윗 단계 일부 확인 표시)을 더한다.
+_RULE9_HEAD = "9. (Lv.4 범위)"
+_RULE9_HALF = (
+    "9. (Lv.4 범위) Lv.4 는 리더가 만든 방식이 시범 운영이나 두 부서 사이의 합의를 넘어 조직의 공식 제도·정책으로 정해지고 여러 조직으로 퍼졌다는 "
+    "사실이 사례에 있을 때만 준다. 팀 안의 구성원·직군끼리 만든 장치(합동 리뷰·규칙·도구·교육)는 아무리 정착했어도 Lv.3 이 상한이다. "
+    "리더가 직접 팀 밖으로 넓히고 그 운영을 맡고 있어도 조직의 공식 제도·정책이 아니면 Lv.4 가 아니다(규칙 10 의 Lv.3 + 표시). "
+    "사유에 팀 밖 대상이 없으면 Lv.4 를 쓰지 않는다.\n"
+    "10. (윗 단계 일부 확인) supported_level 은 지금처럼 정수로 낸다. 그 수준이 1~3 이고 바로 윗 단계의 핵심 행동 가운데 일부가 리더 본인의 구체적인 "
+    "행동으로 사례에 있으면 upper_partial=true 로 표시하고, 그 행동이 드러난 리더 발화를 upper_quote 에 원문 그대로 한 문장 이상 옮긴다"
+    "(요약하거나 고쳐 쓰지 않는다). 해당하지 않으면 upper_partial=false, upper_quote 는 빈 문자열이다.\n"
+    "   · Lv.1 + 표시: Lv.1 의 모습이 주로 보이지만 Lv.2 의 핵심 행동 하나가 리더 본인의 행동으로 확인된다.\n"
+    "   · Lv.2 + 표시: Lv.2 는 충족하고 Lv.3 의 핵심 행동 둘 가운데 하나만 확인된다.\n"
+    "   · Lv.3 + 표시: 팀에 자리 잡은 방식을 리더 본인이 직접 팀 밖으로 넓혔고, 넓힌 뒤의 운영도 본인이 맡고 있다. 조직의 공식 제도·정책은 아니다. "
+    "넓히기만 하고 넓힌 뒤의 운영이 없으면 표시하지 않는다. 다른 부서가 따라 쓰게 된 경위에 리더 본인의 행동이 없으면 표시하지 않는다. "
+    "upper_quote 에는 팀 밖 대상이 드러난 문장을 넣는다.\n"
+    "   · 태도·의도·계획·남이 한 일은 윗 단계 행동으로 세지 않는다. 사례에 없는 행동을 짐작해 표시하지 않는다.\n"
+    "   · 항목에 [중간 기준] 이 있으면 그 문장이 이 하위역량의 기준이다.\n"
+    "   · 규칙 3 으로 한 단계 내린 경우에도, 내리기 전 단계의 핵심 행동 일부가 리더 본인의 행동으로 확인되면 표시한다.\n"
+    "   · 표시는 주장 레벨과 무관하다(supported_level 이 주장 레벨과 같아도 붙일 수 있다). Lv.4 와 0 에는 붙이지 않는다."
+)
+assert _RULE9_HEAD in GATE_SYSTEM
+GATE_SYSTEM_HALF = GATE_SYSTEM[:GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_HALF
+HALF_PROMPT_VERSION = "2026-12-02.half-v1"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다
+
+
+def _half_on() -> bool:
+    from diag_project.services.scoring import half_level_on
+    return half_level_on()
+
+
+def gate_system() -> str:
+    """게이트 정적 지시문 — FM_HALF_LEVEL=1 이면 중간 단계 규칙이 든 것."""
+    return GATE_SYSTEM_HALF if _half_on() else GATE_SYSTEM
+
+
+def _half_parts() -> tuple:
+    """캐시 열쇠의 중간 단계 성분 — 켜져 있을 때만 붙는다(꺼진 경로의 기존 캐시 열쇠 보존)."""
+    return (HALF_PROMPT_VERSION,) if _half_on() else ()
+
+
 # (evidence, sub_key, claimed_level) → 게이트 판정 캐시 (중복 호출 제거).
 #   §3: 프로세스 내 in-mem(_GATE_CACHE) + 파일 영속(analysis_cache)의 2단.
 #   프롬프트를 바꾸면 GATE_PROMPT_VERSION 을 올려 캐시를 무효화한다.
@@ -173,7 +229,8 @@ def vote_agrees(a: Dict[str, Any] | None, b: Dict[str, Any] | None) -> bool:
     """두 표가 같은 판정인가(탈락 여부·검증 레벨). pending 이 있으면 불일치로 본다."""
     if not a or not b or a.get("pending") or b.get("pending"):
         return False
-    return bool(a.get("dropped")) == bool(b.get("dropped")) and a.get("verified_level") == b.get("verified_level")
+    return (bool(a.get("dropped")) == bool(b.get("dropped")) and a.get("verified_level") == b.get("verified_level")
+            and bool(a.get("upper_partial")) == bool(b.get("upper_partial")))      # (P20-1) 반 단계 표시가 갈려도 불일치 → 세 번째 표
 GATE_PROMPT_VERSION = "2026-11-06.v4-scope"       # (P6 승인 반영) 규칙 8(같은 챕터 사례만 묶기)·9(Lv.4 는 팀 밖 범위) — 게이트 캐시 무효화
 # (2026-10-23 E) claude 경로의 게이트 캐시만 새 판정 규칙 버전으로 가른다 — gemini 키(420f1341 캐시)는 그대로 둔다(사용자 결정).
 GATE_PROMPT_VERSION_CLAUDE = "2026-10-23.v3"   # E-2: 결락 → n-1, Lv.1 은 부정형 서술이 맞을 때만
@@ -184,7 +241,7 @@ def _cache_key(competency_key: str, sub: str, evidence, claimed: int,
     # (2026-10-15) provider 성분: gemini 는 빈 튜플(기존 키 보존), claude 는 별도 키.
     from diag_project import llm_provider as _lp
     return (competency_key, sub, "|".join(evidence or []), int(claimed or 1),
-            *_lp.cache_key_parts(provider), *_claude_version_parts(provider), ep_hash or "")
+            *_lp.cache_key_parts(provider), *_claude_version_parts(provider), ep_hash or "", *_half_parts())
 
 
 def _claude_version_parts(provider: str | None) -> tuple:
@@ -203,7 +260,7 @@ def _persist_key(competency_key: str, sub: str, evidence, claimed: int,
                         "|".join(evidence or []), int(claimed or 1),
                         os.getenv("ANALYSIS_TEMPERATURE", "temp0"),
                         f"tb{os.getenv('GATE_TB', 'dyn')}",
-                        *_lp.cache_key_parts(provider), *_claude_version_parts(provider), ep_hash or "")
+                        *_lp.cache_key_parts(provider), *_claude_version_parts(provider), ep_hash or "", *_half_parts())
 
 
 # (2026-10-23 E-2) 사유 검증 — "~는 없지만/부족하나 … Lv.n" 처럼 결락 요건을 적고도 n 을 줬으면 n-1 로 내린다.
@@ -255,6 +312,52 @@ def concession_fix(verified: int | None, reason: str) -> tuple:
             return verified, False, ""
         return new, True, f"결락 서술 후 Lv.{verified} 수여 → Lv.{new} (E-2): {sent.strip()[:80]}"
     return verified, False, ""
+
+
+# ── (2026-12-02 P20-1) '윗 단계 일부 확인' 표시의 코드 확인 ─────────────────────────────────────────
+#   게이트 사유문용 판별(_OUTSIDE_TEAM_RE)은 '타 부서·부서 간' 같은 일반 낱말이라, 리더가 부서를 이름으로 부른 발화
+#   (예: 어느 팀장에게 제안했다, 두 부서가 같이 한다)를 못 잡는다 — 인용 쪽에는 부서 이름 꼴을 더해서 본다.
+_QUOTE_UNIT_RE = re.compile(r"(두|양|세|여러)\s*(부서|팀(?!원)|본부|조직)|(?<![가-힣])(?!우리|저희)[가-힣]{2,6}(팀|센터|지점)(장)?(님)?(에게|에|께|과|와|의|이|도|은|는|을|를|,|\s)")
+
+
+def quote_outside_team(quote: str | None) -> bool:
+    """인용에 팀 밖 대상이 드러나는가 — 기존 판별(_OUTSIDE_TEAM_RE) 또는 이름으로 부른 다른 부서·팀."""
+    q = quote or ""
+    return bool(_OUTSIDE_TEAM_RE.search(q) or _QUOTE_UNIT_RE.search(q))
+
+
+def _half_sources(it: dict) -> list[str]:
+    """표시 인용을 대조할 리더 발화 원문 — 이 항목의 근거 인용과, 그 근거가 속한 사례의 리더 발화."""
+    out = [str(e) for e in (it.get("evidence") or [])]
+    for ep in it.get("episodes") or []:
+        out.extend(str(t) for t in (ep.get("leader_texts") or []) if t)
+        if not ep.get("leader_texts") and ep.get("text"):
+            out.append(str(ep["text"]))
+    return out
+
+
+def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, sources: list[str]) -> Dict[str, Any]:
+    """게이트가 낸 표시를 확인해 판정에 실을 칸을 만든다(순수 함수).
+      통과: {"upper_partial": True, "upper_quote": 원문에 있는 문장}
+      버림: {"upper_partial": False, "upper_rejected": "level"|"verbatim"|"scope", "upper_quote_raw": 게이트가 낸 인용}
+      표시 없음: {"upper_partial": False}
+    버리는 경우 — level: 수준이 0·4 이거나 코드 검증(결락 서술·Lv.4 범위)으로 수준이 바뀌었다 · verbatim: 인용이 리더 발화 원문에 없다 ·
+    scope: Lv.3 + 표시인데 인용에 팀 밖 대상이 없다."""
+    if raw.get("upper_partial") is not True:
+        return {"upper_partial": False}
+    raw_q = str(raw.get("upper_quote") or "").strip()
+    rej = lambda why: {"upper_partial": False, "upper_rejected": why, "upper_quote_raw": raw_q[:300]}   # noqa: E731
+    if not verified or verified >= 4 or level_changed:
+        return rej("level")
+    # 원문 대조 — 통째로 맞으면 그대로, 아니면 문장으로 나눠 원문에 있는 문장만(한 문장 이상) 남긴다
+    kept = filter_verbatim([raw_q], sources, max_n=1) or filter_verbatim(
+        [s for s in re.split(r"(?<=[.!?。])\s+", raw_q) if s.strip()], sources, max_n=3)
+    if not kept:
+        return rej("verbatim")
+    quote = " ".join(kept)
+    if verified == 3 and not quote_outside_team(quote):
+        return rej("scope")
+    return {"upper_partial": True, "upper_quote": quote[:300]}
 
 
 # (2026-10-23 E-3) 일반화 결정론 전처리 — 시점 표지 없음 + 습관 표지 있는 근거 문장은 게이트 전에 '일반화'로 고정(4번 탐침과 같은 사전).
@@ -388,6 +491,12 @@ def gate_votes() -> int:
         return GATE_VOTES_DEFAULT
 
 
+def vote_value(v: Dict[str, Any] | None):
+    """(P20-1) 한 표의 값 — 정수 수준, '윗 단계 일부 확인' 표시가 있으면 + 0.5. 탈락·없음은 0. 표시가 없으면 int 그대로."""
+    lv = int((v or {}).get("verified_level") or 0)
+    return lv + 0.5 if (lv and (v or {}).get("upper_partial")) else lv
+
+
 def merge_votes(votes: list, claimed: int) -> Dict[str, Any]:
     """투표 병합(순수 함수): 과반이 탈락이면 탈락, 아니면 통과표의 verified_level 중앙값(짝수면 낮은 쪽).
     category 는 최빈값, reason 은 채택 레벨을 낸 표의 사유. votes 필드에 표별 레벨(탈락 0)을 남긴다."""
@@ -397,15 +506,17 @@ def merge_votes(votes: list, claimed: int) -> Dict[str, Any]:
         return _pending("게이트 투표 응답 부족")
     dropped = [v for v in valid if v.get("dropped")]
     passed = [v for v in valid if not v.get("dropped") and v.get("verified_level")]
-    tally = [int(v.get("verified_level") or 0) for v in valid]
+    tally = [vote_value(v) for v in valid]
     if len(dropped) * 2 > len(valid) or not passed:
         base = dict(dropped[0] if dropped else valid[0])
         cat = Counter(v.get("category") for v in dropped or valid).most_common(1)[0][0]
         base.update({"verified_level": None, "dropped": True, "downgraded": False, "category": cat, "votes": tally})
         return base
-    lv_sorted = sorted(int(v["verified_level"]) for v in passed)
-    level = lv_sorted[(len(lv_sorted) - 1) // 2]
-    pick = next(v for v in passed if int(v["verified_level"]) == level)
+    # (P20-1) 값(정수 + 0.5)의 중앙값, 짝수면 낮은 쪽. 표시가 없으면 값이 정수라 종전과 같다. 저장되는 verified_level 은 정수 그대로.
+    val_sorted = sorted(vote_value(v) for v in passed)
+    val = val_sorted[(len(val_sorted) - 1) // 2]
+    pick = next(v for v in passed if vote_value(v) == val)
+    level = int(val)
     out = dict(pick)
     out.update({"verified_level": level, "dropped": False, "downgraded": level < int(claimed or 1),
                 "category": Counter(v.get("category") for v in passed).most_common(1)[0][0], "votes": tally})
@@ -500,6 +611,10 @@ async def _judge_batch(competency_key: str, items: list, llm,
             verified, _sfix, _snote = scope_fix(verified, _reason_full)           # (P6) Lv.4 범위 검증
             if _sfix:
                 logger.info("🔧 레벨게이트 범위 검증 [%s/%s] %s", competency_key, it["sub_name"], _snote)
+            # (P20-1) '윗 단계 일부 확인' 표시 — 인용이 리더 발화 원문에 있고(3+ 는 팀 밖 대상까지) 수준이 코드 검증으로 바뀌지 않았을 때만 남긴다
+            _half = half_mark(r, verified, _cfix or _sfix, _half_sources(it)) if _half_on() else {}
+            if _half.get("upper_rejected"):
+                logger.info("🔧 레벨게이트 반 단계 표시 버림 [%s/%s] %s", competency_key, it["sub_name"], _half["upper_rejected"])
             verdict = {
                 "verified_level": verified,
                 "category": r.get("category", "구체행동"),
@@ -509,6 +624,7 @@ async def _judge_batch(competency_key: str, items: list, llm,
                 "pending": False,
                 **({"concession_fix": True} if _cfix else {}),
                 **({"scope_fix": True} if _sfix else {}),
+                **_half,
             }
             out[it["sub_name"]] = verdict
             if cache:

@@ -101,7 +101,8 @@ def _sub_level(score: float | None) -> int | None:
     """하위역량 점수(이미 [1,4] 클램프)를 레벨(1~4)로. 미측정이면 None."""
     if score is None:
         return None
-    return int(round(max(1, min(4, score))))
+    from diag_project.services.scoring import level_from_score
+    return level_from_score(score)      # (P20-1) n.5 는 내림 — 3.5 는 Lv.3(성장 과제 C 트랙), 강점 후보가 아니다
 
 
 def _flatten_measured(details: dict) -> list[dict]:

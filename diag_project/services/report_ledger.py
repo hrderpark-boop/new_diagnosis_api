@@ -208,7 +208,7 @@ def apply_unconfirmed_policy(competency_results: Dict[str, Dict[str, Any]],
             if row.get("measured"):
                 row["evidence_measured"] = True
                 row["unconfirmed"] = False
-                row["level_label"] = level_label(row.get("level"))
+                row["level_label"] = level_label(row.get("level"), half=bool(row.get("upper_partial")))   # (P20-1) n.5 는 "Lv.n+"
                 n_ev += 1
                 continue
             if row.get("gate_status") == "pending":

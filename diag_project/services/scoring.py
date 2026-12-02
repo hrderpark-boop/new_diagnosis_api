@@ -206,11 +206,29 @@ UNCONFIRMED_SCORE = 1.0   # 측정 불가 칸은 척도 바닥(빈칸 없음, �
 NOT_EXPLORED_LABEL = "시간 내 다루지 못한 항목"   # (2026-11-04 BEI 결정 9 → 2026-11-06 P7-2) 관리자·린트 구분용. 리더 리포트에서는 '사례 미확인' 1.0 과 같은 라벨·점수
 
 
-def level_label(level) -> str | None:
-    """하위역량 레벨(1~4) → 표시 라벨. None 이면 None."""
+# ── (2026-12-02 P20-1) 중간 점수(1.5 / 2.5 / 3.5) — 스위치 FM_HALF_LEVEL=1 일 때만 ─────────────────────
+#   저장되는 level 은 정수 그대로다. 게이트가 '윗 단계 일부 확인'(upper_partial)을 붙인 칸만 점수가 level + 0.5 가 된다.
+def half_level_on() -> bool:
+    return _os.getenv("FM_HALF_LEVEL") == "1"
+
+
+def level_from_score(score) -> int | None:
+    """점수 → 정수 수준(1~4). n.5 는 내림(3.5 → Lv.3) — round() 는 3.5 → 4, 2.5 → 2 라서 쓰지 않는다. 그 밖의 값은 종전처럼 가장 가까운 정수."""
+    if score is None:
+        return None
+    import math
+    return int(max(1, min(4, math.ceil(float(score) - 0.5))))
+
+
+def level_label(level, half: bool = False) -> str | None:
+    """하위역량 레벨(1~4) → 표시 라벨. None 이면 None. half=True(윗 단계 일부 확인)면 'Lv.3+ 관리·설계' 꼴 — Lv.4 에는 붙이지 않는다."""
     if level is None:
         return None
-    return LEVEL_LABELS.get(int(max(1, min(4, round(float(level))))))
+    n = level_from_score(level)
+    label = LEVEL_LABELS.get(n)
+    if half and label and n < 4:
+        return label.replace(f"Lv.{n}", f"Lv.{n}+", 1)
+    return label
 
 
 def competency_level_label(behavior_score) -> str | None:

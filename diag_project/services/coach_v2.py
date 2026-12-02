@@ -158,6 +158,17 @@ _SPREAD_RE = re.compile(r"확산|넓히|넓혀|넓힌|퍼지|퍼뜨|전파")
 #   p19h 분석: 의사소통(2턴 사례)은 여는 답에 '다른 부서들도 그 양식으로 보고합니다'만 있었고 누가 넓혔는지를 물을 자리가 없었다.
 SHORT_TAIL_SPREAD_LINE = ("- 리더가 이 방식이 팀 밖에서도 쓰인다고 했는데 그것을 누가 넓혔는지는 말하지 않았다. "
                           "이 꼬리 질문은 다른 것보다 먼저, 그 확산에서 리더 본인이 직접 한 일을 묻는다.\n")
+# (2026-12-02 P20-1) 중간 점수(FM_HALF_LEVEL=1) — 3.5 와 3.0 을 가르는 것은 '넓힌 뒤의 운영을 본인이 맡았는가'다. 팀 밖 확산을 묻는 질문은
+#   누가 넓혔는지와 넓힌 뒤에 리더 본인이 무엇을 맡고 있는지가 한 답에서 드러나게 묻는다(물음은 하나). 스위치가 꺼져 있으면 이 줄은 들어가지 않는다.
+SPREAD_OPS_LINE = ("- 그 방식이 팀 밖으로 이어진 것을 묻는 질문이라면, 그것을 누가 넓혔는지와 넓힌 뒤에 리더 본인이 무엇을 맡고 있는지가 "
+                   "리더의 한 번의 답에서 함께 드러나도록 묻는다. 그래도 물음은 하나로 쓴다.\n")
+
+
+def spread_ops_line() -> str:
+    from diag_project.services.scoring import half_level_on
+    return SPREAD_OPS_LINE if half_level_on() else ""
+
+
 # (P19 판정 3) '팀 밖으로 이어졌다는 답'의 판별 — 문장 단위. 팀 밖을 가리키는 말(_SPREAD_PLACE_RE)이 있고, 거기서도 쓴다는 뜻(_SPREAD_ALSO_RE: '…에서도', '…들도',
 #   '…까지' · 넓어졌다는 동사)이 있고, 부정하는 문장이 아닐 때만 센다. p19 시뮬: '팀 밖으로 이어지지는 않았습니다'(부정 답)와 '외부 강사'에 걸려 줄이 헛들어갔고,
 #   '다른 본부'는 못 잡았다. 누가 넓혔는지가 이미 드러났는지(_SPREAD_AGENT_RE: 팀 밖을 가리키는 문장에 제안·설득·지시 같은 행위가 있다)도 코드가 본다.
@@ -198,6 +209,8 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
         }[target if target in ("result", "beyond", "team", "none") else "beyond"]
         if spread:
             ask = SPREAD_OWN_LINE + "- 위에 해당하지 않으면 아래를 따른다.\n" + ask
+        if spread or target == "beyond":
+            ask += spread_ops_line()        # (P20-1)
         return (
             head.replace("이 사례에서", "이 일에서")      # 마무리 턴 지시문에는 '사례'라는 낱말을 쓰지 않는다(모델이 '이 사례에서 …'로 옮겨 써 린트에 걸렸다 — p16v2d)
             + "이 턴은 지금 듣고 있는 일에 대해 코치가 하는 마지막 말입니다. 두 토막을 이 순서로 씁니다.\n\n"
@@ -229,7 +242,7 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
         "- 질문은 묻는 말로 바로 시작한다. 리더의 답을 절로 옮겨 놓고 시작하지 않는다. "
         "들은 것을 다시 전하는 말(그렇게 들었다는 말, 리더가 그렇게 말했다는 말)로 시작하지 않는다.\n"
         "- 리더의 답에서 가져오는 말은 짚을 대목을 가리키는 명사구 하나, 네 어절 이하다.\n"
-        + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (SHORT_TAIL_SPREAD_LINE if tail_spread else (TAIL_LEVELS_LINE if tail_levels else "")) if single_tail else "")
+        + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (SHORT_TAIL_SPREAD_LINE + spread_ops_line() if tail_spread else (TAIL_LEVELS_LINE if tail_levels else "")) if single_tail else "")
         + (PRIOR_LINE if prior else "")
         + "- 그 밖의 설명·머리말·번호·따옴표는 쓰지 않는다.\n\n"
     ) + ((
@@ -247,7 +260,7 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
         "[질문 고르기]\n"
         "- 지금까지 들은 것 가운데 가장 덜 드러난 것 하나를 묻는다 — 리더 본인의 구체 행동, 그렇게 판단한 까닭, 결과의 크기, 팀원에게 어떻게 했는지, "
         + ("그 방식이 이후 팀에 남았는지, " if "team" in free else "") + "사례가 어떻게 끝났는지.\n"
-        + team_line + "\n"
+        + team_line + (spread_ops_line() if "beyond" in free else "") + "\n"      # (P20-1)
     ) if (team_q and team_line) else (
         "[질문 고르기]\n"
         "- 지금까지 들은 것 가운데 가장 덜 드러난 것 하나를 묻는다 — 리더 본인의 구체 행동, 그렇게 판단한 까닭, 결과의 크기, 팀원에게 어떻게 했는지, "
@@ -1057,7 +1070,9 @@ def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = Fal
             + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (SHORT_TAIL_SPREAD_LINE if tail_spread else (TAIL_LEVELS_LINE if tail_levels else ""))
                if (kind == "mid" and single_tail) else "")      # (P19-1 · 판정 2: 확산을 물어야 하는 턴에는 Lv.2·Lv.3 서술 줄 대신 확산 줄)
             + (PRIOR_LINE if (kind == "mid" and prior) else "")
-            + (SPREAD_OWN_LINE if (kind == "wrap" and spread) else ""))      # (P19-2)
+            + (SPREAD_OWN_LINE if (kind == "wrap" and spread) else "")      # (P19-2)
+            # (P20-1) 팀 밖 확산을 물을 수 있는 턴 — 깊은 사례의 중간·마무리 턴, 짧은 사례는 확산 꼬리 질문일 때만
+            + (spread_ops_line() if (kind == "wrap" or (kind == "mid" and (not single_tail or tail_spread))) else ""))
     return S_COMMON + body + f"\n[말투] {register_hint(persona_name)} 리더를 부를 때는 '리더님'이라고만 한다."
 
 

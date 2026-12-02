@@ -32,6 +32,26 @@ def _median_level(levels: List[int]) -> int:
 _majority_level = _median_level
 
 
+# ── (2026-12-02 P20-1) 중간 점수 — 칸의 '값' = 정수 수준, '윗 단계 일부 확인'(upper_partial)이면 + 0.5 ──────────────
+#   표시가 없는 칸(스위치가 꺼진 경로 전부)은 값이 정수라 아래 계산이 종전과 같다. 저장되는 level 은 정수 그대로.
+def _row_value(row: Dict[str, Any] | None):
+    lv = (row or {}).get("level")
+    if lv is None:
+        return None
+    return int(lv) + 0.5 if (row or {}).get("upper_partial") else int(lv)
+
+
+def _median_value(values: list):
+    """값의 중앙값. 짝수 개면 낮은 쪽(보수적)."""
+    srt = sorted(values)
+    return srt[(len(srt) - 1) // 2]
+
+
+def _half_mode() -> bool:
+    from diag_project.services.scoring import half_level_on
+    return half_level_on()
+
+
 def classify_sub(run_rows: List[Dict[str, Any]], n_runs: int) -> Dict[str, Any]:
     """한 하위역량의 3(=n_runs) outer run 판정을 교차 분류.
 
@@ -43,7 +63,7 @@ def classify_sub(run_rows: List[Dict[str, Any]], n_runs: int) -> Dict[str, Any]:
     detect = len(present)
     # 게이트가 '실행돼서 탈락'시킨 run 수(gate_status=failed). 근거 후보가 없어 게이트가 안 돈 run(n_a)은 세지 않는다.
     dropped_n = sum(1 for r in run_rows if r and r.get("gate_status") == "failed")
-    levels = [int(r["level"]) for r in present
+    levels = [_row_value(r) for r in present
               if r.get("level") is not None]
     # 근거 합집합(표시용) — 중복 제거, 순서 보존
     ev_union: List[str] = []
@@ -55,7 +75,9 @@ def classify_sub(run_rows: List[Dict[str, Any]], n_runs: int) -> Dict[str, Any]:
                 seen.add(k)
                 ev_union.append(e)
 
-    same_level = len(set(levels)) <= 1
+    # (P20-1) 한 단계 이상 갈릴 때만 '갈림'으로 본다 — 반 단계만 갈린 칸(3.0 과 3.5)에는 '근거 제한적' 표시를 붙이지 않는다.
+    #   값이 정수뿐이면(스위치 꺼짐) 종전의 '전부 같은가'와 같다.
+    same_level = (max(levels) - min(levels) < 1) if levels else True
     if detect >= 2:
         cls = "stable" if (detect >= n_runs and same_level and levels) else "semi"
     elif dropped_n >= 2:
@@ -66,7 +88,8 @@ def classify_sub(run_rows: List[Dict[str, Any]], n_runs: int) -> Dict[str, Any]:
         cls = "none"
 
     measured = cls in ("stable", "semi", "weak")
-    merged_level = _median_level(levels) if (levels and measured) else None
+    merged_value = _median_value(levels) if (levels and measured) else None
+    merged_level = int(merged_value) if merged_value is not None else None      # 저장되는 level 은 정수(3.5 → 3)
     lvl_range = [min(levels), max(levels)] if levels and not same_level else None
 
     borderline = None
@@ -84,7 +107,9 @@ def classify_sub(run_rows: List[Dict[str, Any]], n_runs: int) -> Dict[str, Any]:
     return {"class": cls, "measured": measured,
             "level": merged_level,
             "evidence": ev_union, "borderline": borderline,
-            "detection_count": detect, "dropped_count": dropped_n, "of": n_runs}
+            "detection_count": detect, "dropped_count": dropped_n, "of": n_runs,
+            # (P20-1) 병합한 값이 n.5 면 윗 단계 일부 확인 — 표시가 없는 경로에서는 칸을 만들지 않는다
+            **({"upper_partial": True} if (merged_value is not None and merged_value != merged_level) else {})}
 
 
 def run_evaluated(run_result: Dict[str, Any] | None, sub: str) -> bool:
@@ -96,7 +121,8 @@ def run_evaluated(run_result: Dict[str, Any] | None, sub: str) -> bool:
 
 
 def _sub_state(row: Dict[str, Any]) -> tuple:
-    return (bool(row.get("measured")), row.get("level"), row.get("gate_status"))
+    # (P20-1) 반 단계 표시가 갈려도 갈린 것으로 본다(→ 3회째). 표시가 없는 경로에서는 늘 False 라 종전과 같다.
+    return (bool(row.get("measured")), row.get("level"), row.get("gate_status"), bool(row.get("upper_partial")))
 
 
 def disagreeing_subs(run_results: List[Dict[str, Any] | None]) -> List[str]:
@@ -136,6 +162,12 @@ def gate_run_summary(run_result: Dict[str, Any], sub: str) -> Dict[str, Any]:
         "measured": bool(row.get("measured")),
         "gate_status": row.get("gate_status"),
         "evaluated": run_evaluated(run_result, sub),   # (P3) 생략·한정 판정 run 은 False
+        # (P20-1) 그 run 의 반 단계 표시·인용·버린 사유·표별 값(세 번째 표가 필요했는지) — 스위치가 켜져 있을 때만
+        **({"upper_partial": bool(g.get("upper_partial")) if g else None,
+            "upper_quote": g.get("upper_quote") if g else None,
+            "upper_rejected": g.get("upper_rejected") if g else None,
+            "upper_quote_raw": g.get("upper_quote_raw") if g else None,
+            "votes": g.get("votes") if g else None} if _half_mode() else {}),
     }
 
 
@@ -167,7 +199,7 @@ def _run_level(run_result: Dict[str, Any] | None, sub: str):
     row = ((run_result or {}).get("sub_ledger") or {}).get(sub) or {}
     if not row.get("measured") or row.get("level") is None:
         return None
-    return int(row["level"])
+    return _row_value(row)          # (P20-1) 값(정수 + 0.5) — 표시가 없으면 정수
 
 
 def pick_level_run(run_results: List[Dict[str, Any] | None], sub: str, level) -> int | None:
@@ -175,7 +207,7 @@ def pick_level_run(run_results: List[Dict[str, Any] | None], sub: str, level) ->
     if level is None:
         return None
     for i, r in enumerate(run_results):
-        if run_evaluated(r, sub) and _run_level(r, sub) == int(level):
+        if run_evaluated(r, sub) and _run_level(r, sub) == level:      # (P20-1) 값으로 견준다(3 == 3.0, 3.5 는 3.5 를 낸 run)
             return i
     return None
 
@@ -253,22 +285,25 @@ def merge_competency(run_results: List[Dict[str, Any]], competency_key: str,
 
         if m["measured"]:
             gate_status, status = "passed", "measured"
-            level = int(m["level"]); score = float(level)
+            level = int(m["level"])
+            _upper = bool(m.get("upper_partial"))
+            _value = level + 0.5 if _upper else level       # (P20-1) 점수는 값, 저장되는 level 은 정수
+            score = float(_value)
             measured_count += 1
             disp_ev = m["evidence"]
             # (P12d) 최종 레벨을 낸 첫 run 의 인용을 맨 앞에 — 합집합·중복 제거는 그대로, 순서만 바뀐다.
-            level_run = pick_level_run(run_results, sub, level)
+            level_run = pick_level_run(run_results, sub, _value)
             if level_run is not None:
                 disp_ev = _lead_evidence(
                     ((run_results[level_run].get("sub_ledger") or {}).get(sub) or {}).get("evidence"), disp_ev)
         elif cls == "dropped":
             # 게이트가 2회 이상 적극 거절 → 근거 미확보.
             gate_status, status = "failed", "evidence_missing"
-            level = score = None; disp_ev = []; level_run = None
+            level = score = None; disp_ev = []; level_run = None; _upper = False
         else:  # none
             gate_status = "n_a"
             status = "evidence_missing" if asked else "unexplored"
-            level = score = None; disp_ev = []; level_run = None
+            level = score = None; disp_ev = []; level_run = None; _upper = False
         gate_counts[gate_status] += 1
         sub_ledger[sub] = {
             "asked": asked, "measured": m["measured"], "level": level,
@@ -280,10 +315,14 @@ def merge_competency(run_results: List[Dict[str, Any]], competency_key: str,
             "gate_runs": [gate_run_summary(r, sub) for r in run_results],
             # (P12d) 이 칸의 level_gate·근거 맨 앞을 가져온 run 순번(gate_runs 의 자리). 미측정 칸은 None.
             "level_run": level_run,
+            # (P20-1) 윗 단계 일부 확인 — 표시와, 그 값을 낸 run 의 근거 인용. 스위치가 꺼져 있으면 칸을 만들지 않는다
+            **({"upper_partial": _upper,
+                "upper_quote": ((((run_results[level_run] or {}).get("sub_ledger") or {}).get(sub) or {}).get("upper_quote")
+                                if (_upper and level_run is not None) else None)} if _half_mode() else {}),
         }
 
     # (P12d) 바탕 run — 칸별 최종 레벨이 정해진 뒤에 고른다. 얕은 복사라 아래에서 바꾸는 키는 새 객체로 갈아 끼운다(run 원본 불변).
-    base_run = pick_base_run(run_results, {s: v["level"] for s, v in sub_ledger.items()})
+    base_run = pick_base_run(run_results, {s: _row_value(v) for s, v in sub_ledger.items()})   # (P20-1) 값으로 견준다
     base = dict(run_results[base_run] or {}) if run_results else {}
     base["base_run"] = base_run
     # (P12d) 칸별 level_gate — 측정 칸은 최종 레벨을 낸 run 의 판정·사유로 덮는다. 그 run 에 판정이 없으면 바탕 run 것 그대로.

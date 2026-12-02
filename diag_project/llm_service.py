@@ -24,6 +24,12 @@ except ImportError:
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+
+def _half_level_on() -> bool:
+    """(2026-12-02 P20-1) 중간 점수 스위치 FM_HALF_LEVEL=1."""
+    from diag_project.services.scoring import half_level_on
+    return half_level_on()
+
 # 투 트랙(Dual Model) 전략:
 #  - 실시간 대화(핑퐁): 속도 우선 → gemini-2.0-flash
 #  - 진단 채점/리포트(깊은 사고): 품질 우선 → gemini-2.5-pro
@@ -1951,6 +1957,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
         #   n_a     = 게이트 대상 아님(미탐색 / 근거 없음)
         gate_counts = {"passed": 0, "failed": 0, "pending": 0, "n_a": 0}
         measured_count = 0
+        _half_mode = _half_level_on()     # (P20-1) 켜져 있을 때만 '윗 단계 일부 확인' 표시를 점수(+0.5)와 원장에 싣는다
         for sub in sub_indicators:
             p = parsed.get(sub) or {}
             ev = p.get("evidence") or []
@@ -1963,6 +1970,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
             level = None
             score = None
             disp_ev: list = []
+            _upper = False
             if not candidate:
                 status = "evidence_missing" if asked else "unexplored"
             else:
@@ -1981,7 +1989,8 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                     gate_status = "passed"
                     _lv = g.get("verified_level") or claimed or 1
                     level = int(min(4, max(1, _lv)))
-                    score = float(level)
+                    _upper = _half_mode and bool(g.get("upper_partial")) and level < 4
+                    score = float(level) + (0.5 if _upper else 0.0)     # (P20-1) 저장되는 level 은 정수 그대로, 점수만 n.5
                     eff_measured = True
                     status = "measured"
                     disp_ev = self._tag_cross_chapter_evidence(competency_key, ev)
@@ -2001,6 +2010,9 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                 "claimed_level": claimed if candidate else None,
                 # 2026-09-17: 담당 업무 맥락과 무관한 직무 사례 표식(점수 무관, 관리자 뷰용)
                 "consistency_flag": bool(p.get("consistency_flag")) if candidate else False,
+                # (P20-1) 윗 단계 일부 확인 — 표시와 그 근거 인용(원문 대조를 통과한 것만). 스위치가 꺼져 있으면 칸 자체를 만들지 않는다
+                **({"upper_partial": _upper, "upper_quote": ((gate.get(sub) or {}).get("upper_quote") if _upper else None)}
+                   if _half_mode else {}),
             }
 
         result["sub_ledger"] = sub_ledger
@@ -2061,7 +2073,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                         model=ANALYSIS_MODEL,
                         temperature=_JUDGMENT_TEMPERATURE,
                         thinking_budget=_GATE_TB, call_type="level_gate",
-                        json_schema=_schemas.level_gate_schema(),
+                        json_schema=_schemas.level_gate_schema(half=_half_level_on()),   # (P20-1)
                     )
                 finally:
                     logger.info("⏱️ gate-call %.1fs",
@@ -2844,6 +2856,8 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
         # qualifying 은 정보용으로만 남긴다(발행 게이트 아님 — V-6 로 물러남).
         _cov["qualifying_competencies"] = sum(1 for c in _comp_stable if c >= 2)
         _cov["none_competencies"] = _none_comps
+        if _half_level_on():
+            _cov["half_level"] = True                # (P20-1) 이 리포트는 0.5 단위 채점 — 화면의 안내 문구가 이것을 본다
         _cov["episode_lift"] = _lift                 # (P6-2) {사례 라벨: [대역량/하위역량…]} — Lv.3 이상 칸의 출처 사례
         _cov["episode_lift_warnings"] = _lift_warn   # 한 사례 ≥3칸
         _cov["duplicate_quotes_display"] = _dedup_n  # (P6-3) '(위 사례와 동일)' 표시로 바뀐 인용 수

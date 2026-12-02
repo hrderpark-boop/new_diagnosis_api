@@ -37,7 +37,8 @@ def _level(score: Any) -> Optional[int]:
         s = float(score)
     except (TypeError, ValueError):
         return None
-    return int(round(max(1.0, min(4.0, s))))
+    from diag_project.services.scoring import level_from_score
+    return level_from_score(s)          # (P20-1) n.5 는 내림 — 3.5 는 Lv.3 인원으로 센다
 
 
 def sub_levels(details: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
