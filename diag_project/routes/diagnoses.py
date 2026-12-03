@@ -1412,6 +1412,7 @@ async def _submit_message_phase3a(
                         if e.get("status") in ("done", "turns", "budget", "stalled", "reserve", "switched", "sweep_done"))
                     if any(x.get(k) for k in ("context", "action", "result"))]
                 # (2026-12-03 P23-3) 리더가 같은 일을 다시 꺼낸 재료는 원래 사례 줄에 합친다(한 사례 한 줄) — 그 뒤 최대 세 사례
+                #   (P23-4) 같은 일인지는 대화 중 판별 기록(repeat_of)만 본다 — 판정 기준은 판별기 한 곳(turn_checks.same_case_by_rule + 판정 호출)
                 from diag_project.services.close_render import CLOSE_MAX_CASES as _cmc_m, merge_same_case as _msc_m
                 state["bei_close_episodes"] = _msc_m(state["bei_close_episodes"], max_cases=99)
                 #   (p9c) 보완 답이 앞 사례의 말을 되풀이한 것('아까 말씀드린 그 일에서요 …')은 재료에서 뺀다 — 중복 재료가 지시문 되읊기를 불렀다
@@ -1522,6 +1523,7 @@ async def _submit_message_phase3a(
                 #   여는 답(재질문 답 포함)일 때만 본다. 후보가 없으면 판정 호출은 종전과 같다.
                 from diag_project.services.turn_checks import incident_candidates as _inc_cands
                 _closed_r: dict = {}
+                _closed_first_r: dict = {}          # (P23-4) 닫힌 이야기를 처음 꺼낸 답 — 같은 일 판별의 '상황' 규칙이 본다
                 _cands_r: dict = {}
                 _all_eps_r = _bei.episodes(_store, chapter)
                 if int(_ep.get("leader_turns") or 0) <= 1 + int(_ep.get("retry") or 0):
@@ -1531,7 +1533,9 @@ async def _submit_message_phase3a(
                         _a_r = int(_e_r.get("opened_at") or 0)
                         _b_r = next((int(x.get("opened_at") or 0) for x in _all_eps_r[_i_r + 1:] if x.get("opened_at") is not None), len(_ch_msgs_b))
                         _tag_r = _e_r.get("idx") if _e_r.get("kind", "episode") == "episode" else f"sweep{_e_r.get('idx')}"
-                        _closed_r[_tag_r] = " ".join((m.content or "") for m in _ch_msgs_b[_a_r:_b_r] if not (m.role == MessageRole.MODEL or m.role == "model"))
+                        _users_r = [(m.content or "") for m in _ch_msgs_b[_a_r:_b_r] if not (m.role == MessageRole.MODEL or m.role == "model")]
+                        _closed_r[_tag_r] = " ".join(_users_r)
+                        _closed_first_r[_tag_r] = _users_r[0] if _users_r else ""
                     _cands_r = {str(t): _closed_r[t] for t in _inc_cands(_bei_user_text, _closed_r)[:3]}
                 # (2026-11-16 P14-1 → 2026-11-18 P15-1) 받는 말은 이 자리에서 부르지 않는다 — 사례 안 꼬리 질문 턴에는 받는 말이 없다.
                 #   사례를 닫는 전환 턴의 받는 말은 _close_and_map 이 매핑과 함께(조건이 맞을 때만) 부른다.
@@ -1558,7 +1562,7 @@ async def _submit_message_phase3a(
                 # (2026-11-12 P11e-2) 여는 답이 이번 영역에서 이미 닫힌 사례와 같은 사건이면 새 사례·보완 사례로 올리지 않는다(사례 없음과 같은 길로 간다).
                 #   그 답에 새로 나온 사실은 원래 사례의 근거로만 덧붙이고(addenda), 덧붙인 칸과 인용을 그 사례에 따로 적는다.
                 if _opening_turn and not _no_case:
-                    from diag_project.services.turn_checks import is_new_fact as _newfact_r, same_incident as _same_inc
+                    from diag_project.services.turn_checks import is_new_fact as _newfact_r, same_case_by_rule as _same_rule, same_incident as _same_inc
                     # 후보가 있을 때만: 판정 호출의 same_as(스텁·판정 실패 때는 종전의 낱말 겹침 기준)
                     _rep_tag = None
                     if _cands_r:
@@ -1567,7 +1571,21 @@ async def _submit_message_phase3a(
                         else:
                             _sa_r = _jd.get("same_as")
                             _rep_tag = next((t for t in _closed_r if str(t) == str(_sa_r)), None) if _sa_r else None
-                        _tm["same_judge"] = {"cands": list(_cands_r), "same_as": (str(_rep_tag) if _rep_tag is not None else None)}
+                    # (2026-12-03 P23-4) 판정 호출이 같은 일로 적지 않았으면 규칙 두 가지로 본다 — 답 첫머리의 표지('아까 말씀드린 그 일') ·
+                    #   첫 문장이 닫힌 이야기를 처음 꺼낸 답과 거의 같음. 후보 거름(낱말 겹침 30%)에 걸리지 않은 답도 본다.
+                    _rule_r = ""
+                    if _rep_tag is None and _closed_r:
+                        _rep_tag, _rule_r = _same_rule(_bei_user_text, _closed_r, _closed_first_r)
+                    if _rep_tag is not None:
+                        # (P23-4) 가리킨 이야기가 그 자체로 앞의 일을 다시 꺼낸 것이면 원래 사례로 잇는다(훑기 2 → 사례 2). 근거 사례 잇기·요약 재료가 원래 사례를 본다
+                        _tags_r = {(e.get("idx") if e.get("kind", "episode") == "episode" else f"sweep{e.get('idx')}"): e for e in _all_eps_r}
+                        for _hop_r in range(5):
+                            _up_r = (_tags_r.get(_rep_tag) or {}).get("repeat_of")
+                            if _up_r is None or _up_r == _rep_tag or _up_r not in _tags_r:
+                                break
+                            _rep_tag = _up_r
+                    if _cands_r or _rule_r:
+                        _tm["same_judge"] = {"cands": list(_cands_r), "same_as": (str(_rep_tag) if _rep_tag is not None else None), **({"rule": _rule_r} if _rule_r else {})}
                     if _rep_tag is not None:
                         _orig_r = next((e for e in _all_eps_r if (e.get("idx") if e.get("kind", "episode") == "episode" else f"sweep{e.get('idx')}") == _rep_tag), None)
                         _added_r = []

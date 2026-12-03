@@ -25,17 +25,12 @@ _DEICTIC_RE = re.compile(r"(?<![가-힣])(그날|그때|당시)(에|에는)?(\s�
 _SAID_BEFORE_RE = re.compile(r"(?<![가-힣])(아까|앞서|앞에서|방금)\s*(말씀하신|말씀하셨던|말씀드린|말씀드렸던|이야기하신|언급하신)\s(?=\S)")
 
 
-# ── (2026-12-03 P23-3) 요약 재료 — 같은 일은 한 줄로 합치고, 최대 세 사례 ─────────────────────────────────────────────
+# ── (2026-12-03 P23-3 → P23-4) 요약 재료 — 같은 일은 한 줄로 합치고, 최대 세 사례 ───────────────────────────────────────
 #   p23d 영역 요약: 훑기 질문에 리더가 앞의 일을 다시 꺼낸 답이 따로 한 줄씩 재료에 들어가, 같은 일이 두 문장으로 나뉘거나
 #   그 답 안에서만 통하는 말('아까 말씀드린 그 일', '원인을')이 요약에 따라왔다. 같은 일의 재료는 원래 사례 줄에 합친다.
-#   같은 일로 보는 것: ① 대화 중 판별기가 그렇게 적은 것(사례 원장의 repeat_of) ② 리더가 답 첫머리에서 앞에 말한 일이라고 밝힌 것
-#   ③ 상황 문장의 내용 어절이 앞 사례와 거의 같은 것(일곱 할 이상·여섯 어절 이상). ②③은 요약 재료에서만 쓴다 —
-#   p23d 두 세션의 다시 꺼낸 답 여섯 가운데 판별기가 적은 것은 하나였다(판별기는 고치지 않았다).
+#   같은 일인지는 대화 중 판별 기록(사례 원장의 repeat_of)만 본다 — P23-3 에서 여기 두었던 두 기준(답 첫머리의 표지 · 상황 문장 겹침)은
+#   P23-4 에서 판별기(turn_checks.same_case_by_rule)로 옮겼다.
 CLOSE_MAX_CASES = 3
-_BACK_REF_RE = re.compile(r"^\s*(?:(?:아까|앞에서|앞서|방금)\s*(?:말씀드린|말씀드렸던|이야기한|얘기한|말한)|말씀드렸던|그\s*일(?:도|에서|은|이)(?=[\s,，]))")
-
-
-_BACK_HEAD_RE = re.compile(r"^\s*(?:아까|앞에서|앞서|방금)\s*(?:말씀드린|말씀드렸던|이야기한|얘기한|말한)[^,，.]{0,20}(?:[,，.]\s*|$)")
 
 
 def _case_tag(x: dict) -> str:
@@ -47,26 +42,14 @@ def _chunks_of(*texts: str | None) -> set[str]:
 
 
 def merge_same_case(items: list[dict] | None, *, max_cases: int = CLOSE_MAX_CASES) -> list[dict]:
-    """요약 재료(사례마다 idx·kind·repeat_of·context·action·result)에서 같은 일을 다시 꺼낸 줄을 원래 사례 줄에 합치고 앞에서부터 max_cases 줄만 남긴다.
+    """요약 재료(사례마다 idx·kind·repeat_of·context·action·result)에서 같은 일을 다시 꺼낸 줄(repeat_of)을 원래 사례 줄에 합치고 앞에서부터 max_cases 줄만 남긴다.
     합칠 때: 상황은 원래 사례의 것, 행동은 원래 행동에 없던 것만 뒤에 잇고, 결과는 원래 사례에 없을 때만 채운다."""
     roots: list[dict] = []
     by_tag: dict[str, dict] = {}
     for raw in items or []:
         x = dict(raw)
-        # 앞에 말한 일이라고 밝히는 첫 토막('아까 말씀드린 그 일에서요,')은 겹침을 셀 때 뺀다 — 그 말끼리 겹쳐 엉뚱한 사례에 붙는다
-        _ctx_txt = _BACK_HEAD_RE.sub("", x.get("context") or "")
-        ctx, all_c = _chunks_of(_ctx_txt), _chunks_of(_ctx_txt, x.get("action"), x.get("result"))
         target = by_tag.get(str(x.get("repeat_of"))) if x.get("repeat_of") is not None else None
-        if target is None and roots:
-            shared = [(len(all_c & r["_c"]), len(ctx & r["_c"]), r) for r in roots]
-            if _BACK_REF_RE.search(x.get("context") or x.get("action") or ""):
-                n_best, _, r_best = max(shared, key=lambda v: v[0])
-                target = r_best if n_best >= 2 else None
-            if target is None:
-                n_ctx, r_ctx = max(((v[1], v[2]) for v in shared), key=lambda v: v[0])
-                target = r_ctx if (n_ctx >= 6 and n_ctx >= 0.7 * len(ctx)) else None
         if target is None:
-            x["_c"] = all_c
             roots.append(x)
             by_tag[_case_tag(x)] = x
             continue
@@ -76,9 +59,8 @@ def merge_same_case(items: list[dict] | None, *, max_cases: int = CLOSE_MAX_CASE
             target["action"] = f"{(target.get('action') or '').strip()} {act}".strip()
         if not target.get("result") and x.get("result"):
             target["result"] = x["result"]
-        target["_c"] = target["_c"] | all_c
         by_tag[_case_tag(x)] = target
-    return [{k: v for k, v in r.items() if k != "_c"} for r in roots[:max(1, max_cases)]]
+    return roots[:max(1, max_cases)]
 
 
 def clean_close_summary(text: str, n_eps: int, *, no_case_tail: bool = False) -> str:

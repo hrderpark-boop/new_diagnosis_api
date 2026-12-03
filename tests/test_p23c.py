@@ -97,16 +97,15 @@ def _item(idx, kind, context, action="", result="", repeat_of=None):
 
 
 def test_p23c_close_material_merges_same_case_and_caps_three():
+    """(P23-4) 요약 재료는 대화 중 판별 기록(repeat_of)만 보고 합친다 — 표지·상황 겹침 기준은 판별기로 옮겼다(tests/test_p23d.py)."""
     from diag_project.services import close_render as CR
     items = [
         _item(1, "episode", "지난 5월 납품 검사에서 불량이 두 번 연달아 나왔습니다", "검사 기록을 라인별로 다시 뽑아 원인 공정을 좁혔습니다", "6월 불량률이 1.2%로 내려갔습니다"),
         _item(2, "episode", "올해 초 야간조 두 사람이 교대 순서를 두고 다퉜습니다", "두 사람을 따로 불러 각자 이야기를 들었고 교대표를 같이 다시 짜기로 정했습니다"),
-        # ① 판별기가 같은 일로 적은 것(repeat_of)
         _item(1, "sweep", "납품 검사 불량 건에서", "협력사에 검사 기준서를 다시 보냈습니다", repeat_of="1"),
-        # ② 리더가 답 첫머리에서 앞에 말한 일이라고 밝힌 것(판별 기록 없음)
-        _item(2, "sweep", "아까 말씀드린 그 일에서요, 야간조 교대표를 다시 짤 때", "교대표 초안을 제가 먼저 써서 두 사람에게 보여 줬습니다"),
-        # ③ 상황 문장이 앞 사례와 거의 같은 것(판별 기록 없음)
-        _item(3, "sweep", "지난 5월 납품 검사에서 불량이 두 번 연달아 나왔을 때가 그런 일이었습니다", "검사 기록을 라인별로 다시 뽑아 원인 공정을 좁혔습니다"),
+        _item(2, "sweep", "아까 말씀드린 그 일에서요, 야간조 교대표를 다시 짤 때", "교대표 초안을 제가 먼저 써서 두 사람에게 보여 줬습니다", repeat_of=2),
+        # 앞의 일을 다시 꺼낸 사례를 또 가리킨 기록 — 원래 사례 줄로 간다
+        _item(3, "sweep", "지난 5월 납품 검사에서 불량이 두 번 연달아 나왔을 때가 그런 일이었습니다", "검사 기록을 라인별로 다시 뽑아 원인 공정을 좁혔습니다", repeat_of="sweep1"),
         _item(4, "sweep", "신입 한 명이 설비 점검표를 자주 빠뜨렸습니다", "점검표를 설비 옆에 붙여 두게 했습니다"),
         _item(5, "sweep", "분기 회의 자료가 늘 전날 밤에야 모였습니다", "자료 마감일을 사흘 앞으로 당겼습니다"),
     ]
@@ -116,11 +115,10 @@ def test_p23c_close_material_merges_same_case_and_caps_three():
     assert one["context"].startswith("지난 5월 납품 검사") and "협력사에 검사 기준서를 다시 보냈습니다" in one["action"]
     assert one["action"].count("검사 기록을 라인별로") == 1                                              # 원래 행동과 같은 말은 다시 잇지 않는다
     assert two["context"].startswith("올해 초 야간조") and "교대표 초안을 제가 먼저 써서" in two["action"] and "아까 말씀드린" not in CR._material(out)
-    assert len(CR.merge_same_case(items, max_cases=99)) == 4 and all("_c" not in x for x in out)
-    # 다른 일은 합치지 않는다(같은 낱말 몇 개가 겹치는 정도)
-    apart = [_item(1, "episode", "공정 개편 때 경험이 적은 반원에게 설비 이설을 맡겼습니다", "확인할 항목만 같이 정리했습니다"),
-             _item(1, "sweep", "공정 개편 일정이 몰려 반 분위기가 가라앉은 적이 있습니다", "급하지 않은 점검을 뒤로 미뤘습니다")]
-    assert len(CR.merge_same_case(apart)) == 2
+    assert len(CR.merge_same_case(items, max_cases=99)) == 4
+    # 판별 기록이 없으면 합치지 않는다 — 첫머리 표지나 상황 문장이 같아도 요약 재료 단계에서는 따로 판단하지 않는다
+    bare = [dict(x, repeat_of=None) for x in items]
+    assert len(CR.merge_same_case(bare, max_cases=99)) == 7
     assert CR.merge_same_case([]) == [] and CR.merge_same_case(None) == []
 
 

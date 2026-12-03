@@ -1281,6 +1281,41 @@ def incident_candidates(answer: str | None, closed_texts: dict | None) -> list:
     return [t for _, t in sorted(out, key=lambda x: -x[0])]
 
 
+# ── (2026-12-03 P23-4) 같은 일 판별의 규칙 두 가지 — 판정 호출(same_as)이 같은 일로 적지 않았을 때 본다 ──────────────────────
+#   p21·p23 여섯 벌: 리더가 '아까 말씀드린 그 일에서요'로 시작한 답 12건 가운데 판정 호출이 같은 일로 적은 것은 6건이었다(p23d 는 6건 중 1건).
+#   P23-3 에서 영역 요약 재료에만 넣었던 두 기준을 이리로 옮겨 판정 기준을 한 곳에 모았다(요약 재료는 판별 기록 repeat_of 만 쓴다).
+#     표지 — 답의 첫머리에서 앞에 말한 일이라고 밝혔다. 어느 일인지는 내용 어절이 가장 많이 겹치는 닫힌 이야기(둘 이상 겹칠 때만).
+#     상황 — 답의 첫 문장 내용 어절이 닫힌 이야기를 처음 꺼낸 답과 거의 같다(일곱 할 이상·여섯 어절 이상).
+SAME_HEAD_REF_RE = re.compile(r"^\s*(?:(?:아까|앞에서|앞서|방금)\s*(?:말씀드린|말씀드렸던|이야기한|얘기한|말한)|말씀드렸던|그\s*일(?:도|에서|은|이)(?=[\s,，]))")
+SAME_HEAD_STRIP_RE = re.compile(r"^\s*(?:아까|앞에서|앞서|방금)\s*(?:말씀드린|말씀드렸던|이야기한|얘기한|말한)[^,，.]{0,20}(?:[,，.]\s*|$)")
+SAME_CTX_MIN_RATIO = 0.7
+SAME_CTX_MIN_CHUNKS = 6
+
+
+def _full_chunks(*texts: str | None) -> set[str]:
+    return {c for t in texts for c in _content_chunks(t or "") if len(c) >= 2}
+
+
+def same_case_by_rule(answer: str | None, closed_texts: dict | None, closed_first: dict | None = None) -> tuple[object | None, str]:
+    """(닫힌 이야기의 표지 | None, 'mark' | 'ctx' | ''). closed_texts — 표지 → 그 이야기에서 리더가 한 말 전부, closed_first — 표지 → 그 이야기를 처음 꺼낸 답."""
+    from diag_project.services.output_guard import split_sentences
+    ans = answer or ""
+    body = SAME_HEAD_STRIP_RE.sub("", ans)
+    if SAME_HEAD_REF_RE.search(ans) and closed_texts:
+        a = _full_chunks(body)
+        n_best, t_best = max(((len(a & _full_chunks(txt)), tag) for tag, txt in closed_texts.items()), key=lambda v: v[0])
+        if n_best >= 2:
+            return t_best, "mark"
+    head = next((s for s in split_sentences(body) if s.strip()), "")
+    hc = _full_chunks(head)
+    best, best_n = None, 0
+    for tag, txt in (closed_first or {}).items():
+        n = len(hc & _full_chunks(txt))
+        if n >= SAME_CTX_MIN_CHUNKS and n >= SAME_CTX_MIN_RATIO * len(hc) and n > best_n:
+            best, best_n = tag, n
+    return (best, "ctx") if best is not None else (None, "")
+
+
 def same_incident(answer: str | None, closed_texts: dict | None) -> object | None:
     """리더 답이 이번 영역에서 이미 닫힌 사례와 같은 사건이면 그 사례의 표지(사례 번호 또는 'sweepN'). 아니면 None.
     답의 내용 낱말(어간 앞 두 글자) 가운데 그 사례에서 리더가 한 말과 겹치는 비율이 60% 이상이고 5개 이상 겹치거나,
