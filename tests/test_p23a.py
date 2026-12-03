@@ -106,6 +106,8 @@ def test_p23_fixed_lines_follow_coach_register():
             for v in o:
                 yield from walk(v)
 
+    recv_ok = set(IM.ALIGN_FIXED_RECEIVE["Jessica"] + IM.ALIGN_FIXED_RECEIVE["Daniel"]
+                  + [IM.PERSONA_LINES["Jessica"]["align_receive_quote"], IM.PERSONA_LINES["Daniel"]["align_receive_quote"]])
     bad = []
     for mod in (IM, V):
         for attr in dir(mod):
@@ -120,12 +122,16 @@ def test_p23_fixed_lines_follow_coach_register():
                 continue
             for c, sub in pairs:
                 for txt in walk(sub):
+                    # (2026-12-03 P23-3) 영역 정의의 받는 말(고정 3개·인용 폴백)은 합쇼체 코치도 '-군요' 꼴 — 이 자리만 어미 검사에서 뺀다
+                    if c in ("Jessica", "Daniel") and txt in recv_ok:
+                        continue
                     if register_violations(c, txt, scope="strict"):
                         bad.append((attr, c, txt))
     assert not bad, bad
-    # 합쇼체 코치의 고정 받는 말에는 '-군요'·'-네요'가 없다(Daniel 은 어미 검사가 '-군요'를 허용하므로 따로 본다)
+    # 합쇼체 코치 — 영역 정의의 고정 받는 말은 '-군요'로 맺고(단정 꼴 아님), 라포의 고정 받는 말에는 '-군요'·'-네요'가 없다
     for c in ("Jessica", "Daniel"):
-        for txt in IM.ALIGN_FIXED_RECEIVE[c] + [IM.PERSONA_LINES[c]["smalltalk_flat"], IM.SMALLTALK_FLAT3[c]]:
+        assert all(V._GUNYO_END_RE.search(txt) and not V.recv_assert(txt) for txt in IM.ALIGN_FIXED_RECEIVE[c]), c
+        for txt in [IM.PERSONA_LINES[c]["smalltalk_flat"], IM.SMALLTALK_FLAT3[c]]:
             assert not V._RECV_END_RE.search(txt), (c, txt)
     assert "고마워요" in IM.FINAL_CLOSINGS["Michael"] and "감사합니다" not in IM.FINAL_CLOSINGS["Michael"]
 
@@ -141,7 +147,8 @@ def test_p23_rapport_receive_drops_evaluation(monkeypatch):
     hist = [("model", "평소 어떤 일을 맡고 계십니까?"), ("user", "교육팀장. 팀원 4명. 교육 기획이랑 운영")]
     llm = _LLM(["간단명료하게 말씀해 주셔서 좋습니다.", "교육 기획과 운영을 함께 보고 계십니다."])
     out = asyncio.run(V.render_receive_s(llm, kind="rapport", history=hist, persona_name="Jessica", next_q="이번 진단에서 기대하시는 것이 있습니까?"))
-    assert out == ("교육 기획과 운영을 함께 보고 계십니다.", "llm_retry") and "값을 매겼다" in llm.calls[1]["prompt"]
+    # (P23-3) 받는 말의 단정 꼴('…보고 계십니다.')은 '-군요' 꼴로 나간다
+    assert out == ("교육 기획과 운영을 함께 보고 계시는군요.", "llm_retry") and "값을 매겼다" in llm.calls[1]["prompt"]
     llm = _LLM(["간단명료하게 말씀해 주셔서 좋습니다."] * 2)
     assert asyncio.run(V.render_receive_s(llm, kind="rapport", history=hist, persona_name="Jessica")) == (None, "miss:eval")      # 호출자가 종전의 고정 받는 말을 쓴다
     assert "값을 매기지 않는다" in V.S_KIND["rapport"]
@@ -152,7 +159,7 @@ def test_p23_close_summary_rules_and_deictic(monkeypatch):
     import inspect
     from diag_project.services import close_render as CR
     src = inspect.getsource(CR.render_close_summary)
-    assert "한 절 안에서 완결되게" in src and "두세 가지만 골라 쓴다" in src and "가리키는 말" in src
+    assert "한 절 안에서 완결되게" in src and "가리키는 말" in src      # '두세 가지만 골라 쓴다' 줄은 P23-3 에서 재료를 세 줄로 줄이며 뺐다
     out = CR.clean_close_summary("리더님께서는 올봄 총무팀과 시설팀에 점검 절차를 제안하셨습니다. 작년 가을에는 그날 바로 연수 시설 세 곳에 연락하셨습니다.", 2)
     assert "그날" not in out and out.endswith("작년 가을에는 연수 시설 세 곳에 연락하셨습니다.")
     assert CR._DEICTIC_RE.sub("", "그때 팀원들을 모으셨습니다.") == "팀원들을 모으셨습니다." and CR._DEICTIC_RE.sub("", "그날의 회의를 여셨습니다.") == "그날의 회의를 여셨습니다."

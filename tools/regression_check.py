@@ -381,6 +381,9 @@ V2_ZERO = (("자기 질문을 받지 못한 하위역량", "own_missing_n"), ("�
 _WRONG_QMARK_RE = re.compile(r"(궁금(해요|합니다|하네요)|여쭤볼게요|여쭤보겠습니다|여쭙겠습니다|물어볼게요|주세요|주십시오)\?")
 
 
+_OWN_DID_RE = re.compile(r"직접\s*(하신|하셨|맡으신|맡으셨|맡고|나서)|리더님(이|께서|은|께서는)\s*[^?]{0,24}(하신\s*일|하셨|맡으신|맡으셨|맡고\s*계)|본인이\s*[^?]{0,16}(하신|하셨|맡)")
+
+
 def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
     """새 방식 턴의 집계 — 기존 경로로 떨어진 턴 · 반응(허용/붙음/지움) · 한 턴 두 물음 · 마무리 턴(세 토막) · 팀 밖 재료를 들었는가 · 첫/끝 어절 · 다시 쓰기."""
     import collections
@@ -400,9 +403,13 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
     last_q = lambda t: next((x.strip() for x in reversed(split_sentences(t or "")) if x.strip() and is_question(x)), "")  # noqa: E731
     notices = sum(V.WRAP_NOTICES.values(), ())
     leaks, regs = [], []
+    from diag_project.services.intro_messages import repeat_notice_line
+    _repeat_notice = repeat_notice_line(persona)
     for r in model:
         t = r.get("content") or ""
-        hits = [h for h in find_leaks(t, leader, strict=True) if not (str(g(r).get("v2") or "").startswith("wrap") and V._WRAP_PASS_RE.search(h))]
+        # (2026-12-03 P23-3) 같은 답 안내 고정 문구(코치별로 정해 둔 문장)는 누설로 세지 않는다 — p23d Ella: '그 이야기는 앞에서도 들려주셨어요.'가 엄격 사전에 걸렸다
+        t_chk = t.replace(_repeat_notice, " ") if _repeat_notice else t
+        hits = [h for h in find_leaks(t_chk, leader, strict=True) if not (str(g(r).get("v2") or "").startswith("wrap") and V._WRAP_PASS_RE.search(h))]
         from diag_project.services.output_guard import find_instruction_leak
         hits = hits + find_instruction_leak(t)          # (P23-A1) 대괄호로 싸인 지시문 조각·지시문 문구
         if hits:
@@ -423,6 +430,9 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
             x = x.strip()
             if not x or is_question(x):
                 continue
+            # (P23-3) 합쇼체 코치의 '-군요'는 라포·영역 정의의 받는 말 두 자리에 한해 허용 — 그 두 자리의 턴에서는 세지 않는다('-네요'는 어디서나 센다)
+            if reg_kind == "formal" and r.get("instr") in ("RAPPORT_BUILDING", "COMPETENCY_ALIGN") and V._GUNYO_END_RE.search(x):
+                continue
             if (reg_kind == "formal" and V._RECV_END_RE.search(x)) or (reg_kind == "polite" and is_formal_statement(x)):
                 reg2.append(f"t{r.get('t')} [{r.get('instr')}] {x[:80]}")
     # 확산 질문 — 사례는 여는 질문에서 끊는다. 리더가 팀 밖에서도 쓰인다고 말한 사례 수 / 그 가운데 코치가 확산을 물은 사례 수 / 말하지 않았는데 물은 턴
@@ -439,9 +449,12 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
             # 계획 기록이 없는 옛 결과(P22 전)는 그 턴까지의 리더 답으로 갈음한다 — 말했으면 own, 아니면 none
             cur["turns"].append({"t": r.get("t"), "plan": meta(r).get("plan") or ("own" if V.spread_state(cur["leader"]) != "none" else "none"),
                                  "text": r.get("content") or "",
-                                 "asks": bool(q_r) and (V.asks_beyond(q_r) or bool(V._SPREAD_RE.search(q_r)))})
+                                 "asks": bool(q_r) and (V.asks_beyond(q_r) or bool(V._SPREAD_RE.search(q_r))),
+                                 # (P23-3) 팀 밖 낱말 없이 물은 확산 질문 — 계획이 own·ops 인 턴에서 리더 본인이 한 일·맡은 일을 물은 것
+                                 #   (p23d Ella: '구매팀 계약서에 그 조건이 들어가기까지 리더님이 직접 하신 일은 무엇이었나요?')
+                                 "asks_own": bool(q_r) and bool(_OWN_DID_RE.search(q_r))})
     sp_said = [c for c in sp_cases if c["turns"] and not any(t["plan"] == "best" for t in c["turns"]) and V.spread_state(c["leader"]) != "none"]
-    sp_asked = [c for c in sp_said if any(t["asks"] and t["plan"] in ("own", "ops") for t in c["turns"])]
+    sp_asked = [c for c in sp_said if any((t["asks"] or t["asks_own"]) and t["plan"] in ("own", "ops") for t in c["turns"])]
     sp_missed = [f"[{c['ch']}] {c['leader'][0][:70]}" for c in sp_said if c not in sp_asked and any(t["plan"] in ("own", "ops") for t in c["turns"])]
     sp_unprompted = [f"t{t['t']} [{t['plan']}] {t['text'][:110]}" for c in sp_cases for t in c["turns"] if t["asks"] and t["plan"] in ("none", "best", "done", None)]
     sp_free = [f"t{t['t']} {t['text'][:110]}" for c in sp_cases for t in c["turns"] if t["asks"] and t["plan"] == "free"]

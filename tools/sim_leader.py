@@ -359,7 +359,9 @@ def _cost_usd(usage_path: Path) -> float:
 # 클라이언트 — 한 코치 한 세션
 # ══════════════════════════════════════════════════════════════════════════════
 async def run_session(tag: str, coach: str, port: int, out_dir: Path, profile: dict, *, chapters: int, provider: str, stub: bool,
-                      max_turns: int = 160) -> dict:
+                      max_turns: int = 160, stop_after: str | None = None) -> dict:
+    """stop_after — (2026-12-03 P23-3, 점검용) 코치 턴의 종류(instruction_used)가 이 값인 응답을 받으면 거기서 멈춘다.
+    예: COMPETENCY_ALIGN — 첫 인사부터 첫 영역의 정의 답을 받는 턴까지만 돌고 사례에 들어가기 전에 끝낸다."""
     import httpx
     base = f"http://127.0.0.1:{port}/api/v1"
     db = out_dir / f"sim_{tag}_{coach}.db"
@@ -415,6 +417,8 @@ async def run_session(tag: str, coach: str, port: int, out_dir: Path, profile: d
             meta = body.get("_phase3a_metadata") or {}
             leader.history.append(("model", coach_text))
             if body.get("is_session_completed") or body.get("is_terminated"):
+                break
+            if stop_after and meta.get("instruction_used") == stop_after:
                 break
             if body.get("needs_user_decision"):
                 r2 = await c.post(f"{base}/diagnoses/submit_message", json={"session_id": sid, "diagnosis_id": sid, "content": CONTINUE}, headers=hdr)
@@ -564,7 +568,8 @@ async def _main_async(args) -> None:
     servers = {c: (_start_server(args.tag, c, port_base + i, out_dir, provider=args.provider, stub=args.stub), port_base + i) for i, c in enumerate(coaches)}
     await asyncio.sleep(3)
     try:
-        results = await asyncio.gather(*[run_session(args.tag, c, port, out_dir, profile, chapters=args.chapters, provider=args.provider, stub=args.stub)
+        results = await asyncio.gather(*[run_session(args.tag, c, port, out_dir, profile, chapters=args.chapters, provider=args.provider, stub=args.stub,
+                                                     stop_after=getattr(args, "stop_after", None))
                                          for c, (_, port) in servers.items()], return_exceptions=True)
         for c, res in zip(servers, results):
             if isinstance(res, Exception):
@@ -587,6 +592,7 @@ def main(argv=None) -> int:
     ap.add_argument("--profile", default=str(ROOT / "tools/sim_profiles/edu_team_lead.json"))
     ap.add_argument("--smalltalk", help="스몰톡 답 바꾸기(예: '그냥 그래요')")
     ap.add_argument("--topics", help="영역 순서 바꾸기(시뮬 전용, 예: '조직관리,사람관리')")
+    ap.add_argument("--stop-after", default=None, help="(P23-3, 점검용) 코치 턴 종류가 이 값인 응답에서 멈춘다 — 예: COMPETENCY_ALIGN(라포 구간 점검)")
     ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--dump", help="sim_result_*.json 전문 출력")
     ap.add_argument("--analyze", help="sim_result_*.json 의 세션을 분석(Sonnet 1회) — 지시문에 횟수·USD 가 있을 때만")

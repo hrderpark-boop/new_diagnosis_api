@@ -21,6 +21,64 @@ _NOTICE_RE = re.compile(r"(보세요|주세요|볼게요|보겠습니다|주십�
 
 
 _DEICTIC_RE = re.compile(r"(?<![가-힣])(그날|그때|당시)(에|에는)?(\s바로)?[,，]?\s(?=\S)")
+# (2026-12-03 P23-3) 요약 안에 가리키는 대상이 없는 '아까 말씀하신 …', '앞에서 말씀드린 …' — 앞에서 말했다는 표지만 뗀다(p23d Ella: '아까 말씀하신 연락 건에서는')
+_SAID_BEFORE_RE = re.compile(r"(?<![가-힣])(아까|앞서|앞에서|방금)\s*(말씀하신|말씀하셨던|말씀드린|말씀드렸던|이야기하신|언급하신)\s(?=\S)")
+
+
+# ── (2026-12-03 P23-3) 요약 재료 — 같은 일은 한 줄로 합치고, 최대 세 사례 ─────────────────────────────────────────────
+#   p23d 영역 요약: 훑기 질문에 리더가 앞의 일을 다시 꺼낸 답이 따로 한 줄씩 재료에 들어가, 같은 일이 두 문장으로 나뉘거나
+#   그 답 안에서만 통하는 말('아까 말씀드린 그 일', '원인을')이 요약에 따라왔다. 같은 일의 재료는 원래 사례 줄에 합친다.
+#   같은 일로 보는 것: ① 대화 중 판별기가 그렇게 적은 것(사례 원장의 repeat_of) ② 리더가 답 첫머리에서 앞에 말한 일이라고 밝힌 것
+#   ③ 상황 문장의 내용 어절이 앞 사례와 거의 같은 것(일곱 할 이상·여섯 어절 이상). ②③은 요약 재료에서만 쓴다 —
+#   p23d 두 세션의 다시 꺼낸 답 여섯 가운데 판별기가 적은 것은 하나였다(판별기는 고치지 않았다).
+CLOSE_MAX_CASES = 3
+_BACK_REF_RE = re.compile(r"^\s*(?:(?:아까|앞에서|앞서|방금)\s*(?:말씀드린|말씀드렸던|이야기한|얘기한|말한)|말씀드렸던|그\s*일(?:도|에서|은|이)(?=[\s,，]))")
+
+
+_BACK_HEAD_RE = re.compile(r"^\s*(?:아까|앞에서|앞서|방금)\s*(?:말씀드린|말씀드렸던|이야기한|얘기한|말한)[^,，.]{0,20}(?:[,，.]\s*|$)")
+
+
+def _case_tag(x: dict) -> str:
+    return str(x.get("idx")) if x.get("kind", "episode") == "episode" else f"sweep{x.get('idx')}"
+
+
+def _chunks_of(*texts: str | None) -> set[str]:
+    return {c for t in texts for c in _content_chunks(t or "") if len(c) >= 2}
+
+
+def merge_same_case(items: list[dict] | None, *, max_cases: int = CLOSE_MAX_CASES) -> list[dict]:
+    """요약 재료(사례마다 idx·kind·repeat_of·context·action·result)에서 같은 일을 다시 꺼낸 줄을 원래 사례 줄에 합치고 앞에서부터 max_cases 줄만 남긴다.
+    합칠 때: 상황은 원래 사례의 것, 행동은 원래 행동에 없던 것만 뒤에 잇고, 결과는 원래 사례에 없을 때만 채운다."""
+    roots: list[dict] = []
+    by_tag: dict[str, dict] = {}
+    for raw in items or []:
+        x = dict(raw)
+        # 앞에 말한 일이라고 밝히는 첫 토막('아까 말씀드린 그 일에서요,')은 겹침을 셀 때 뺀다 — 그 말끼리 겹쳐 엉뚱한 사례에 붙는다
+        _ctx_txt = _BACK_HEAD_RE.sub("", x.get("context") or "")
+        ctx, all_c = _chunks_of(_ctx_txt), _chunks_of(_ctx_txt, x.get("action"), x.get("result"))
+        target = by_tag.get(str(x.get("repeat_of"))) if x.get("repeat_of") is not None else None
+        if target is None and roots:
+            shared = [(len(all_c & r["_c"]), len(ctx & r["_c"]), r) for r in roots]
+            if _BACK_REF_RE.search(x.get("context") or x.get("action") or ""):
+                n_best, _, r_best = max(shared, key=lambda v: v[0])
+                target = r_best if n_best >= 2 else None
+            if target is None:
+                n_ctx, r_ctx = max(((v[1], v[2]) for v in shared), key=lambda v: v[0])
+                target = r_ctx if (n_ctx >= 6 and n_ctx >= 0.7 * len(ctx)) else None
+        if target is None:
+            x["_c"] = all_c
+            roots.append(x)
+            by_tag[_case_tag(x)] = x
+            continue
+        act = (x.get("action") or "").strip()
+        a_new = _chunks_of(act)
+        if act and (not target.get("action") or len(a_new & _chunks_of(target.get("action"))) < 0.6 * max(1, len(a_new))):
+            target["action"] = f"{(target.get('action') or '').strip()} {act}".strip()
+        if not target.get("result") and x.get("result"):
+            target["result"] = x["result"]
+        target["_c"] = target["_c"] | all_c
+        by_tag[_case_tag(x)] = target
+    return [{k: v for k, v in r.items() if k != "_c"} for r in roots[:max(1, max_cases)]]
 
 
 def clean_close_summary(text: str, n_eps: int, *, no_case_tail: bool = False) -> str:
@@ -38,6 +96,7 @@ def clean_close_summary(text: str, n_eps: int, *, no_case_tail: bool = False) ->
         sents = [x for x in sents if not re.search(r"(없(었|으|다|을|는)|떠오르|좁혀|방향을\s*(조금\s*)?바꿔|다른\s*(방향|쪽|질문)|여쭙|여쭤)", x)]
     sents = [strip_case_numbering(x).strip() for x in sents]
     sents = [_DEICTIC_RE.sub("", x).strip() for x in sents]          # (P23-A5) 요약 안에 가리키는 대상이 없는 '그날 바로'·'그때'·'당시'
+    sents = [_SAID_BEFORE_RE.sub("", x).strip() for x in sents]      # (P23-3) '아까 말씀하신 …'
     return " ".join([x for x in sents if x][:min(3, max(2, n_eps))]).strip()   # (2026-11-10 P9-9) 사례와 보완 답을 합쳐 2~3문장
 
 
@@ -309,7 +368,8 @@ async def render_close_summary(llm, *, episodes: list[dict], persona_name: str |
     n = len(eps)
     n_sum = min(3, max(2, n))      # (2026-11-10 P9-9) 2~3문장
     need = min(n, 2)
-    n_do = "두" if n_sum == 2 else "두세"
+    n_do = "한" if n == 1 else ("두" if n_sum == 2 else "두세")
+    n_span = "한 문장으로(길면 두 문장)" if n == 1 else f"합쳐 2~{n_sum}문장"
     # (P12e) 절 삭제에 쓸 말투와 사람 이름 — 합쇼체 코치(Jessica·Daniel·Lucas)는 '…셨습니다.', 나머지는 '…셨어요.' 로 맺는다
     from diag_project.services.intro_messages import line_register
     formal = line_register(persona_name) == "formal"
@@ -321,8 +381,15 @@ async def render_close_summary(llm, *, episodes: list[dict], persona_name: str |
         #   P12b~d 에서 넣었던 결과 허용 문구(행동 뒤에 수치·달라진 상태를 붙이는 문장 틀, 결과 표지 뒤에 올 수 있는 것 세 가지, 행동이 없으면 결과를 쓰라는 말,
         #   '~하셨고 …했습니다' 꼴 안내)는 뺐다 — 뒤 절 자리를 열어 두면 다른 사람이 한 일이 그 자리로 샜다(p12·p12b·p12c 세 번).
         #   금지할 낱말과 완성 문장은 프롬프트에 적지 않는다(적으면 그대로 베낀다) — 설명으로만 쓰고, 새는 절은 drop_result_clauses 가 뒤에서 지운다.
-        f"[규칙]\n- 아래 이야기들을 합쳐 2~{n_sum}문장으로. 어떻게 썼는지 설명하지 말고 문장만 쓴다.\n"
-        f"- 요약에는 리더가 직접 한 일 {n_do} 가지만 쓴다. 언제 무엇을 했는지를, 리더가 쓴 말을 살려 과거 사실로 쓴다(존댓말). 재료에 행동이 없는 이야기는 그때 상황만 쓴다.\n"
+        f"[규칙]\n- 아래 이야기들을 {n_span}으로. 어떻게 썼는지 설명하지 말고 문장만 쓴다.\n"
+        # (2026-12-03 P23-3) 재료는 같은 일을 한 줄로 합쳐 최대 세 줄로 온다 — 한 줄이 한 문장
+        "- 재료의 한 줄이 한 가지 일이다. 한 줄은 한 문장으로만 쓰고, 같은 일을 두 문장에 나눠 쓰지 않는다.\n"
+        f"- 요약에는 리더가 직접 한 일 {n_do} 가지만 쓴다. 언제 무엇을 했는지를, 리더가 쓴 말을 살려 쓴다(존댓말). 재료에 행동이 없는 이야기는 그때 상황만 쓴다.\n"
+        # (P23-3) p23d: '복원하기로 정했다'가 '복원하셨습니다'로, 리더가 수치만 말한 것이 '낮은 이수율'로, 재료 밖에서는 뜻이 없는 '관련 과정'이 그대로 나갔다
+        "- 한 일은 과거 사실로 쓴다. 하기로 정한 일, 하겠다고 한 일은 이미 한 일로 바꿔 쓰지 않는다 — 정했다고 적힌 것은 정했다고 쓴다.\n"
+        "- 꾸미는 말을 보태지 않는다. 크기나 정도, 좋고 나쁨을 나타내는 말은 재료에 적힌 것만 쓴다. 숫자는 재료에 적힌 그대로만 쓴다.\n"
+        "- 요약만 읽어도 무엇을 가리키는지 알 수 있게 쓴다. 앞에서 말했다는 식으로 가리키지 않고, 무엇에 관련된 것인지 밝히지 않은 채 관련된 무엇이라고 쓰지 않는다 — "
+        "대상의 이름을 재료에서 가져와 쓴다.\n"
         "- 리더가 한 일에서 문장을 맺는다. 한 일의 다음 이야기(무엇이 어떻게 달라졌는지, 누가 무엇을 하게 되었는지)는 쓰지 않는다 — "
         "재료에 '결과'가 적혀 있어도 요약에는 옮기지 않는다. 결과나 까닭을 잇는 말로 문장을 늘이지 않는다.\n"
         "- 한 문장은 70자 안쪽으로 짧게. 따옴표 인용 나열이 아니라 코치의 문장으로. '사례 1에서는', '첫 사례에서는', '다음 사례에서는' 같은 번호·순서 매기기 금지.\n"
@@ -334,7 +401,6 @@ async def render_close_summary(llm, *, episodes: list[dict], persona_name: str |
         # (2026-12-03 P23-A5) p22h 영역 요약 두 곳이 깨졌다 — 상황을 가리키는 말을 주제·목적어로 앞에 세우고 재료의 행동 절을 그대로 이어 붙여
         #   앞에 세운 말을 받는 서술어가 없었고(…일정 충돌을 두 분과 각각 따로 만나…), 재료 안에서만 뜻이 통하는 가리키는 말(그날)이 따라왔다.
         #   이야기가 다섯·아홉 개인 영역을 두세 문장에 눌러 담다 생긴다 — 고르는 수를 못 박고, 한 절 안에서 완결되게 쓰게 한다. 완성 문장은 적지 않는다.
-        "- 이야기가 셋보다 많아도 두세 가지만 골라 쓴다. 고르지 않은 이야기는 한 낱말도 끼워 넣지 않는다.\n"
         "- 고른 일마다 언제 무엇을 했는지가 한 절 안에서 완결되게 쓴다. 상황을 가리키는 말을 주제나 목적어로 앞에 세워 놓고 다른 행동을 이어 붙이지 않는다 — "
         "앞에 세운 말은 반드시 그 절의 서술어가 받는다.\n"
         "- 재료 안에서만 뜻이 통하는 가리키는 말(그날, 그때, 그 자리)은 옮기지 않는다. 무엇을 가리키는지 풀어 쓰거나 뺀다.\n"

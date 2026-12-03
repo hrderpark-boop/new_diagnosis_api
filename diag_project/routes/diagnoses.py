@@ -1406,11 +1406,14 @@ async def _submit_message_phase3a(
                 # (2026-11-10 P9-9) 재료 = 사례(조기 종료 포함) + 보완 답(SWEEP 에서 들은 것) — 인용이 하나라도 있는 항목만
                 state["bei_close_episodes"] = [
                     x for x in (
-                        {"idx": e.get("idx"), "kind": e.get("kind", "episode"),
+                        {"idx": e.get("idx"), "kind": e.get("kind", "episode"), "repeat_of": e.get("repeat_of"),
                          **{k: ((e.get("slots") or {}).get(k) or {}).get("quote") or "" for k in ("context", "action", "result")}}
                         for e in _bei.episodes(_store, chapter)
                         if e.get("status") in ("done", "turns", "budget", "stalled", "reserve", "switched", "sweep_done"))
                     if any(x.get(k) for k in ("context", "action", "result"))]
+                # (2026-12-03 P23-3) 리더가 같은 일을 다시 꺼낸 재료는 원래 사례 줄에 합친다(한 사례 한 줄) — 그 뒤 최대 세 사례
+                from diag_project.services.close_render import CLOSE_MAX_CASES as _cmc_m, merge_same_case as _msc_m
+                state["bei_close_episodes"] = _msc_m(state["bei_close_episodes"], max_cases=99)
                 #   (p9c) 보완 답이 앞 사례의 말을 되풀이한 것('아까 말씀드린 그 일에서요 …')은 재료에서 뺀다 — 중복 재료가 지시문 되읊기를 불렀다
                 from diag_project.services.output_guard import _content_chunks as _cc_m
                 _seen_m: list[set] = []
@@ -1420,7 +1423,7 @@ async def _submit_message_phase3a(
                     if _cx and any(len(_cx & s_) >= 0.6 * len(_cx) for s_ in _seen_m):
                         continue
                     _seen_m.append(_cx); _uniq_m.append(_x)
-                state["bei_close_episodes"] = _uniq_m
+                state["bei_close_episodes"] = _uniq_m[:_cmc_m]
                 state["bei_close_no_case"] = bool(state.get("bei_last_no_case"))
             _tm["bei"] = plan
 

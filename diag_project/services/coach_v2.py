@@ -1187,23 +1187,78 @@ RETRY_NOTES.update({
     "closed_tag": "이 턴에는 닫음 표지를 쓸 수 없다. 질문 하나를 쓴다.",
     # (2026-12-03 P23-A1) 지시문 조각이 문장 가운데에 끼어 있어 떼고 나니 문장이 성립하지 않았다
     "eval": "앞서 쓴 말은 리더의 답이 어떠했는지 값을 매겼다. 평가하지 않고 가볍게 받는 말만 쓴다.",
+    "assert": "앞서 쓴 말은 리더가 한 말을 사실로 단정해 되돌려 주었다. 단정하지 않고 알아차렸다는 느낌의 끝맺음으로 다시 쓴다.",
     "instr_leak": "앞서 쓴 말에는 코치가 받은 안내의 문구가 괄호로 섞여 있었다. 리더에게 할 말만, 괄호 없이 온전한 문장으로 다시 쓴다.",
 })
 
 
 _RECV_END_RE = re.compile(r"(군요|네요)[.!…~]*$")
+_GUNYO_END_RE = re.compile(r"군요[.!…~]*$")
+
+# ── (2026-12-03 P23-3) 합쇼체 코치(Jessica·Daniel·Lucas)의 받는 말 — 라포·영역 정의 두 자리 ──────────────────────────────
+#   P22-A5 에서 받는 말의 '-군요'를 합쇼체로 바꾸자 리더가 한 말을 단정으로 되돌려 주는 문장이 됐다(p23d Daniel: '교육팀장이십니다.', '…일로 보고 계십니다.').
+#   이 두 자리에 한해 '-시군요 / -계시는군요'를 쓰고, 단정 꼴(높임 '-시-' + 합쇼체 평서 끝)은 쓰지 않는다. 사례 안 질문·마무리 턴·고정 안내는 합쇼체 그대로다.
+_RECV_ASSERT_RE = re.compile(r"(십니다|셨습니다)[.!…~]*$")
+_ASSERT_TO_GUNYO: tuple[tuple[str, str], ...] = (          # 품사를 가리지 않아도 되는 꼴만 — 그 밖의 '-십니다'는 다시 쓰게 한다
+    (r"이십니다", "이시군요"), (r"계십니다", "계시는군요"), (r"보십니다", "보시는군요"), (r"셨습니다", "셨군요"),
+)
+RECV_SOFT_LINE = ("- 받는 말은 리더가 한 말을 사실로 단정해 되돌려 주는 문장으로 맺지 않는다. 알아차렸다는 느낌의 끝맺음(-시군요, -계시는군요)으로 맺는다. "
+                  "이 받는 말에 한해 그 끝맺음을 쓸 수 있다.\n")
 
 
-def fit_register(persona_name: str | None, text: str | None) -> str:
+def recv_assert(sentence: str | None) -> bool:
+    """받는 말이 리더의 말을 단정으로 되돌려 주는 꼴인가 — 평서문이 높임 '-시-' + 합쇼체 끝('…이십니다.', '…보고 계십니다.', '…하셨습니다.')."""
+    return any(x.strip() and not is_question(x) and _RECV_ASSERT_RE.search(x.strip()) for x in split_sentences(sentence or ""))
+
+
+def soften_assert(sentence: str | None) -> str:
+    """단정 꼴의 받는 말을 '-군요' 꼴로 — 표에 있는 끝만 바꾼다('교육팀장이십니다.' → '교육팀장이시군요.'). 표에 없으면 그대로 둔다(호출자가 다시 쓰게 한다)."""
+    out = []
+    for x in split_sentences(sentence or ""):
+        x = x.strip()
+        if x and not is_question(x) and _RECV_ASSERT_RE.search(x):
+            for pat, rep in _ASSERT_TO_GUNYO:
+                y = re.sub(pat + r"(?P<p>[.!…~]*)$", lambda m, rep=rep: rep + (m.group("p") or "."), x)
+                if y != x:
+                    x = y
+                    break
+        if x:
+            out.append(x)
+    return " ".join(out)
+
+
+# (2026-12-03 P23-3) 받는 말의 조각 문장 — 맺은 문장 뒤에 쉼표로 서술어 없는 토막이 붙은 꼴(p23d Ella 라포: '…이시군요, 팀원분들과 함께요.')
+_RECV_HEAD_END_RE = re.compile(r"(군요|네요|니다|[어아여해세]요|지요|죠)$")
+_FRAG_TAIL_RE = re.compile(r"(함께|같이|까지|부터|에서|에게|한테|으로|처럼|보다|이랑|마다|[가-힣](은|는|도|만|에|로|와|과|랑|을|를|의))요?[.!…~]*$")
+
+
+def drop_fragment_tail(sentence: str | None) -> tuple[str, int]:
+    """받는 말 한 문장에서, 맺은 문장 뒤에 쉼표로 붙은 서술어 없는 토막을 뗀다. (결과, 뗀 수) — 앞 토막이 맺은 문장이 아니면 손대지 않는다."""
+    from diag_project.services.output_guard import is_broken_sentence
+    out, n = [], 0
+    for x in split_sentences(sentence or ""):
+        x = x.strip()
+        m = re.match(r"^(?P<head>.+?)[,，]\s*(?P<tail>[^,，]+)$", x) if x and not is_question(x) else None
+        if m and _RECV_HEAD_END_RE.search(m.group("head").strip()):
+            tail = m.group("tail").strip()
+            if len(tail.split()) <= 4 and (_FRAG_TAIL_RE.search(tail) or is_broken_sentence(tail)):
+                x, n = m.group("head").strip() + ".", n + 1
+        if x:
+            out.append(x)
+    return " ".join(out), n
+
+
+def fit_register(persona_name: str | None, text: str | None, *, keep_gunyo: bool = False) -> str:
     """(2026-12-02 P22-A5) 합쇼체 코치(Jessica·Daniel) — 코치 말의 평서문이 '-군요'·'-네요'로 끝나면 합쇼체로 바꾼다(어미표 — persona_register).
-    질문 문장과 다른 코치의 말은 건드리지 않는다. 바꿀 수 없는 문장은 그대로 둔다."""
+    질문 문장과 다른 코치의 말은 건드리지 않는다. 바꿀 수 없는 문장은 그대로 둔다.
+    keep_gunyo — (2026-12-03 P23-3) 라포·영역 정의의 받는 말 자리에서는 '-군요'로 맺은 문장을 그대로 둔다('-네요'만 바꾼다)."""
     from diag_project.services.persona_register import _formalize_sentence, register_of
     if not text or register_of(persona_name) != "formal":
         return text or ""
     out = []
     for x in split_sentences(text):
         x = x.strip()
-        if x and not is_question(x) and _RECV_END_RE.search(x):
+        if x and not is_question(x) and _RECV_END_RE.search(x) and not (keep_gunyo and _GUNYO_END_RE.search(x)):
             x = _formalize_sentence(x) or x
         if x:
             out.append(x)
@@ -1224,6 +1279,12 @@ def _sonnet_model() -> str:
 FORMAL_RECV_LINE = "- 반응이나 받는 말도 합쇼체로 맺는다. -군요, -네요 같은 끝맺음은 쓰지 않는다.\n"
 
 
+def _formal_line(persona_name: str | None) -> bool:
+    """고정 문구가 합쇼체인 코치인가(Jessica·Daniel·Lucas)."""
+    from diag_project.services.intro_messages import line_register
+    return line_register(persona_name) == "formal"
+
+
 def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False, prior: bool = False,
                    tail_levels: bool = False, spread: bool = False, tail_spread: bool = False, spread_ops: str = "", plan: str | None = None) -> str:
     """plan — (P22-A1) 이 턴에서 팀 밖(확산)을 어떻게 다룰지(spread_plan 의 결과). 넘기지 않으면 종전 표지(spread · tail_spread · spread_ops)에서 옮긴다.
@@ -1238,7 +1299,9 @@ def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = Fal
             + (PRIOR_LINE if (kind == "mid" and prior) else "")
             # (P22-A1) 팀 밖(확산)을 어떻게 다룰지 — 사례 중간·마무리 턴에만
             + (_plan_line(plan, kind, tail) if kind in ("mid", "wrap") else "")
-            + (FORMAL_RECV_LINE if register_of(persona_name) == "formal" else ""))
+            # (P23-3) 받는 말 두 자리(라포·영역 정의)는 합쇼체 줄의 세 코치에게 '-시군요' 꼴을 열어 준다. 사례 턴은 종전대로 합쇼체로 맺는다
+            + (RECV_SOFT_LINE if (kind in ("rapport", "align") and _formal_line(persona_name))
+               else FORMAL_RECV_LINE if (kind in ("mid", "wrap") and register_of(persona_name) == "formal") else ""))
     return S_COMMON + body + f"\n[말투] {register_hint(persona_name)} 리더를 부를 때는 '리더님'이라고만 한다."
 
 
@@ -1513,8 +1576,13 @@ async def render_receive_s(llm, *, kind: str, history: list[tuple[str, str]], pe
         if s and s[-1] not in ".!?…":
             s += "."
         s, _n_il_r, _ = strip_instruction_leak(s)      # (P23-A1) 지시문 조각
-        s = fit_register(persona_name, s)      # (P22-A5) 합쇼체 코치의 받는 말 — '-군요'·'-네요'를 합쇼체로
+        s, _n_frag = drop_fragment_tail(s)      # (P23-3) 맺은 문장 뒤에 붙은 서술어 없는 토막
+        s = fit_register(persona_name, s, keep_gunyo=True)      # (P22-A5 → P23-3) 받는 말 자리 — '-군요'는 그대로, '-네요'만 합쇼체로
+        if _formal_line(persona_name):
+            s = soften_assert(s)                # (P23-3) 단정 꼴 → '-군요' 꼴(표에 있는 끝만)
         why = _receive_check_s(s, persona_name, leader_texts)
+        if why == "ok" and _formal_line(persona_name) and recv_assert(s):
+            why = "assert"
         if why == "ok":
             return s, ("llm_retry" if attempt else "llm")
         if trace is not None:

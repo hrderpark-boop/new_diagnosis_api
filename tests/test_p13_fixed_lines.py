@@ -107,12 +107,12 @@ def test_a_polite_coaches_first_two_turns_stay_haeyo(coach):
     for text in (first, name):
         assert not [s for s in _sentences(text) if _body(s).endswith("니까")], (coach, text)
         assert text.rstrip().endswith("요?"), (coach, text)
-    # 합쇼체 평서문 예외 — 첫 인사의 자기소개('… 코치 ○○입니다.')와 환영('… 환영합니다.') 두 문장뿐.
-    #   이 두 문장은 종전 틀부터 합쇼체였고(지시: 해요체 코치는 지금처럼), 턴 끝의 말투 교정(apply_register scope="all")도 해요체 코치의
-    #   합쇼체 평서문은 건드리지 않는다. '반갑습니다, 리더님.' 은 호칭으로 끝나므로 어미 검사 대상이 아니다.
-    formal_in_first = [s for s in _sentences(first) if _ends_formal(s)]
-    assert len(formal_in_first) == 2, (coach, formal_in_first)
-    assert formal_in_first[0].endswith(f"코치 {FULL_NAME[coach]}입니다.") and formal_in_first[1].endswith("환영합니다."), formal_in_first
+    # (2026-12-03 P23-3) 해요체 코치의 인사 고정 문구도 해요체 — 종전에는 자기소개('… 코치 ○○입니다.')와 환영('… 환영합니다.'),
+    #   '반갑습니다, …'가 합쇼체였다. 이제 첫 인사에 합쇼체 평서문이 없다.
+    assert not [s for s in _sentences(first) if _ends_formal(s)], (coach, first)
+    be = "이에요" if coach == "Michael" else "예요"
+    assert first.startswith(f"반가워요, 리더님. 오늘 진단을 함께할 코치 {FULL_NAME[coach]}{be}. 리더십 진단 세션에 오신 것을 진심으로 환영해요."), first
+    assert name.startswith("반가워요, 김하늘 리더님!") and "반갑습니다" not in first + name, name
     assert not [s for s in _sentences(name) if _ends_formal(s)], (coach, name)        # 이름 확인 뒤 턴에는 합쇼체 문장이 없다
     # 본문(평가가 아니라는 안내 · 편하게 이야기하자는 문장)은 해요체
     assert sum(1 for s in _sentences(first) if _ends_polite(s)) >= 3 and sum(1 for s in _sentences(name) if _ends_polite(s)) >= 2
@@ -121,7 +121,7 @@ def test_a_polite_coaches_first_two_turns_stay_haeyo(coach):
 def test_a_default_without_persona_is_unchanged():
     """persona_name 을 넘기지 않는 호출은 종전 문장 그대로(해요체 판)."""
     assert T.build_rapport_first_turn_response("박기진", "오후") == (
-        "반갑습니다, 박기진 리더님! 본격적으로 시작하기 전에 잠깐 편하게 이야기 나눠볼게요. 오늘 오후 시간은 어떻게 보내고 계세요?")
+        "반가워요, 박기진 리더님! 본격적으로 시작하기 전에 잠깐 편하게 이야기 나눠볼게요. 오늘 오후 시간은 어떻게 보내고 계세요?")
     assert T.build_rapport_first_turn_response(None, "오후", is_hostile=True).endswith("편하게 이야기 나누는 시간이에요. 오늘 오후 시간은 어떻게 보내고 계세요?")
     # 해요체 코치는 persona_name 을 넘겨도 같은 문장
     for coach in POLITE:

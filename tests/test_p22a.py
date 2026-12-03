@@ -161,17 +161,19 @@ def test_p22_register(monkeypatch):
         out = V.fit_register(p, src)
         assert "군요" not in out and out.endswith("그때 무엇을 하셨습니까?") and "계십니다." in out, out
     assert V.fit_register("Olivia", src) == src and V.fit_register("Jessica", "") == ""
-    assert V.FORMAL_RECV_LINE.strip() in V.build_system_s("rapport", "Jessica") and V.FORMAL_RECV_LINE.strip() in V.build_system_s("align", "Daniel")
+    # (2026-12-03 P23-3) 합쇼체로 맺으라는 줄은 사례 턴(중간·마무리)에만 — 라포·영역 정의의 받는 말 두 자리는 '-군요' 꼴을 열어 준다(tests/test_p23c.py)
+    assert V.FORMAL_RECV_LINE.strip() in V.build_system_s("mid", "Jessica") and V.FORMAL_RECV_LINE.strip() in V.build_system_s("wrap", "Daniel")
+    assert V.FORMAL_RECV_LINE.strip() not in V.build_system_s("rapport", "Jessica") and V.FORMAL_RECV_LINE.strip() not in V.build_system_s("align", "Daniel")
     assert V.FORMAL_RECV_LINE.strip() not in V.build_system_s("rapport", "Olivia")
     llm = _LLM(["방향을 세우고 팀을 움직이는 일로 보시는군요."])
     hist = [("model", "조직관리를 어떤 일로 보십니까?"), ("user", "방향을 세우고 팀을 움직이는 일입니다.")]
     out = asyncio.run(V.render_receive_s(llm, kind="align", history=hist, persona_name="Jessica"))
-    assert out == ("방향을 세우고 팀을 움직이는 일로 보십니다.", "llm")
+    assert out == ("방향을 세우고 팀을 움직이는 일로 보시는군요.", "llm")
     # 고정 문구 — 합쇼체 코치의 맺음말·받는 말, 해요체 코치의 라포 질문
     assert "확인하세요" not in IM.FINAL_CLOSINGS["Jessica"] and not register_violations("Jessica", IM.FINAL_CLOSINGS["Jessica"], scope="strict")
     for p in ("Jessica", "Daniel"):
-        for key in ("smalltalk_flat", "align_receive_quote"):
-            assert not V._RECV_END_RE.search(IM.PERSONA_LINES[p][key]), (p, key)
+        assert not V._RECV_END_RE.search(IM.PERSONA_LINES[p]["smalltalk_flat"]), p
+        assert IM.PERSONA_LINES[p]["align_receive_quote"].endswith("보시는군요.")      # (P23-3) 영역 정의의 받는 말은 '-군요' 꼴로 되돌렸다
         assert not V._RECV_END_RE.search(IM.SMALLTALK_FLAT3[p])
     for p in ("Ella", "Michael"):
         assert IM.PERSONA_LINES[p]["role_q"].endswith("정도면 돼요.") and not register_violations(p, IM.PERSONA_LINES[p]["role_q"], scope="strict")
@@ -207,4 +209,4 @@ def test_p22_regression_tool_counts(monkeypatch):
             m(6, "PROMPT_INJECTION_DETECTED", "그 말씀이군요. 계속 듣겠습니다.")]
     v = RC.v2_stats({"rows": rows, "ledger": {}, "guard_log": [], "status": "completed", "turns": 6}, {"episodes": []}, "", "Jessica")
     assert (v["sp_said_n"], v["sp_asked_n"], v["sp_unprompted_n"], v["sp_free_n"]) == (1, 1, 1, 0)
-    assert v["inj_n"] == 1 and v["register2_n"] == 2            # '-군요' 둘(라포 받는 말 · 주입 대응 턴)
+    assert v["inj_n"] == 1 and v["register2_n"] == 1            # '-군요' 하나(주입 대응 턴) — (P23-3) 라포 받는 말의 '-군요'는 세지 않는다

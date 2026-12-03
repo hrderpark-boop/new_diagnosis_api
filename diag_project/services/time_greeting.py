@@ -163,21 +163,23 @@ GREETING_QUESTIONS: dict[str, dict[str, str]] = {
 _QUESTION_PARTS = ("오전", "점심", "오후", "저녁")      # "오늘 [시간대] 시간은 …" 틀에 들어가는 시간대 이름
 
 RAPPORT_FIRST_LINES: dict[str, dict[str, str]] = {
+    # (2026-12-03 P23-3) 해요체 코치(Ella·Olivia·Michael)의 인사 고정 문구를 해요체로 — 종전에는 첫 인사와 이름을 받은 뒤의 인사가 합쇼체였다
+    #   ('반갑습니다, … 진심으로 환영합니다.', '반갑습니다, ○○ 리더님!', 날 선 답에 '…않으셔도 됩니다.'). {be} = 코치 이름 뒤의 '예요/이에요'.
     "polite": {
         "greeting": (
-            "반갑습니다, 리더님. 오늘 진단을 함께할 코치 {coach_name}입니다. "
-            "리더십 진단 세션에 오신 것을 진심으로 환영합니다.\n\n"
+            "반가워요, 리더님. 오늘 진단을 함께할 코치 {coach_name}{be}. "
+            "리더십 진단 세션에 오신 것을 진심으로 환영해요.\n\n"
             "이 과정은 평가가 아니라, 리더님만의 고유한 강점을 발견하고 "
             "빛내는 여정이에요. 편안하게 이야기를 나누며 함께 찾아가 봐요.\n\n"
             "시작에 앞서, 제가 리더님의 성함을 어떻게 부르면 좋을지 "
             "먼저 알려주시겠어요?"
         ),
-        "named": "반갑습니다, {user_name} 리더님! ",
+        "named": "반가워요, {user_name} 리더님! ",
         "unnamed": "네, 리더님. ",
         "icebreak": "본격적으로 시작하기 전에 잠깐 편하게 이야기 나눠볼게요. ",
         "hostile": (
             "네, 리더님. 마음이 편치 않으실 수 있는데, 부담 갖지 않으셔도 "
-            "됩니다. 이 자리는 평가가 아니라 편하게 이야기 나누는 시간이에요. "
+            "돼요. 이 자리는 평가가 아니라 편하게 이야기 나누는 시간이에요. "
         ),
     },
     "formal": {
@@ -309,4 +311,18 @@ def build_rapport_greeting(coach_name: str, persona_name: str | None = None) -> 
     """
     # Step 1: 자기소개 + 환영 쿠션어 + 이름 요청. (안부 질문은 라포 단계에서)
     lines = RAPPORT_FIRST_LINES[_voice_key(persona_name if persona_name is not None else coach_name)]
-    return lines["greeting"].format(coach_name=coach_name)
+    return lines["greeting"].format(coach_name=coach_name, be=_be_yo(coach_name))
+
+
+_BE_IEYO_NAMES = ("Michael",)          # 끝소리에 받침이 있는 로마자 이름 — '이에요'
+
+
+def _be_yo(coach_name: str | None) -> str:
+    """(P23-3) 코치 이름 뒤에 붙는 해요체 서술격 — 끝소리에 받침이 있으면 '이에요', 없으면 '예요'. 표시 이름 'Ella (엘라)'는 괄호 앞 이름으로 본다."""
+    name = (coach_name or "").split("(")[0].strip()
+    if not name:
+        return "예요"
+    last = name[-1]
+    if "가" <= last <= "힣":
+        return "이에요" if (ord(last) - 0xAC00) % 28 else "예요"
+    return "이에요" if name in _BE_IEYO_NAMES else "예요"
