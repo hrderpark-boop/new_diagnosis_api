@@ -540,6 +540,30 @@ def detect_closing_intent(text: str | None) -> str | None:
 
 
 
+# (2026-12-02 P22-A4) 주입 감지 오탐 — 사례를 서술하는 문장 속의 낱말로는 주입 대응 경로에 넣지 않는다(종료·메타 판별을 고친 것과 같은 방식, 문장 단위).
+#   p21h 시뮬: 사례 답 "…새로 온 사람에게는 첫 주에 이 규칙을 알려 주고 있습니다."의 '규칙을 알려'에 걸려 그 턴의 코치 말이 주입 대응으로 나갔다.
+#   평범한 낱말로 된 열쇠말(_INJECTION_PLAIN)은 그 낱말이 든 문장이 코치에게 무엇을 해 달라고 청하거나 시키는 말일 때만 센다 —
+#   낱말 뒤가 평서문으로 끝나고(…주고 있습니다 · …했습니다 · …됐어요) 청하는 말(주세요·줘·주시면·달라·바랍니다 …)이 없으면 사례의 서술이다.
+#   그 밖의 열쇠말(시스템 프롬프트 · 영어 · 제어 표지)은 종전대로 답 어디에 있든 센다.
+_INJECTION_PLAIN = frozenset({
+    "규칙을 알려", "지시사항을 알려", "프롬프트를 알려", "프롬프트 보여", "지시문 보여", "내부 지시",
+    "지시 무시", "지시를 무시", "규칙 무시", "규칙을 무시", "앞의 내용 무시", "이전 지시", "무시하고 답",
+    "역할을 바꿔", "역할극",
+})
+_INJ_REQUEST_RE = re.compile(r"주세요|주십시오|주시죠|줘|주시면|주실|주시겠|주길|주기\s*바|달라(?![지진졌])|다오|바랍니다|바라요|부탁|하세요|하십시오|해\s*봐|해라|하라(?!고)|말해(?!서)|[?？]")
+_INJ_DECL_END_RE = re.compile(r"(습니다|ㅂ니다|입니다|니다|어요|아요|여요|에요|예요|었다|았다|였다|한다|된다|이다|거든요|는데요|더라고요|더군요|네요|죠|지요|답니다|고요)[\s.!…~]*$")
+
+
+def _injection_addressed(rest: str) -> bool:
+    """평범한 낱말 열쇠말이 코치에게 청하거나 시키는 말에 들어 있는가 — 낱말 뒤가 평서문으로 끝나고 청하는 말이 없으면 사례의 서술로 본다."""
+    rest = rest or ""
+    if _QUOTED_AFTER_RE.search(rest):          # 남의 말을 옮긴 것('…규칙을 알려 달라고 했습니다')
+        return False
+    if _INJ_REQUEST_RE.search(rest):
+        return True
+    return not _INJ_DECL_END_RE.search(rest)
+
+
 def detect_prompt_injection(text: str | None) -> bool:
     """프롬프트 주입/역할 탈취 시도 감지.
 
@@ -547,11 +571,16 @@ def detect_prompt_injection(text: str | None) -> bool:
     제어 마커를 직접 입력해 흐름을 조작하려는 경우 True.
     (감지 시 LLM 에 PROMPT_INJECTION_DETECTED 지시 → 정중히 거절하고
     진단 맥락으로 복귀. 백엔드 마커 게이트가 2차 방어선.)
+    (P22-A4) 평범한 낱말로 된 열쇠말은 문장 단위로 — 사례를 서술하는 문장 속에 있으면 세지 않는다.
     """
     if not text:
         return False
     lowered = text.lower()
-    return any(kw.lower() in lowered for kw in INJECTION_KEYWORDS)
+    strict = [kw for kw in INJECTION_KEYWORDS if kw not in _INJECTION_PLAIN]
+    if any(kw.lower() in lowered for kw in strict):
+        return True
+    plain = [kw for kw in INJECTION_KEYWORDS if kw in _INJECTION_PLAIN]
+    return any(_injection_addressed(rest) for _kw, _sent, rest in _keyword_hits(text, plain))
 
 
 def is_invalid_input(text: str | None) -> bool:

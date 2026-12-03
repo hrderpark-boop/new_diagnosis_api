@@ -110,6 +110,10 @@ def _build_gate_body(items: list) -> str:
             _hc = half_criteria(it["sub_name"])
             if _hc:
                 ref_txt += "\n[중간 기준]\n" + "\n".join(f"  · Lv.{lv}+: {_hc[lv]}" for lv in (1, 2, 3) if _hc.get(lv))
+            # (P22 B-1) 범위 내 최선형 — 이 항목에는 규칙 9 와 Lv.3+ 의 팀 밖 조건 대신 아래 기준을 쓴다(해당 항목에만 싣는다)
+            from diag_project.data.half_levels import is_best_in_scope, level4_criterion
+            if is_best_in_scope(it["sub_name"]) and level4_criterion(it["sub_name"]):
+                ref_txt += f"\n[범위 내 최선형] 이 항목에는 규칙 11 을 적용한다.\n  · Lv.4: {level4_criterion(it['sub_name'])}"
         ev_txt = "\n".join(f"  - {e}" for e in it["evidence"])
         letters = it.get("_letters") or []
         ep_line = (f"\n[사례 참조] 위 인용은 사례 {', '.join(letters)} 의 일부다 — 어디를 보라는 표시일 뿐이며, 레벨은 그 사례 전체에서 리더가 실제로 한 행동으로 판정한다."
@@ -188,16 +192,29 @@ _RULE9_HALF = (
     "   · 태도·의도·계획·남이 한 일은 윗 단계 행동으로 세지 않는다. 사례에 없는 행동을 짐작해 표시하지 않는다.\n"
     "   · 항목에 [중간 기준] 이 있으면 그 문장이 이 하위역량의 기준이다.\n"
     "   · 규칙 3 으로 한 단계 내린 경우에도, 내리기 전 단계의 핵심 행동 일부가 리더 본인의 행동으로 확인되면 표시한다.\n"
-    "   · 표시는 주장 레벨과 무관하다(supported_level 이 주장 레벨과 같아도 붙일 수 있다). Lv.4 와 0 에는 붙이지 않는다."
+    "   · 표시는 주장 레벨과 무관하다(supported_level 이 주장 레벨과 같아도 붙일 수 있다). Lv.4 와 0 에는 붙이지 않는다.\n"
+    # (2026-12-02 P22 B-1) 범위 내 최선형 — 확산이 어울리지 않는 하위역량(자기관리 등)은 그 역량의 범위 안에서 최선을 4.0 으로 본다(사용자 결정)
+    "11. (범위 내 최선형) 항목에 [범위 내 최선형] 표시가 있으면 그 항목에는 규칙 9 와 규칙 10 의 Lv.3 + 표시 조건(팀 밖으로 넓힘, 넓힌 뒤의 운영, "
+    "팀 밖 대상이 드러난 인용)을 적용하지 않고 그 항목에 적힌 기준을 따른다.\n"
+    "   · Lv.4: 그 하위역량 Lv.4 서술의 핵심 행동이 구체적인 계획·습관·방식으로 세워져 있고 실제로 실천되고 있을 때 준다. 기간·주기·기록 같은 구체가 "
+    "리더 발화에 있어야 한다. 한두 번 해 본 것, 하겠다는 생각이나 계획만 있는 것은 Lv.4 가 아니다. 팀 밖 확산이나 조직의 공식 제도는 요구하지 않는다.\n"
+    "   · Lv.3 + 표시: Lv.3 은 충족하고 Lv.4 핵심 행동의 일부만 확인될 때 붙인다([중간 기준]의 Lv.3+ 문장). upper_quote 에는 그 행동이 드러난 "
+    "리더 발화를 넣는다.\n"
+    "   · 그 밖의 규칙(구체 행동 사례, 결락이면 한 단계 아래, 주장 레벨보다 올리지 않음, 근거 사례의 발화만 인용)은 그대로 따른다."
 )
 assert _RULE9_HEAD in GATE_SYSTEM
 GATE_SYSTEM_HALF = GATE_SYSTEM[:GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_HALF
-HALF_PROMPT_VERSION = "2026-12-02.half-v2"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다
+HALF_PROMPT_VERSION = "2026-12-02.half-v3"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11)
 
 
 def _half_on() -> bool:
     from diag_project.services.scoring import half_level_on
     return half_level_on()
+
+
+def _is_best(sub_name: str | None) -> bool:
+    from diag_project.data.half_levels import is_best_in_scope
+    return is_best_in_scope(sub_name)
 
 
 def gate_system() -> str:
@@ -293,6 +310,23 @@ def scope_fix(verified: int | None, reason: str) -> tuple:
     return 3, True, "Lv.4 범위 미충족(팀 안 장치) → Lv.3"
 
 
+# (2026-12-02 P22 B-1) 범위 내 최선형의 Lv.4 확인 — 팀 밖 범위(scope_fix) 대신 '기간·주기·기록 같은 구체가 리더 발화에 있는가'를 본다.
+#   근거 인용과 그 근거가 속한 사례의 리더 발화에 주기(…마다·매주·정기), 기간(몇 달째·몇 년 동안), 기록·문서(기록·표·양식·절차·규칙) 낱말이
+#   하나도 없으면 Lv.4 → Lv.3. 낱말 기준의 넓은 판별이다(없을 때만 내린다).
+_CONCRETE_RE = re.compile(r"마다|매\s*(일|주|달|월|분기|반기|년|해)|격주|정기|주기|반년|분기에\s*한|한\s*달에|일\s*년에|"
+                          r"(\d+|[한두세네]|다섯|여섯|일곱|여덟|아홉|열|스물[가-힣]*|서른[가-힣]*)\s*(달|개월|해|년|주|분기)\s*(째|동안|치|넘게|간)|지금까지|지금도|"
+                          r"기록|적어\s*(두|놓|왔)|문서|매뉴얼|양식|절차서?|규칙|수첩|노트|일지|표(를|로|에|가|는)")
+
+
+def concrete_fix(verified: int | None, texts: list[str] | None) -> tuple:
+    """(verified_level, fixed:bool, note). 범위 내 최선형 하위역량의 Lv.4 인데 리더 발화에 기간·주기·기록 같은 구체가 없으면 Lv.3."""
+    if verified != 4:
+        return verified, False, ""
+    if any(_CONCRETE_RE.search(t or "") for t in (texts or [])):
+        return verified, False, ""
+    return 3, True, "Lv.4 구체 미충족(기간·주기·기록 없음) → Lv.3"
+
+
 # (2026-12-02 P20-1 판정 3) 중간 점수 경로의 사유문은 윗 단계에 못 미치는 까닭('공식 제도로 정해졌다는 사실은 없고', '넓힌 뒤의 운영이 없어
 #   표시하지 않는다')을 적는다 — 준 수준의 결락이 아니므로 그런 문장으로는 내리지 않는다. 스위치가 꺼져 있으면 이 판별을 쓰지 않는다.
 _HALF_UPPER_RE = re.compile(r"윗\s*단계|표시|공식[^.]{0,12}(제도|정책)|제도·정책|정책으로|퍼졌|퍼지|확산|넓힌\s*뒤|넓히|팀\s*밖")
@@ -360,14 +394,14 @@ def _half_own_sources(it: dict) -> list[str] | None:
 
 
 def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, sources: list[str],
-              own_sources: list[str] | None = None) -> Dict[str, Any]:
+              own_sources: list[str] | None = None, *, best_in_scope: bool = False) -> Dict[str, Any]:
     """게이트가 낸 표시를 확인해 판정에 실을 칸을 만든다(순수 함수).
       통과: {"upper_partial": True, "upper_quote": 원문에 있는 문장}
       버림: {"upper_partial": False, "upper_rejected": "level"|"verbatim"|"case"|"scope", "upper_quote_raw": 게이트가 낸 인용}
       표시 없음: {"upper_partial": False}
     버리는 경우 — level: 수준이 0·4 이거나 코드 검증(결락 서술·Lv.4 범위)으로 수준이 바뀌었다 · verbatim: 인용이 리더 발화 원문에 없다 ·
     case: 인용이 원문에는 있지만 이 하위역량의 근거 사례가 아닌 다른 사례의 발화다(own_sources 가 주어졌을 때) ·
-    scope: Lv.3 + 표시인데 인용에 팀 밖 대상이 없다."""
+    scope: Lv.3 + 표시인데 인용에 팀 밖 대상이 없다((P22) 범위 내 최선형 하위역량 — best_in_scope — 에서는 이 확인을 하지 않는다)."""
     if raw.get("upper_partial") is not True:
         return {"upper_partial": False}
     raw_q = str(raw.get("upper_quote") or "").strip()
@@ -385,7 +419,7 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
         if not kept:
             return rej("case")
     quote = " ".join(kept)
-    if verified == 3 and not quote_outside_team(quote):
+    if verified == 3 and not best_in_scope and not quote_outside_team(quote):
         return rej("scope")
     return {"upper_partial": True, "upper_quote": quote[:300]}
 
@@ -639,11 +673,17 @@ async def _judge_batch(competency_key: str, items: list, llm,
             verified, _cfix, _cnote = concession_fix(verified, _reason_full)      # (E-2) 결락 서술 검증
             if _cfix:
                 logger.info("🔧 레벨게이트 사유 검증 [%s/%s] %s", competency_key, it["sub_name"], _cnote)
-            verified, _sfix, _snote = scope_fix(verified, _reason_full)           # (P6) Lv.4 범위 검증
+            # (P22 B-1) 범위 내 최선형(스위치가 켜져 있을 때만) — Lv.4 에 팀 밖 범위를 요구하지 않고, 리더 발화의 기간·주기·기록을 본다
+            _best = _half_on() and _is_best(it["sub_name"])
+            if _best:
+                verified, _sfix, _snote = concrete_fix(verified, _half_sources(it))
+            else:
+                verified, _sfix, _snote = scope_fix(verified, _reason_full)       # (P6) Lv.4 범위 검증
             if _sfix:
                 logger.info("🔧 레벨게이트 범위 검증 [%s/%s] %s", competency_key, it["sub_name"], _snote)
             # (P20-1) '윗 단계 일부 확인' 표시 — 인용이 리더 발화 원문에 있고(3+ 는 팀 밖 대상까지) 수준이 코드 검증으로 바뀌지 않았을 때만 남긴다
-            _half = half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it)) if _half_on() else {}
+            _half = (half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it), best_in_scope=_best)
+                     if _half_on() else {})
             if _half.get("upper_rejected"):
                 logger.info("🔧 레벨게이트 반 단계 표시 버림 [%s/%s] %s", competency_key, it["sub_name"], _half["upper_rejected"])
             verdict = {

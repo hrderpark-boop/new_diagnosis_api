@@ -32,13 +32,40 @@ def _own_episodes(episodes: list, chapter: str, sub: str):
     if not any(e.get("opener_sub") for e in eps):
         return None
     own = [e for e in eps if e.get("opener_sub") == sub]
-    return own or [e for e in eps if sub in (e.get("mapped") or [])]
+    if own:
+        # (2026-12-02 P22 B-4) 리더가 같은 일을 다른 하위역량의 질문에서 먼저(또는 다시) 말한 사례도 근거 사례로 본다 — 대화 중에 '앞에서 말한 일을
+        #   다시 꺼냄'으로 기록됐고(repeat_of) 그 사례가 이 하위역량에 매핑돼 있을 때만. 전혀 다른 일의 사례는 넣지 않는다.
+        from diag_project.services.episode_context import same_incident_episodes
+        return own + same_incident_episodes(eps, own, sub)
+    return [e for e in eps if sub in (e.get("mapped") or [])]
 
 
 def _half_level_on() -> bool:
     """(2026-12-02 P20-1) 중간 점수 스위치 FM_HALF_LEVEL=1."""
     from diag_project.services.scoring import half_level_on
     return half_level_on()
+
+
+def _lowest_focus_block(competency_results: dict) -> str:
+    """(2026-12-02 P22 C-2) 종합 피드백의 맺음 문장에 쓸 재료 — 점수가 가장 낮은 영역과 그 영역에서 가장 낮은 하위역량.
+    근거가 측정된 하위역량만 본다(사례 미확인 1.0 은 약점으로 단정하지 않으므로 뺀다). 동점이면 앞선 순서. 재료가 없으면 빈 문자열."""
+    names = _get_key_to_korean_map()
+    best = None
+    for ck, comp in (competency_results or {}).items():
+        if not isinstance(comp, dict) or comp.get("unmeasured") or not isinstance(comp.get("score"), (int, float)):
+            continue
+        rows = [(float(r["score"]), sub) for sub, r in (comp.get("sub_ledger") or {}).items()
+                if isinstance(r, dict) and r.get("measured") and not r.get("unconfirmed") and isinstance(r.get("score"), (int, float))]
+        if not rows:
+            continue
+        low = min(rows, key=lambda x: x[0])
+        if best is None or float(comp["score"]) < best[0]:
+            best = (float(comp["score"]), ck, low, comp.get("growth_point") or "-")
+    if best is None:
+        return ""
+    _score, ck, (sub_score, sub), growth = best
+    return ("\n[가장 낮은 영역·하위역량 — 종합 피드백의 맺음 문장에 쓸 재료]\n"
+            f"- 영역: {names.get(ck, ck)} {_score}점 | 그 영역에서 가장 낮은 하위역량: {sub} {sub_score}점 | 그 영역의 개선 과제: {growth}\n")
 
 # 투 트랙(Dual Model) 전략:
 #  - 실시간 대화(핑퐁): 속도 우선 → gemini-2.0-flash
@@ -2278,6 +2305,16 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
         radar = {k: v.get("score") for k, v in competency_results.items()}
         total = _overall(list(radar.values())) or 0.0
 
+        # (2026-12-02 P22 C-2) 종합 피드백의 맺음 — P21 세 리포트가 모두 '조직이 커지면 … 리스크/병목' 틀로 끝났다(지시문의 셋째 항목이 그 틀을 불렀다).
+        #   중간 점수 경로(FM_HALF_LEVEL=1)에서는 가장 낮은 영역·하위역량에서 나온 구체적인 과제로 맺게 한다. 스위치가 꺼져 있으면 지시문은 종전 그대로.
+        _fs_third = "3) 현재 리더십 패턴이 조직 성장 단계에 따라 어떤 강점이자 리스크가 될 수 있는가"
+        _lowest_block = ""
+        if _half_level_on():
+            _lowest_block = _lowest_focus_block(competency_results)
+            _fs_third = ("3) 맺음 문장: " + ("위 [가장 낮은 영역·하위역량]에서 나온" if _lowest_block else "점수가 가장 낮은 영역에서 나온")
+                         + " 구체적인 과제 하나로 맺는다 — 이 리더가 실제로 한 말·행동에 닿아 있는 과제여야 한다. "
+                         "조직 규모가 커질 때를 가정한 문장이나 어느 리더에게나 옮겨 붙일 수 있는 문장으로 맺지 않는다")
+
         prompt = f"""
 [Role] Senior HR Consultant & Executive Coach (조직심리학 기반 리더십 진단 전문가)
 [Task] 5개 역량 BEI 평가 결과를 종합하여 이 리더만의 고유한 리더십 프로파일을 작성하세요.
@@ -2302,10 +2339,10 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
 
 [역량별 평가 요약]
 {scores_summary}
-
+{_lowest_block}
 [출력 형식 - STRICT JSON ONLY, NO markdown]
 {{
-  "feedback_summary": "이 리더의 150분 BEI 인터뷰를 관통하는 고유한 '리더십 DNA'를 도출하세요. 아래 3가지를 반드시 포함하여 단문 3~4문장으로 작성. 뻔한 덕담·일반적 칭찬 절대 금지: 1) 이 리더의 가장 핵심적인 강점이 조직에 어떤 차별적 가치를 창출하는가 2) 5개 역량들이 어떻게 유기적으로 연결되어 시너지를 내고 있는가 (역량 간 연결 구조 명시) 3) 현재 리더십 패턴이 조직 성장 단계에 따라 어떤 강점이자 리스크가 될 수 있는가",
+  "feedback_summary": "이 리더의 150분 BEI 인터뷰를 관통하는 고유한 '리더십 DNA'를 도출하세요. 아래 3가지를 반드시 포함하여 단문 3~4문장으로 작성. 뻔한 덕담·일반적 칭찬 절대 금지: 1) 이 리더의 가장 핵심적인 강점이 조직에 어떤 차별적 가치를 창출하는가 2) 5개 역량들이 어떻게 유기적으로 연결되어 시너지를 내고 있는가 (역량 간 연결 구조 명시) {_fs_third}",
   "archetype": {{
     "name": "이 리더만의 독창적인 리더십 아키타입 명칭 (예: '성장 설계자', '조용한 혁신 촉매', '시스템 빌더형 코치' 등 — 창의적이고 기억에 남는 이름으로)",
     "description": "이 아키타입의 핵심 작동 원리를 1문장으로 (예: '사람의 잠재력을 믿고 시스템으로 구조화하는 리더')"

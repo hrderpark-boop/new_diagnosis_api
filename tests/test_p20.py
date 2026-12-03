@@ -29,13 +29,19 @@ def test_p20_score_to_level_and_label(monkeypatch):
     assert S.half_level_on() is False
     _on(monkeypatch)
     assert S.half_level_on() is True
-    # 3.5 는 강점(D) 후보가 아니고 성장 과제 C 트랙
+    # (P22 C-1) 3.5 는 수준으로는 Lv.3 이지만(내림), 중간 점수 경로의 강점 과정은 점수 3.5 이상에 나온다 — 강점으로 뽑힌 하위역량은 성장 과제에서 빠진다
     details = {"performance_management": {"sub_ledger": {"가": {"measured": True, "score": 3.5, "level": 3, "evidence": ["a"]}}},
                "people_management": {"sub_ledger": {
                    "나": {"measured": True, "score": 2.0, "level": 2, "evidence": ["b"]},
                    "다": {"measured": True, "score": 1.0, "level": 1, "evidence": ["c"]}}}}
     rec = asyncio.run(CR.build_course_recommendation(details))
-    assert "strength" not in rec and {c["sub_competency"]: (c["level"], c["track"]) for c in rec["growth"]}["가"] == (3, "C")
+    assert (rec["strength"]["sub_competency"], rec["strength"]["track"], rec["strength"]["level"]) == ("가", "D", 3)
+    assert [c["sub_competency"] for c in rec["strengths"]] == ["가"] and "가" not in {c["sub_competency"] for c in rec["growth"]}
+    # 스위치가 꺼져 있으면 종전대로 — 강점은 Lv.4 만, 3.5 는 성장 과제 C 트랙
+    monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
+    rec = asyncio.run(CR.build_course_recommendation(details))
+    assert "strength" not in rec and "strengths" not in rec
+    assert {c["sub_competency"]: (c["level"], c["track"]) for c in rec["growth"]}["가"] == (3, "C")
 
 
 def test_p20_half_mark_checks_quote_and_scope():
@@ -247,30 +253,22 @@ def test_p20_finalize_ledger_adds_half_only_behind_switch(monkeypatch):
 
 
 def test_p20_coach_spread_question_asks_who_and_what_now(monkeypatch):
+    """(P22-A1) P20-1 의 '누가 넓혔는지와 넓힌 뒤 무엇을 맡는지를 한 답에서' 줄은 없앴다 — 한 턴 두 물음과 말하지 않은 사례의 확산 질문을 만들었다(p21 세 벌).
+    확산은 한 물음씩(본인이 한 일 → 넓힌 뒤 맡은 일), 리더가 팀 밖에서도 쓰인다고 말한 사례에서만 — 자세한 것은 tests/test_p22a.py."""
     from diag_project.services import coach_v2 as V
-    # 지시문에 따옴표로 묶은 완성 문장(예시)은 없다
-    assert not any(q in V.SPREAD_OPS_LINE for q in "\"'“”‘’") and "물음은 하나" in V.SPREAD_OPS_LINE
-    assert "누가 넓혔는지" in V.SPREAD_OPS_LINE and "무엇을 맡고 있는지" in V.SPREAD_OPS_LINE
-    key = V.SPREAD_OPS_LINE.strip()
-    monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
-    off = [V.build_system_s("wrap", "Daniel", spread=True), V.build_system_s("mid", "Daniel"),
-           V.build_system_s("mid", "Daniel", single_tail=True, tail_spread=True),
-           V.build_system("wrap", "Daniel", target="beyond"), V.build_system("mid", "Daniel", single_tail=True, tail_spread=True),
-           V.build_system("mid", "Daniel", team_q=True)]
-    assert all(key not in s for s in off)                    # 꺼져 있으면 들어가지 않는다
-    _on(monkeypatch)
-    # Sonnet 경로 — 깊은 사례의 중간·마무리 턴, 짧은 사례는 확산 꼬리 질문일 때만
-    assert key in V.build_system_s("wrap", "Daniel") and key in V.build_system_s("wrap", "Daniel", spread=True)
-    assert key in V.build_system_s("mid", "Daniel") and key in V.build_system_s("mid", "Daniel", single_tail=True, tail_spread=True)
-    assert key not in V.build_system_s("mid", "Daniel", single_tail=True, tail_levels=True)
-    assert key not in V.build_system_s("rapport", "Daniel") and key not in V.build_system_s("align", "Daniel")
-    # Haiku 경로 — 마무리 턴에서 팀 밖을 묻거나 확산 줄이 든 턴, 팀 밖을 고를 수 있는 중간 턴, 짧은 사례의 확산 꼬리 질문
-    assert key in V.build_system("wrap", "Daniel", target="beyond") and key in V.build_system("wrap", "Daniel", target="none", spread=True)
-    assert key not in V.build_system("wrap", "Daniel", target="result") and key not in V.build_system("wrap", "Daniel", target="team")
-    assert key in V.build_system("mid", "Daniel", team_q=True) and key not in V.build_system("mid", "Daniel", team_q=True, asked=("beyond",))
-    assert key not in V.build_system("mid", "Daniel", team_q=False)
-    assert key in V.build_system("mid", "Daniel", single_tail=True, tail_spread=True)
-    assert key not in V.build_system("mid", "Daniel", team_q=False, single_tail=True, tail_levels=True)
+    assert not hasattr(V, "SPREAD_OPS_LINE") and not hasattr(V, "spread_ops_line")
+    for on in (False, True):
+        (_on(monkeypatch) if on else monkeypatch.delenv("FM_HALF_LEVEL", raising=False))
+        for sysm in (V.build_system_s("wrap", "Daniel", spread=True), V.build_system_s("mid", "Daniel"), V.build_system_s("wrap", "Daniel"),
+                     V.build_system_s("mid", "Daniel", single_tail=True, tail_spread=True), V.build_system("wrap", "Daniel", target="beyond"),
+                     V.build_system("mid", "Daniel", single_tail=True, tail_spread=True), V.build_system("mid", "Daniel", team_q=True)):
+            assert "함께 드러나도록" not in sysm and "무엇을 맡고 있는지가" not in sysm
+    # 종전 표지는 그 턴의 줄로 옮겨진다 — 넓힌 뒤 맡은 일은 본인이 한 일을 묻는 물음에 묶지 않는다
+    for line in (V.SPREAD_OWN_LINE, V.SHORT_TAIL_SPREAD_LINE, V.MID_OWN_LINE):
+        assert "함께 묶지 않는다" in line and not any(q in line for q in "\"'“”‘’")
+    assert V.SPREAD_OWN_LINE.strip() in V.build_system_s("wrap", "Daniel", spread=True) and V.SPREAD_OWN_LINE.strip() in V.build_system("wrap", "Daniel", target="none", spread=True)
+    assert V.SHORT_TAIL_SPREAD_LINE.strip() in V.build_system_s("mid", "Daniel", single_tail=True, tail_spread=True)
+    assert V.SHORT_TAIL_SPREAD_LINE.strip() in V.build_system("mid", "Daniel", single_tail=True, tail_spread=True)
 
 
 # ── (2026-12-02 P20-1 판정) 운영의 뜻 · 표시 인용은 그 하위역량의 근거 사례에서 · 결락 서술 검증 · 넓힌 일을 들은 사례의 확산 질문 ──
@@ -282,7 +280,7 @@ def test_p20j_gate_rule_says_what_operation_means(monkeypatch):
     assert "다른 하위역량을 다룬 사례의 발화로 표시하지 않는다" in LG.GATE_SYSTEM_HALF
     assert "안내" not in HALF_LEVEL_CRITERIA["의사소통"][3]              # 넓히는 과정의 안내는 운영이 아니다
     assert "넓힌 뒤에도 리더 본인이 계속 맡는 일" not in LG.GATE_SYSTEM   # 꺼진 경로의 지시문은 그대로
-    assert LG.HALF_PROMPT_VERSION == "2026-12-02.half-v2"
+    assert LG.HALF_PROMPT_VERSION == "2026-12-02.half-v3"      # (P22 B-1) 범위 내 최선형(규칙 11)
 
 
 def test_p20j_mark_quote_must_come_from_own_case(monkeypatch):
@@ -372,7 +370,7 @@ def test_p20j_coach_asks_what_leader_runs_after_spread(monkeypatch):
     assert V.spread_ops_only([OPEN_KNOWN]) is False
     _on(monkeypatch)
     assert V.spread_ops_only([OPEN_KNOWN]) is True and V.spread_ops_only([OPEN_KNOWN_OPS]) is False and V.spread_ops_only([OPEN_HEARD]) is False
-    who = V.SPREAD_OPS_LINE.strip()
+    who = "함께 드러나도록"      # (P22-A1) P20-1 의 묶은 줄은 없앴다
     for build in (V.build_system_s, V.build_system):
         tail = build("mid", "Daniel", single_tail=True, spread_ops="tail")
         assert V.SHORT_TAIL_OPS_LINE.strip() in tail and who not in tail and V.TAIL_LEVELS_LINE.strip() not in tail
@@ -398,9 +396,9 @@ def test_p20j_coach_asks_what_leader_runs_after_spread(monkeypatch):
     asyncio.run(V.render_s(llm, mode="mid", chapter="work_management", sub_name="업무 개선 관리(표준화)", case=[case[0], ("user", OPEN_KNOWN_OPS)],
                            persona_name="Daniel", single_tail=True, meta=meta))
     assert not meta.get("tail_ops") and V.SHORT_TAIL_OPS_LINE.strip() not in llm.calls[0]["system_instruction"]
-    # 깊은 사례의 마무리 턴 — 영역당 팀 밖 횟수 안에서만
+    # 깊은 사례의 마무리 턴 — (P22-A1) 리더가 넓혔다고 말한 사례는 영역당 횟수와 상관없이 묻는다(횟수 상한은 말하지 않은 사례의 물음에만)
     wcase = case + [("model", "그 표를 처음 만들 때 무엇부터 정하셨습니까?"), ("user", "항목 여섯 개를 먼저 정했습니다.")]
-    for n, want in ((0, True), (V.BEYOND_MAX, False)):
+    for n, want in ((0, True), (V.BEYOND_MAX, True)):
         llm, meta = _LLM(["점검표를 직접 만들어 넓히셨다고 이해했습니다. 넓힌 뒤에 리더님이 맡고 계신 일은 무엇입니까?"]), {}
         asyncio.run(V.render_s(llm, mode="wrap", chapter="work_management", sub_name="업무 개선 관리(표준화)", case=wcase, persona_name="Daniel",
                                meta=meta, beyond_n=n))

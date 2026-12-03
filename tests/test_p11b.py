@@ -2452,8 +2452,8 @@ def test_p16d_fixed_notice_beyond_cap_marks_and_reaction_leak(monkeypatch):
     assert V.pick_notice("Lucas", []) == f[0] and V.pick_notice("Ella", []) == V.WRAP_NOTICES["polite"][0]
     assert V.pick_notice("Lucas", [f"앞말. {f[0]} 질문?", f"앞말. {f[1]} 질문?"]) == f[2]
     assert V.pick_notice("Lucas", [f"x {f[2]}", f"x {f[0]}", f"x {f[1]}", f"x {f[3]}", f"x {f[4]}", f"x {f[5]}"]) == f[2]      # 여섯 개를 다 쓴 뒤 — 가장 오래전 것
-    # 3. 팀 밖 물음 — 영역당 두 번. 쓸 수 없는 턴이면 한 번 다시 쓰고, 그래도 남으면 질문을 지워 이해 확인만 남긴다
-    assert V.BEYOND_MAX == 2
+    # 3. 팀 밖 물음 — 영역당 두 번(P22-A1 부터 한 번: 리더가 말하지 않은 사례의 마무리 턴에서만). 쓸 수 없는 턴이면 한 번 다시 쓰고, 그래도 남으면 질문을 지워 이해 확인만 남긴다
+    assert V.BEYOND_MAX == 1
     for t in ("그 교대표가 팀 밖으로도 이어졌습니까?", "다른 부서에서도 그 교대표를 씁니까?", "그 표를 다른 팀도 가져다 씁니까?", "전사 절차가 됐습니까?", "외부 창고에도 전해졌습니까?", "교육팀 바깥으로도 이어졌습니까?"):
         assert V.asks_beyond(t), t
     assert not V.asks_beyond("그 교대표가 창고의 정해진 방식이 됐습니까?") and not V.asks_beyond("팀 밖으로 이어진 것으로 이해했습니다.")
@@ -2461,7 +2461,7 @@ def test_p16d_fixed_notice_beyond_cap_marks_and_reaction_leak(monkeypatch):
     assert qi("그 교대표가 팀 밖으로도 이어졌습니까?", [], mode="wrap", beyond_ok=False) == "beyond"
     assert qi("그 교대표가 팀 밖으로도 이어졌습니까?", [], mode="wrap", beyond_ok=True) is None and qi("그 교대표가 팀 밖으로도 어떻게 이어졌습니까?", [], beyond_ok=False) is None
     # (P16-1e) 마무리 질문의 대상은 코드가 정한다 — 결과 칸이 안 찼으면 결과, 찼고 팀 밖 질문이 두 번 미만이면 팀 밖, 두 번을 채웠으면 팀의 방식
-    assert [V.wrap_target(False, 0), V.wrap_target(False, 2), V.wrap_target(True, 0), V.wrap_target(True, 1), V.wrap_target(True, 2)] == ["result", "result", "beyond", "beyond", "team"]
+    assert [V.wrap_target(False, 0), V.wrap_target(False, 2), V.wrap_target(True, 0), V.wrap_target(True, 1), V.wrap_target(True, 2)] == ["result", "result", "beyond", "team", "team"]      # (P22-A1) 영역당 한 번
     res_w, ok_w, no_w = (V.build_system("wrap", "Lucas", target=t) for t in ("result", "beyond", "team"))
     assert "이 일의 결과나 끝이 어떻게 됐는지를 묻는다" in res_w and "팀 밖" not in res_w
     assert "팀 밖(다른 부서·전사·외부)으로 이어졌는지를 묻는다" in ok_w and "남에게 옮길 수 있는 기준·절차·양식·도구를 만들지 않았다면" in ok_w and "팀의 운영 방식이 됐는지를 물어도 된다" in ok_w
@@ -2604,8 +2604,9 @@ def test_p16_2_no_echo_once_per_case_short_summary_and_early_receives(monkeypatc
     llm, meta = _LLM(["그 교대표가 팀 밖으로는 어떻게 이어졌습니까?", good]), {}
     assert asyncio.run(V.render(llm, meta=meta, mid_n=3, asked=["beyond"], **mkw)) == (good, "llm_retry") and meta["rewrite"] == "again"
     assert "이미 물은 것" in llm.calls[1]["prompt"] and "asks" not in meta
+    # (P22-A1) 리더가 팀 밖에서 쓰인다고 말하지 않은 사례 — 사례 중간 턴이 팀 밖을 물으면 한 번 다시 쓴다(처음 묻는 것이어도)
     llm, meta = _LLM(["그 교대표가 팀 밖으로는 어떻게 이어졌습니까?"]), {}
-    assert asyncio.run(V.render(llm, meta=meta, mid_n=3, **mkw))[1] == "llm" and meta["asks"] == ["beyond"]            # 처음 묻는 것은 그대로 — 물은 것을 돌려준다
+    assert asyncio.run(V.render(llm, meta=meta, mid_n=3, **mkw))[1] == "llm_first" and meta["rewrite"] == "again" and meta["plan"] == "none"
     # 마무리 턴 — 물을 것이 남지 않으면 부르지 않는다. 이미 물은 것을 다시 물으면 그 턴을 내지 않는다
     one, tq = "야간조에 물량을 넘기기로 정하신 일로 이해했습니다.", "그 교대표가 창고의 정해진 방식으로 자리 잡았습니까?"
     wkw = dict(mode="wrap", chapter="work_management", sub_name="자원 및 시간관리", case=case, coach_said=[], missing=[], persona_name="Lucas")
@@ -2744,7 +2745,7 @@ def test_p16_2b_question_only_front_clause_model_close_and_fewer_rewrites(monkey
         llm, meta = _LLM([q]), {}
         assert asyncio.run(V.render(llm, meta=meta, **mkw)) == (q, "llm") and "rewrite" not in meta and len(llm.calls) == 1
     llm, meta, tr = _LLM(["그 뒤 창고가 어떻게 됐는지 들려주실 수 있을까요?", good]), {}, []
-    assert asyncio.run(V.render(llm, meta=meta, trace=tr, **mkw)) == (good, "llm_retry") and meta == {"rewrite": "permit"} and tr[0][:2] == ["coach_v2:mid", "rewrite:permit"]
+    assert asyncio.run(V.render(llm, meta=meta, trace=tr, **mkw)) == (good, "llm_retry") and meta == {"rewrite": "permit", "plan": "none"} and tr[0][:2] == ["coach_v2:mid", "rewrite:permit"]
     two_q = "반장과는 그 일을 어떻게 풀어 가셨습니까? 그리고 그 뒤 창고에서는 무엇이 달라졌습니까?"
     llm, meta = _LLM([two_q, good]), {}
     assert asyncio.run(V.render(llm, meta=meta, **mkw)) == (good, "llm_retry") and meta["rewrite"] == "two_q" and "질문 문장이 둘이었다" in llm.calls[1]["prompt"]

@@ -63,13 +63,23 @@ def build_episode_index(messages: Iterable[Any], events: Iterable[Any], store: d
             first_turn[str(eid)] = min(int(ti), first_turn.get(str(eid), int(ti)))
     ledger = ((store or {}).get("episodes") or {}) if isinstance(store, dict) else {}
 
-    def _opener(chapter: str, eid: str) -> str | None:
+    def _entry(chapter: str, eid: str) -> dict | None:
+        """이 사례(Event)에 해당하는 사례 원장 항목 — 없으면 None."""
         t0 = first_turn.get(eid)
         if t0 is None:
             return None
         cands = [ep for ep in (ledger.get(chapter) or []) if isinstance(ep, dict) and ep.get("first_turn_index") is not None
                  and int(ep["first_turn_index"]) <= t0 and ep.get("status") not in ("no_case", "repeat")]
-        return (max(cands, key=lambda ep: int(ep["first_turn_index"])).get("opener_sub") or None) if cands else None
+        return max(cands, key=lambda ep: int(ep["first_turn_index"])) if cands else None
+
+    def _opener(chapter: str, eid: str) -> str | None:
+        return ((_entry(chapter, eid) or {}).get("opener_sub") or None)
+
+    def _tag(ep: dict | None) -> str | None:
+        """사례 원장의 사례 이름표 — 깊은 사례는 순번('1'), 훑는 사례는 'sweep1'(routes/diagnoses 가 repeat_of 에 적는 값과 같은 꼴)."""
+        if not ep or ep.get("idx") is None:
+            return None
+        return str(ep["idx"]) if ep.get("kind", "episode") == "episode" else f"sweep{ep['idx']}"
 
     out: list[dict] = []
     for e in events or []:
@@ -85,8 +95,34 @@ def build_episode_index(messages: Iterable[Any], events: Iterable[Any], store: d
         if len(text) > EPISODE_TEXT_MAX_CHARS:
             text = text[:EPISODE_TEXT_MAX_CHARS].rsplit(" ", 1)[0] + "…"
         mapped = [s.strip() for s in str(_attr(e, "mapped_subcompetency") or "").split(",") if s.strip()]
+        _le = _entry(chapter, eid)
         out.append({"id": eid, "chapter": chapter, "kind": kind, "label": f"{_chapter_name(chapter)} {head}".strip(),
-                    "leader_texts": leader_texts, "text": text, "mapped": mapped, "opener_sub": _opener(chapter, eid)})
+                    "leader_texts": leader_texts, "text": text, "mapped": mapped, "opener_sub": _opener(chapter, eid),
+                    # (2026-12-02 P22 B-4) 사례 원장의 이름표와 '앞에서 말한 일을 다시 꺼낸 사례'의 원래 사례 이름표(대화 중 판정 — 없으면 None)
+                    "tag": _tag(_le), "repeat_of": (str(_le["repeat_of"]) if (_le and _le.get("repeat_of") is not None) else None)})
+    return out
+
+
+def same_incident_episodes(episodes: list[dict], own: list[dict], sub: str) -> list[dict]:
+    """(2026-12-02 P22 B-4) 이 하위역량으로 연 사례(own)와 '같은 일'인 다른 사례 — 대화 중에 리더가 앞에서 말한 일을 다시 꺼낸 것으로 기록된 사이
+    (사례 원장의 repeat_of)이고, 그 사례가 이 하위역량의 근거로 매핑돼 있을 때만. 같은 영역 안에서만 본다. own 은 포함하지 않는다.
+      · own 이 앞 사례를 다시 꺼낸 것이면 그 원래 사례
+      · 다른 사례가 own 을 다시 꺼낸 것이면 그 사례, own 과 같은 원래 사례를 다시 꺼낸 사례도
+    기록이 없으면(옛 세션·원장 없음) 빈 목록 — 종전처럼 그 하위역량으로 연 사례만 근거 사례다."""
+    own_ids = {e.get("id") for e in own}
+    out = []
+    for e in episodes or []:
+        if e.get("id") in own_ids or sub not in (e.get("mapped") or []):
+            continue
+        r_e, t_e = e.get("repeat_of"), e.get("tag")
+        for o in own:
+            if o.get("chapter") != e.get("chapter"):
+                continue
+            r_o, t_o = o.get("repeat_of"), o.get("tag")
+            # 다시 꺼냈다는 기록(repeat_of)이 있을 때만 잇는다 — 이름표가 같다는 것만으로는 잇지 않는다
+            if (r_o and r_o == t_e) or (r_e and r_e == t_o) or (r_o and r_e and r_o == r_e):
+                out.append(e)
+                break
     return out
 
 

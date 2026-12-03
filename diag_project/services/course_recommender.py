@@ -95,6 +95,15 @@ SECTION_INTRO = (
 
 # 강점(D) 후보 자격: 병합 원장 level ≥ 4 (= 점수 4.0) 이고 stability ≠ weak. (옛 score≥3.5·근거 2건·LLM 게이트는 폐지)
 STRENGTH_MIN_LEVEL = 4
+# (2026-12-02 P22 C-1, 사용자 결정 3) 중간 점수(FM_HALF_LEVEL=1)에서는 강점 과정을 점수 3.5 이상인 하위역량에 높은 순으로 최대 셋까지 보여 준다.
+#   3.5 이상이 없으면 강점 과정은 비운다. 스위치가 꺼져 있으면 종전대로 Lv.4 가운데 하나.
+STRENGTH_MIN_SCORE_HALF = 3.5
+STRENGTH_MAX_HALF = 3
+
+
+def _half_on() -> bool:
+    from diag_project.services.scoring import half_level_on
+    return half_level_on()
 
 
 def _sub_level(score: float | None) -> int | None:
@@ -200,7 +209,8 @@ async def build_course_recommendation(
     details: dict, transcript: str = "", job_weights: dict | None = None,
     llm=None,
 ) -> dict | None:
-    """measured 하위역량 → 성장 3(A~C) + 강점 1(D, 게이트 통과 시) = 4개."""
+    """measured 하위역량 → 성장 3(A~C) + 강점 1(D, 게이트 통과 시) = 4개.
+    (P22 C-1) 중간 점수 경로에서는 강점이 최대 셋(점수 3.5 이상, 높은 순) — 성장 과제의 수는 종전 셈법 그대로(강점이 있으면 3, 없으면 4)."""
     measured = _flatten_measured(details)
     if not measured:
         logger.warning("교육 추천: measured 하위역량 없음 → 추천 생략")
@@ -230,8 +240,11 @@ async def build_course_recommendation(
 
     # ── 강점(D) 후보: 병합 원장 level ≥ 4 & stability ≠ weak (LLM 게이트 없음, 2026-10-23) ──
     strength_entry = None
+    strength_entries: list[dict] = []       # (P22 C-1) 중간 점수 경로의 강점 과정 전부(최대 셋) — 첫째는 strength_entry 와 같다
+    _half = _half_on()
     d_cands = sorted(
-        [m for m in measured if m["level"] >= STRENGTH_MIN_LEVEL and m.get("stability") != "weak"],
+        [m for m in measured if m.get("stability") != "weak"
+         and (m["score"] >= STRENGTH_MIN_SCORE_HALF if _half else m["level"] >= STRENGTH_MIN_LEVEL)],
         key=_strength_candidate_key,  # R-1: 점수 동점도 완전 결정론
     )
     if d_cands:
@@ -239,6 +252,12 @@ async def build_course_recommendation(
         strength_entry = _build_entry(cand, "D", used_citations, is_strength=True)
         per_comp[cand["comp_key"]] = 1
         picks.append((cand["comp_key"], cand["sub_name"]))
+        strength_entries.append(strength_entry)
+        if _half:
+            # 둘째·셋째 강점 — 성장 과제의 영역당 개수(per_comp)에는 세지 않는다(성장 과제 고르기는 종전과 같게). 강점으로 뽑힌 하위역량은 성장 후보에서 빠진다.
+            for cand in d_cands[1:STRENGTH_MAX_HALF]:
+                strength_entries.append(_build_entry(cand, "D", used_citations, is_strength=True))
+                picks.append((cand["comp_key"], cand["sub_name"]))
 
     # ── 성장(A~C): measured & level<4, 추천점수 상위, 대역량 max2 ──
     growth: list[dict] = []
@@ -246,7 +265,7 @@ async def build_course_recommendation(
     growth_target = _total_cap - (1 if strength_entry else 0)
     growth_pool = sorted(
         [m for m in measured
-         if m["level"] < 4 and (m["comp_key"], m["sub_name"]) not in picks],
+         if m["level"] < 4 and (m["comp_key"], m["sub_name"]) not in picks],      # 3.5 는 Lv.3 — 강점으로 뽑히지 않은 3.5 는 성장 후보(C 트랙)로 남는다
         key=deterministic_candidate_key,  # R-1: rec_score 동점 → 완전 결정론
     )
     for m in growth_pool:
@@ -265,7 +284,7 @@ async def build_course_recommendation(
     )
 
     # T5 #4: 추천 카드 본문이 완전히 동일한 쌍이 있으면 경고 로깅.
-    _cards = growth + ([strength_entry] if strength_entry else [])
+    _cards = growth + (strength_entries if _half else ([strength_entry] if strength_entry else []))
     _bodies = [(c["course"], c["subtitle"], c["reason_overview"]) for c in _cards]
     if len(_bodies) != len(set(_bodies)):
         logger.warning("⚠️ 추천 카드 본문 중복 발견 — 콘텐츠 다양화 필요: %s",
@@ -274,4 +293,7 @@ async def build_course_recommendation(
     result = {"intro": SECTION_INTRO, "growth": growth}
     if strength_entry:
         result["strength"] = strength_entry
+    if _half:
+        # (P22 C-1) 강점 과정 목록 — 높은 순, 최대 셋, 없으면 빈 목록. 종전 키 strength 는 첫째 것 그대로 둔다(지금 프론트·관리자 집계가 하나만 읽는다).
+        result["strengths"] = strength_entries
     return result

@@ -75,10 +75,10 @@ def test_p19_wrap_asks_leaders_part_in_spread(monkeypatch):
         llm, meta = _LLM([f"{summ} {q}"]), {}
         assert asyncio.run(render(llm, meta=meta, asked=["beyond"], beyond_n=1, **extra, **wkw)) == (f"{summ} {note} {q}", "llm")
         assert line in llm.calls[0]["system_instruction"] and meta["spread"] == 1 and meta["beyond"] == 1
-        # 영역당 횟수를 채웠다 — 줄이 없고 종전 규칙 그대로(이 사례에서 이미 물은 팀 밖 물음은 내지 않는다)
+        # (P22-A1) 리더가 팀 밖에서도 쓰인다고 말한 사례 — 영역당 횟수와 상관없이 그 확산에서 본인이 한 일을 묻는다(횟수 상한은 말하지 않은 사례의 물음에만)
         llm, meta = _LLM([f"{summ} {q}"] * 2), {}
         out = asyncio.run(render(llm, meta=meta, asked=["beyond"], beyond_n=V.BEYOND_MAX, **extra, **wkw))
-        assert out == (None, "miss:again") and line not in llm.calls[0]["system_instruction"] and "spread" not in meta
+        assert out == (f"{summ} {note} {q}", "llm") and line in llm.calls[0]["system_instruction"] and meta["spread"] == 1 and meta["plan"] == "own"
         # 팀 밖 답이 없었다 — 줄이 없다
         llm, meta = _LLM([f"{summ} 그 뒤 그 팀원의 실적은 어떻게 달라졌습니까?"]), {}
         asyncio.run(render(llm, meta=meta, beyond_n=0, **extra, **dict(wkw, case=CASE)))

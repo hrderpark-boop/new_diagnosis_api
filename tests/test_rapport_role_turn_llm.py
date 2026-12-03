@@ -39,7 +39,7 @@ def test_categories_no_diagnosis_chat_turn():
 def test_fixed_questions():
     assert "오늘" not in RAPPORT_ROLE_QUESTION                 # 담당 업무는 오늘 일과가 아니다
     assert RAPPORT_ROLE_QUESTION.startswith("평소 어떤 일을 맡고 계신지")
-    assert RAPPORT_ROLE_QUESTION.endswith("팀 규모나 주로 하시는 업무 정도면 됩니다.")
+    assert RAPPORT_ROLE_QUESTION.endswith("팀 규모나 주로 하시는 업무 정도면 돼요.")      # (P22-A5) 해요체 코치의 고정 문구 — 합쇼체 끝을 해요체로
     assert RAPPORT_EXPECTATION_QUESTION.endswith("?")
 
 

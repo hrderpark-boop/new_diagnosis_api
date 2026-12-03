@@ -290,7 +290,8 @@ def test_p9_conditional_approval_items():
     assert definition_quote("organization_management", "조직관리는 방향 정하기입니다.") == "방향 정하기"          # 4어절 미만이어도 정의 한 줄은 그대로 받는다
     out = render_align(llm_text="", chapter="people_management", sub_names=["갈등관리"], persona_name="Jessica (제시카)", anchor="최근에 그런 일이 있으셨습니까?",
                        user_text="사람관리는 한 사람 한 사람의 상태를 알고 맞춰 주는 일 같아요.")
-    assert out.startswith("'한 사람 한 사람의 상태를 알고 맞춰 주는 일'이라고 보시는군요.") and "중심에 두고" not in out
+    # (P22-A5) 합쇼체 코치의 받는 말은 합쇼체로 맺는다(종전 '…보시는군요.')
+    assert out.startswith("'한 사람 한 사람의 상태를 알고 맞춰 주는 일'이라고 보고 계십니다.") and "중심에 두고" not in out
 
 
 def test_p9_followups_from_confirm_sim():
