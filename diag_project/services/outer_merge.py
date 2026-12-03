@@ -157,7 +157,8 @@ def gate_run_summary(run_result: Dict[str, Any], sub: str) -> Dict[str, Any]:
         "category": g.get("category") if g else None,
         "dropped": bool(g.get("dropped")) if g else None,
         "pending": bool(g.get("pending")) if g else None,
-        "reason": (g.get("reason") or "")[:120] if g else None,
+        # (P23-2) 중간 점수 경로에서는 사유를 더 길게 남긴다(표시가 왜 붙거나 버려졌는지를 리포트에서 읽을 수 있게) — 꺼진 경로는 종전 120자
+        "reason": (g.get("reason") or "")[:(400 if _half_mode() else 120)] if g else None,
         "reselected": bool(g.get("reselected")) if g else False,     # (2026-10-23 A) 근거 재선택을 거친 판정
         "measured": bool(row.get("measured")),
         "gate_status": row.get("gate_status"),
@@ -167,6 +168,7 @@ def gate_run_summary(run_result: Dict[str, Any], sub: str) -> Dict[str, Any]:
             "upper_quote": g.get("upper_quote") if g else None,
             "upper_rejected": g.get("upper_rejected") if g else None,
             "upper_quote_raw": g.get("upper_quote_raw") if g else None,
+            "upper_target": g.get("upper_target") if g else None,
             "votes": g.get("votes") if g else None} if _half_mode() else {}),
     }
 

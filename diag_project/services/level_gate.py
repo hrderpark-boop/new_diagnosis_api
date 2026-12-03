@@ -129,7 +129,8 @@ def _build_gate_body(items: list) -> str:
             '출력(JSON, 마크다운 금지): {"results": [{"idx": <번호>, '
             '"supported_level": <0~4 정수>, "category": "구체행동|태도|일반화|부재", '
             '"reason": "판정 근거 한 줄", "upper_partial": <true|false>, '
-            '"upper_quote": "<upper_partial 이 true 일 때만 — 윗 단계 행동이 드러난 리더 발화 원문, 아니면 빈 문자열>"}]}'
+            '"upper_quote": "<upper_partial 이 true 일 때만 — 윗 단계 행동이 드러난 리더 발화 원문, 아니면 빈 문자열>", '
+            '"upper_target": "<Lv.3 + 표시일 때만 — upper_quote 안에서 팀 밖 대상을 가리키는 낱말을 글자 그대로, 아니면 빈 문자열>"}]}'
         )
     return (
         f"{body}\n\n"
@@ -187,7 +188,8 @@ _RULE9_HALF = (
     "   · Lv.3 + 표시: 팀에 자리 잡은 방식을 리더 본인이 직접 팀 밖으로 넓혔고, 넓힌 뒤의 운영도 본인이 맡고 있다. 조직의 공식 제도·정책은 아니다. "
     "넓히기만 하고 넓힌 뒤의 운영이 없으면 표시하지 않는다. 다른 부서가 따라 쓰게 된 경위에 리더 본인의 행동이 없으면 표시하지 않는다. "
     "넓힌 뒤의 운영이란 넓힌 뒤에도 리더 본인이 계속 맡는 일(진행·집계·점검·보완)이다. 넓히는 과정에서 한 설명·안내·교육은 운영으로 세지 않는다. "
-    "upper_quote 에는 팀 밖 대상이 드러난 문장을 넣는다.\n"
+    "upper_quote 에는 팀 밖 대상이 드러난 문장을 넣는다. 그 팀 밖 대상을 가리키는 낱말을 upper_quote 안의 글자 그대로 upper_target 에 적는다 — "
+    "리더 자신의 팀이나 팀원을 가리키는 말은 팀 밖 대상이 아니다.\n"
     "   · upper_quote 는 이 항목 하위역량의 근거 사례에서 나온 리더 발화여야 한다. 다른 하위역량을 다룬 사례의 발화로 표시하지 않는다.\n"
     "   · 태도·의도·계획·남이 한 일은 윗 단계 행동으로 세지 않는다. 사례에 없는 행동을 짐작해 표시하지 않는다.\n"
     "   · 항목에 [중간 기준] 이 있으면 그 문장이 이 하위역량의 기준이다.\n"
@@ -204,7 +206,7 @@ _RULE9_HALF = (
 )
 assert _RULE9_HEAD in GATE_SYSTEM
 GATE_SYSTEM_HALF = GATE_SYSTEM[:GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_HALF
-HALF_PROMPT_VERSION = "2026-12-03.half-v4"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11) · (P23) v4: 범위 내 최선형을 자기관리 셋으로
+HALF_PROMPT_VERSION = "2026-12-03.half-v5"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11) · (P23) v4: 범위 내 최선형을 자기관리 셋으로
 
 
 def _half_on() -> bool:
@@ -372,6 +374,27 @@ def quote_outside_team(quote: str | None) -> bool:
     return bool(_OUTSIDE_TEAM_RE.search(q) or _QUOTE_UNIT_RE.search(q))
 
 
+# (2026-12-03 P23-2) Lv.3 + 표시의 팀 밖 대상 — 낱말 목록으로 인용을 읽던 것을, 게이트가 적어 낸 대상 낱말(upper_target)을 확인하는 것으로 바꿨다.
+#   종전: 인용에 정해 둔 낱말(다른 부서·○○팀·두 부서 …)이 없으면 표시를 버렸다 — p21h 변화관리의 '지점 담당자들'을 읽지 못했다(P23 재분석: 3+ → 3.0).
+#   지금: (a) 게이트가 적은 대상 낱말이 표시 인용에 글자 그대로 있고 (b) 그 낱말이 리더 자신의 팀을 가리키는 말이 아니면 통과.
+#   종전 낱말 목록은 (b)의 보조 — 대상 낱말이 목록에 걸리면(다른 부서·○○팀장 …) 팀 밖으로 본다. 인용 원문 대조·근거 사례 조건은 그대로.
+_OWN_TEAM_RE = re.compile(r"팀원|팀\s*구성원|(우리|저희|제|내|본)\s*(팀|부서|조직|구성원|직원)|팀\s*(내|안)(?![가-힣])|부서원|^(팀|구성원|직원)(들)?$|^(저|제|본인|리더)(\s|$)")
+
+
+def _norm_target(s: str | None) -> str:
+    return re.sub(r"[\s'\"‘’“”·,.]+", "", s or "")
+
+
+def outside_target_ok(target: str | None, quote: str | None) -> bool:
+    """게이트가 적은 팀 밖 대상 낱말이 받아들일 만한가 — 인용에 글자 그대로 있고, 리더 자신의 팀을 가리키는 말이 아니다."""
+    t = _norm_target(target)
+    if len(t) < 2 or t not in _norm_target(quote):
+        return False
+    if quote_outside_team((target or "").strip() + " "):       # 종전 낱말 목록에 걸리는 대상(다른 부서·○○팀장 …)은 팀 밖이다
+        return True
+    return not _OWN_TEAM_RE.search((target or "").strip())
+
+
 def _episode_texts(eps: list | None) -> list[str]:
     out: list[str] = []
     for ep in eps or []:
@@ -401,7 +424,9 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
       표시 없음: {"upper_partial": False}
     버리는 경우 — level: 수준이 0·4 이거나 코드 검증(결락 서술·Lv.4 범위)으로 수준이 바뀌었다 · verbatim: 인용이 리더 발화 원문에 없다 ·
     case: 인용이 원문에는 있지만 이 하위역량의 근거 사례가 아닌 다른 사례의 발화다(own_sources 가 주어졌을 때) ·
-    scope: Lv.3 + 표시인데 인용에 팀 밖 대상이 없다((P22) 범위 내 최선형 하위역량 — best_in_scope — 에서는 이 확인을 하지 않는다)."""
+    scope: Lv.3 + 표시인데 팀 밖 대상이 확인되지 않는다((P22) 범위 내 최선형 하위역량 — best_in_scope — 에서는 이 확인을 하지 않는다).
+      (P23-2) 게이트가 대상 낱말(upper_target)을 적었으면 outside_target_ok 로 확인한다 — 인용에 글자 그대로 있고 리더 자신의 팀을 가리키는 말이 아니어야 한다.
+      대상 낱말을 적지 않았으면(옛 캐시·누락) 종전처럼 인용을 낱말 목록으로 읽는다."""
     if raw.get("upper_partial") is not True:
         return {"upper_partial": False}
     raw_q = str(raw.get("upper_quote") or "").strip()
@@ -419,9 +444,11 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
         if not kept:
             return rej("case")
     quote = " ".join(kept)
-    if verified == 3 and not best_in_scope and not quote_outside_team(quote):
-        return rej("scope")
-    return {"upper_partial": True, "upper_quote": quote[:300]}
+    target = str(raw.get("upper_target") or "").strip()
+    if verified == 3 and not best_in_scope:
+        if not (outside_target_ok(target, quote) if target else quote_outside_team(quote)):
+            return {**rej("scope"), **({"upper_target": target[:60]} if target else {})}
+    return {"upper_partial": True, "upper_quote": quote[:300], **({"upper_target": target[:60]} if (target and verified == 3 and not best_in_scope) else {})}
 
 
 # (2026-10-23 E-3) 일반화 결정론 전처리 — 시점 표지 없음 + 습관 표지 있는 근거 문장은 게이트 전에 '일반화'로 고정(4번 탐침과 같은 사전).
@@ -689,7 +716,7 @@ async def _judge_batch(competency_key: str, items: list, llm,
             verdict = {
                 "verified_level": verified,
                 "category": r.get("category", "구체행동"),
-                "reason": _reason_full[:120],
+                "reason": _reason_full[:(400 if _half_on() else 120)],      # (P23-2) 중간 점수 경로에서는 사유를 더 길게 남긴다
                 "downgraded": verified is not None and verified < claimed,
                 "dropped": verified is None,
                 "pending": False,

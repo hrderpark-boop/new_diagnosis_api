@@ -82,7 +82,8 @@ def level_gate_schema(half: bool = False) -> Dict[str, Any]:
         "supported_level": _INT,
         "category": {"type": "string", "enum": ["구체행동", "태도", "일반화", "부재"]},
         "reason": _STR,
-        **({"upper_partial": _BOOL, "upper_quote": _STR} if half else {}),
+        # (P23-2) upper_target — Lv.3 + 표시의 팀 밖 대상(인용 안의 낱말 그대로)
+        **({"upper_partial": _BOOL, "upper_quote": _STR, "upper_target": _STR} if half else {}),
     })
     return _obj({"results": _arr(item)})
 

@@ -47,7 +47,7 @@ def test_p23_best_in_scope_is_self_management_only(monkeypatch):
         assert ("넓힌 뒤에도" in H.HALF_LEVEL_CRITERIA[s][3] or "넓혔고" in H.HALF_LEVEL_CRITERIA[s][3]) and "계속" in H.HALF_LEVEL_CRITERIA[s][3], s
         assert s in H.PROVISIONAL_SUBS                                   # 임시 채택 — 사용자 검토 전
     assert set(H.NEEDS_REVIEW_SUBS) == {"전략적 사고", "디지털 활용 능력", "비전 제시 및 공유"}       # 확인 필요는 그대로 셋
-    assert LG.HALF_PROMPT_VERSION == "2026-12-03.half-v4"
+    assert LG.HALF_PROMPT_VERSION == "2026-12-03.half-v5"
     # 게이트 — 켜진 경로에서 변화관리는 (가): 본문에 [범위 내 최선형]이 실리지 않고, 팀 안의 일로 준 Lv.4 는 Lv.3, 팀 밖 대상이 없는 인용의 Lv.3 + 표시는 버린다
     _on(monkeypatch)
     res4 = [{"idx": 1, "supported_level": 4, "category": "구체행동", "reason": "바꾼 뒤에도 격주로 세어 고치는 방식이 자리 잡음", "upper_partial": False, "upper_quote": ""}]
@@ -180,3 +180,47 @@ def test_p23_strength_list_for_admin_and_empty_note(monkeypatch):
     rec = asyncio.run(CR.build_course_recommendation(_details(low)))
     assert "strengths" not in rec and "strength_empty_note" not in rec and "strength" not in rec
     assert courses_of({}) == [] and courses_of({"course_recommendation": {"growth": [], "strength": None}}) == []
+
+
+# ── (2026-12-03 P23-2) Lv.3 + 표시의 팀 밖 대상 — 게이트가 적은 대상 낱말을 코드가 확인한다 ──────────────────────────────
+P21H_CHANGE_QUOTE = ("바꾸기 전에 석 달 일정표를 짜고 반대가 클 것 같은 지점 담당자들을 먼저 만나 걱정을 들었습니다. "
+                     "바꾼 뒤에도 달마다 메일로 들어오는 신청이 남아 있는지를 세어 보고 막히는 곳을 고쳤습니다.")
+
+
+def test_p23_2_outside_target_named_by_gate(monkeypatch):
+    from diag_project import llm_schemas as SC
+    from diag_project.services import level_gate as LG
+    monkeypatch.setenv("FM_HALF_LEVEL", "1")
+    src = [P21H_CHANGE_QUOTE, "팀원들과 주간회의에서 그 표를 같이 봤고 지금도 팀원들이 달마다 채웁니다."]
+    mark = lambda quote, target: LG.half_mark({"upper_partial": True, "upper_quote": quote, **({"upper_target": target} if target is not None else {})},   # noqa: E731
+                                              3, False, src)
+    # p21h 변화관리의 인용 — 종전 낱말 목록으로는 버려졌다. 게이트가 대상 낱말을 적으면 통과한다
+    assert not LG.quote_outside_team(P21H_CHANGE_QUOTE)
+    assert mark(P21H_CHANGE_QUOTE, None)["upper_rejected"] == "scope"                      # 대상 낱말이 없으면(옛 캐시·누락) 종전 판별 그대로
+    ok = mark(P21H_CHANGE_QUOTE, "지점 담당자들")
+    assert ok["upper_partial"] is True and ok["upper_target"] == "지점 담당자들" and ok["upper_quote"].startswith("바꾸기 전에")
+    # 팀원만 나오는 인용 — 대상으로 '팀원들'을 적어도 버린다
+    own = mark(src[1], "팀원들")
+    assert own["upper_partial"] is False and own["upper_rejected"] == "scope" and own["upper_target"] == "팀원들"
+    for t in ("우리 팀", "팀 내", "저희 팀 구성원", "팀원"):
+        assert not LG.outside_target_ok(t, f"{t}과 같이 봤습니다."), t
+    # 게이트가 인용에 없는 낱말을 대상으로 적으면 버린다
+    assert mark(P21H_CHANGE_QUOTE, "영업본부")["upper_rejected"] == "scope"
+    assert mark(P21H_CHANGE_QUOTE, "")["upper_rejected"] == "scope"                         # 빈 낱말 — 종전 판별(낱말 목록)로, 이 인용은 버려진다
+    # 종전 낱말 목록에 걸리는 대상은 그대로 팀 밖이다 · 인용에 글자 그대로 있어야 한다
+    q2 = "제가 영업기획팀장에게 제안해 두 부서가 같이 정하는 협의 자리를 만들었고, 지금까지 제가 진행을 맡고 있습니다."
+    assert LG.half_mark({"upper_partial": True, "upper_quote": q2, "upper_target": "영업기획팀장"}, 3, False, [q2])["upper_partial"] is True
+    assert LG.half_mark({"upper_partial": True, "upper_quote": q2}, 3, False, [q2])["upper_partial"] is True              # 대상 낱말 없이도 종전 목록으로 통과
+    assert not LG.outside_target_ok("영업 기획 팀장님", q2) and LG.outside_target_ok("영업기획팀장", q2)
+    # 다른 검사는 그대로 — 원문에 없는 인용 · 다른 사례의 발화 · 범위 내 최선형(대상 확인 없음) · Lv.2 + 표시(대상 확인 없음)
+    assert LG.half_mark({"upper_partial": True, "upper_quote": "없는 문장입니다.", "upper_target": "지점 담당자들"}, 3, False, src)["upper_rejected"] == "verbatim"
+    assert LG.half_mark({"upper_partial": True, "upper_quote": P21H_CHANGE_QUOTE, "upper_target": "지점 담당자들"}, 3, False, src, [src[1]])["upper_rejected"] == "case"
+    assert LG.half_mark({"upper_partial": True, "upper_quote": src[1]}, 3, False, src, best_in_scope=True)["upper_partial"] is True
+    assert LG.half_mark({"upper_partial": True, "upper_quote": src[1], "upper_target": "팀원들"}, 2, False, src)["upper_partial"] is True
+    # 지시문·출력 칸·캐시 버전 — 켜진 경로에만
+    assert "upper_target" in SC.level_gate_schema(half=True)["properties"]["results"]["items"]["properties"]
+    assert "upper_target" not in SC.level_gate_schema()["properties"]["results"]["items"]["properties"]
+    items = [{"sub_name": "변화관리(변화지향)", "evidence": ["e"], "claimed_level": 4, "ref": {1: "a", 2: "b", 3: "c", 4: "d"}}]
+    assert "upper_target" in LG._build_gate_body(items) and "upper_target 에 적는다" in LG.gate_system() and LG.HALF_PROMPT_VERSION.endswith("half-v5")
+    monkeypatch.delenv("FM_HALF_LEVEL")
+    assert "upper_target" not in LG._build_gate_body(items) and "upper_target" not in LG.gate_system()

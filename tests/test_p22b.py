@@ -90,7 +90,7 @@ def test_p22_gate_prompt_for_best_in_scope_behind_switch(monkeypatch):
     first, second = on_body.split("\n\n[2] ")[0], on_body.split("\n\n[2] ")[1]
     assert "[범위 내 최선형]" in first and LEVEL4_CRITERIA["자기인식"] in first
     assert "[범위 내 최선형]" not in second and LEVEL4_CRITERIA["문제해결"] not in on_body
-    assert LG.HALF_PROMPT_VERSION == "2026-12-03.half-v4" and LG.HALF_PROMPT_VERSION in LG._cache_key("p", "s", ["e"], 3, "claude")
+    assert LG.HALF_PROMPT_VERSION == "2026-12-03.half-v5" and LG.HALF_PROMPT_VERSION in LG._cache_key("p", "s", ["e"], 3, "claude")
 
 
 def test_p22_half_mark_skips_scope_for_best_in_scope():
