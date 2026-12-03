@@ -224,3 +224,24 @@ def test_p23_2_outside_target_named_by_gate(monkeypatch):
     assert "upper_target" in LG._build_gate_body(items) and "upper_target 에 적는다" in LG.gate_system() and LG.HALF_PROMPT_VERSION.endswith("half-v5")
     monkeypatch.delenv("FM_HALF_LEVEL")
     assert "upper_target" not in LG._build_gate_body(items) and "upper_target" not in LG.gate_system()
+
+
+# ── (2026-12-03 P23-2·3) 자기관리 문구 — 조직으로 넓히라는 권고·'전수·확산'을 쓰지 않는다(중간 점수 경로에서만) ──────────────
+def test_p23_2_self_management_wording(monkeypatch):
+    import inspect
+    from diag_project import llm_service as L
+    from diag_project.services import course_recommender as CRm
+    item = lambda ck, sub: {"comp_key": ck, "sub_name": sub, "score": 4.0, "level": 4, "evidence": ["달마다 기록을 씁니다."], "borderline": None}   # noqa: E731
+    monkeypatch.setenv("FM_HALF_LEVEL", "1")
+    own = CRm._build_entry(item("self_management", "자기인식"), "D", set(), is_strength=True)
+    assert own["target_level"] == "체계적 실천" and "멘토이자 스폰서" not in own["reason_overview"] and "점검하는 항목을 넓혀" in own["reason_overview"]
+    assert not any("멘토·스폰서" in b for b in own["reason_bullets"]) and own["course"]                 # 과정 자료(이름·부제)는 그대로
+    other = CRm._build_entry(item("organization_management", "혁신적 사고"), "D", set(), is_strength=True)
+    assert other["target_level"] == "전수·확산" and "멘토이자 스폰서" in other["reason_overview"]
+    monkeypatch.delenv("FM_HALF_LEVEL")
+    off = CRm._build_entry(item("self_management", "자기인식"), "D", set(), is_strength=True)
+    assert off["target_level"] == "전수·확산" and "멘토이자 스폰서" in off["reason_overview"]          # 꺼진 경로는 종전 그대로
+    # 심층 분석 지시문 — 자기관리 영역 블록은 켜진 경로의 자기관리에서만
+    src = inspect.getsource(L)
+    assert "[자기관리 영역의 강점·개선 문장]" in src and 'competency_key == "self_management" and _half_level_on()' in src
+    assert "다른 팀이나 조직으로 넓히라는 권고를 쓰지 않는다" in src and "계획·주기·기록을 세워 실천하는 쪽으로" in src

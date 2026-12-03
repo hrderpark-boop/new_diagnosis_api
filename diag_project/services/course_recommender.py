@@ -162,7 +162,19 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
     meta = TRACK_META.get(track, {})
     citation = _pick_citation(item["evidence"], used_citations)
 
-    if is_strength:
+    # (2026-12-03 P23-2·3) 자기관리 역량의 강점 — 조직의 멘토·스폰서로 전수하라는 문구와 목표 수준 '전수·확산'을 쓰지 않는다
+    #   (자기관리의 가장 높은 수준은 본인의 계획·습관이 체계적으로 세워져 실천되는 것 — 사용자 결정). 중간 점수 경로에서만. 과정 자료(이름·부제)는 그대로.
+    self_scope = is_strength and comp_key == "self_management" and _half_on()
+    if self_scope:
+        overview = (
+            f"'{sub_name}'은(는) 이미 리더님의 대표 강점입니다. 지금의 계획과 "
+            "습관을 지키면서, 점검하는 항목을 넓혀 갈 때입니다."
+        )
+        bullets = [
+            f"과정에서 다루는 것: {course.get('subtitle', '')}",
+            f"제안 형식: {meta.get('format', '')} — {meta.get('format_desc', '')}",
+        ]
+    elif is_strength:
         overview = (
             f"'{sub_name}'은(는) 이미 리더님의 대표 강점입니다. 이제 학습을 "
             "넘어, 조직의 멘토이자 스폰서로서 이 강점을 후배 리더에게 전수할 "
@@ -194,7 +206,7 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
         "sub_competency": sub_name,
         "score": round(item["score"], 1),
         "level": item["level"],
-        "target_level": meta.get("target_level"),
+        "target_level": "체계적 실천" if self_scope else meta.get("target_level"),
         "course": course.get("course", f"{sub_name} 과정"),
         "subtitle": course.get("subtitle", ""),
         "vod_url": course.get("vod_url", ""),
