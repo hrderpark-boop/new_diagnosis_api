@@ -1,6 +1,7 @@
 """(2026-12-03 P23-4) 같은 일 판별기 일원화 · 영역 요약 사실성 검사 · 라포 말투 잔여 · 같은 사례 재진입(B안). LLM 호출 없음."""
 import asyncio
 import inspect
+import os
 import sys
 from pathlib import Path
 
@@ -166,3 +167,100 @@ def test_p23d_tool_counts_lucas_register_and_same_predicate():
     # 높임이 빠진 '보기에'는 어느 코치든 세고, 해요체 의문형은 해요체 코치에게는 어긋남이 아니다
     v = RC.v2_stats(data, {"episodes": []}, "", "Olivia")
     assert sum("보기에" in x for x in v["register2_list"]) == 1 and not any("해요체 의문형" in x for x in v["register2_list"])
+
+
+# ── 4. 같은 사례 재진입 — B안(훑기 질문의 답이 같은 일이면 한 번만 다른 사례를 청한다) ─────────────────────────────
+def test_p23d_fixed_lines_for_other_case_request():
+    from diag_project.services import intro_messages as IM
+    from diag_project.data.competencies import COMPETENCY_FRAMEWORK
+    sub_names = {s if isinstance(s, str) else s.get("name") for c in COMPETENCY_FRAMEWORK.values() for s in (c.get("subcompetencies") or [])}
+    for coach in ("Ella", "Jessica", "Olivia", "Daniel", "Michael", "Lucas"):
+        line = IM.persona_line(coach, "repeat_other")
+        assert line.startswith("그 일 말고 다른 일") and line.endswith("?"), (coach, line)
+        assert not any(n and n in line for n in sub_names)          # 하위역량 이름은 말하지 않는다
+    src = (ROOT / "diag_project" / "routes" / "diagnoses.py").read_text()
+    assert "'repeat_heard')} {_pline_rp(_pn_rp, 'repeat_other')}" in src
+    assert '_ep.get("kind") == "sweep" and not _ep.get("repeat_asked") and _alt_none_r < 2' in src      # 훑기 질문당 1회 · 영역에서 두 번 없다고 했으면 청하지 않는다
+    assert '_alt_none_r = sum(1 for e in _all_eps_r if e.get("repeat_alt") == "none")' in src
+
+
+def test_p23d_stub_route_other_case_request_flow(client, seed_data, monkeypatch):
+    """실제 라우트(스텁)로 조직관리 한 영역 — 훑기 질문에 앞의 일을 다시 꺼내면 한 번 다른 사례를 청한다.
+    첫 훑기: 없다고 답함 → 그 일을 받아들이고 질문 하나 뒤에 닫는다. 둘째 훑기: 새 일을 말함 → 그 일로 간다(같은 일 기록 없음)."""
+    import uuid
+    from fastapi.testclient import TestClient  # noqa: F401
+    monkeypatch.setenv("FM_LLM_STUB", "1")
+    monkeypatch.setenv("FM_PREWARM", "0")
+    monkeypatch.setenv("FM_COACH_V2", "1")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("FM_COACH_MODEL", raising=False)
+    from diag_project.database import async_session
+    from diag_project.models.diagnosis_session import DiagnosisSession
+    from diag_project.routes.diagnoses import COACH_UUID_TO_KEY
+    from diag_project.services import bei_engine as B
+    from diag_project.services.intro_messages import persona_line
+    from tools.sim_leader import ONBOARDING, Leader, _load_profile
+    ch = "organization_management"
+    coach_uuid = {v: k for k, v in COACH_UUID_TO_KEY.items()}["2"]          # Jessica
+    leader = Leader(_load_profile(str(ROOT / "tools/sim_profiles/summary_team_lead.json")), stub=True, provider="claude")
+    login = client.post("/api/v1/participants/token", json={
+        "email": f"p23d-{uuid.uuid4().hex[:6]}@example.com", "password": "password", "name": "박기진", "group_code": "G-TEST"})
+    assert login.status_code == 200, login.text
+    hdr = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    start = client.post("/api/v1/diagnoses/start", json={"coach_id": coach_uuid, "participant_id": login.json()["participant_id"],
+                                                          "template_id": "10000000-0000-0000-0000-000000000008", "force_new": True}, headers=hdr)
+    assert start.status_code == 201, start.text
+    sid = start.json()["session_id"]
+    coach_text, queue, meta = start.json().get("coach_response_message") or "", list(ONBOARDING), {}
+    first_story, n_sweep, asked_turns, log, reached_end = None, 0, [], [], False
+    retold = ["아까 말씀드린 그 일에서요, 교육생 만족도가 낮게 나온 뒤에 제가 설문 의견을 정리해서 팀 회의에 가져갔습니다.",
+              "아까 말씀드린 그 일에서요, 강사분들과 이야기해서 교육 목표를 현장 적용 쪽으로 바꿨습니다."]
+    new_story = "재작년 겨울에 창고 배치도를 제가 새로 그려서 반장 세 사람에게 나눠 주고 일주일 동안 같이 옮겼습니다."
+    for i in range(1, 60):
+        instr = meta.get("instruction_used")
+        if queue:
+            u = queue.pop(0)
+        elif instr == "SWEEP_ANCHOR" and first_story:
+            n_sweep += 1
+            u = retold[n_sweep - 1]                                              # 앞의 깊은 사례를 다른 말로 다시 꺼낸다(같은 답 붙여넣기가 아니다)
+        elif instr == "NO_CASE_REFRAME" and n_sweep:
+            asked_turns.append(coach_text)
+            u = "그 일 말고는 없습니다." if n_sweep == 1 else new_story
+        else:
+            u = asyncio.run(leader.answer(coach_text, chapter=meta.get("chapter"), instr=instr, target_sub=meta.get("target"),
+                                          bei_state=meta.get("bei_state"), probe=meta.get("probe_type_used"), bei=meta.get("bei")))
+            if instr == "COMPETENCY_ALIGN" and first_story is None:
+                first_story = u                                                  # 첫 깊은 사례를 처음 꺼낸 답
+        r = client.post("/api/v1/diagnoses/submit_message", json={"session_id": sid, "diagnosis_id": sid, "content": u}, headers=hdr)
+        assert r.status_code in (200, 201), f"턴 {i} HTTP {r.status_code}: {r.text[:300]}"
+        body = r.json()
+        coach_text = body.get("coach_response_message") or ""
+        meta = body.get("_phase3a_metadata") or {}
+        log.append((instr, u[:40], meta.get("instruction_used"), coach_text[:60]))
+        if body.get("is_topic_completed") and body.get("has_next_chapter"):
+            reached_end = True
+            break
+    if os.environ.get("P23D_DEBUG"):
+        for x in log:
+            print(x)
+    assert reached_end and n_sweep == 2, log
+
+    async def _q():
+        async with async_session() as db:
+            return dict((await db.get(DiagnosisSession, uuid.UUID(sid))).self_assessment_data or {})
+    store = client.portal.call(_q)
+    eps = B.episodes(store, ch)
+    sweeps = [e for e in eps if e.get("kind") == "sweep"]
+    assert len(sweeps) == 2, [(e.get("kind"), e.get("idx"), e.get("status")) for e in eps]
+    # 다른 사례를 청한 턴 — 훑기 질문마다 한 번, 고정 문구(들었다는 한마디 + 다른 일을 청하는 한마디)
+    assert len(asked_turns) == 2 and all(t.strip() == f"{persona_line('Jessica', 'repeat_heard')} {persona_line('Jessica', 'repeat_other')}" for t in asked_turns), asked_turns
+    one, two = sweeps
+    # 첫 훑기 — 없다고 했다: 앞에서 꺼낸 그 일로 받아들였다(같은 일 기록은 원래 사례 1), 질문 하나 뒤에 닫혔다
+    assert one.get("repeat_asked") == 1 and one.get("repeat_alt") == "none" and str(one.get("repeat_of")) == "1" and one.get("status") in ("sweep_done", "no_case"), one
+    assert int(one.get("leader_turns") or 0) <= 2
+    # 둘째 훑기 — 새 일을 말했다: 같은 일 기록이 없고, 인용은 새 일의 말에서만 나왔다
+    assert two.get("repeat_asked") == 1 and two.get("repeat_alt") == "new" and two.get("repeat_of") is None, two
+    quotes = " ".join(((two.get("slots") or {}).get(k) or {}).get("quote") or "" for k in ("context", "action", "result"))
+    assert "아까 말씀드린" not in quotes
+    gl = [g for g in (store.get("guard_log") or []) if isinstance(g, dict)]
+    assert sum(1 for g in gl if g.get("repeat_ask")) == 2 and [g.get("repeat_alt") for g in gl if g.get("repeat_alt")] == ["none", "new"]

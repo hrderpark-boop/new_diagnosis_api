@@ -1604,12 +1604,23 @@ async def _submit_message_phase3a(
                                 _store = _bei.update_episode(_store, chapter, _orig_r)
                         _ep["repeat_of"] = _rep_tag
                         _tm["repeat_case"] = {"of": _rep_tag, "added": len(_added_r), "new": sum(1 for x in _added_r if x.get("new"))}
-                        if _v2_on:
-                            # (2026-12-01 P18) 같은 일을 받아들인다 — '그 건은 들었습니다. 그 일 말고 …'로 다른 일을 청하지 않는다.
-                            #   지금 하위역량의 눈으로 그 일에서 아직 듣지 못한 것 하나를 묻고(꼬리 질문 한 번) 그 답을 들은 뒤 닫는다.
-                            #   p17 시뮬: 다른 일을 청한 7건 가운데 4건은 같은 일을 또 말해 리더 턴 2를 쓰고 새 근거가 없었다.
+                        # (2026-12-03 P23-4 B안) 훑기 질문의 답이 같은 일이면 한 번만 다른 사례를 청한다(훑기 질문당 1회). 이 영역에서 리더가 이미 두 번
+                        #   없다고 했으면 청하지 않고 바로 받아들인다. 깊은 사례 자리는 종전(P18)대로 받아들인다.
+                        _alt_none_r = sum(1 for e in _all_eps_r if e.get("repeat_alt") == "none")
+                        if _v2_on and _ep.get("kind") == "sweep" and not _ep.get("repeat_asked") and _alt_none_r < 2:
+                            _ep["repeat_asked"] = 1
+                            _ep["repeat_first"] = _rep_tag
+                            _ep["leader_turns"] = max(0, int(_ep.get("leader_turns") or 0) - 1)      # 이 답은 이 사례의 리더 턴으로 세지 않는다
+                            _repeat_ask_now = True
+                            _tm["repeat_ask"] = 1
+                        elif _v2_on:
+                            # (2026-12-01 P18) 같은 일을 받아들인다 — 지금 하위역량의 눈으로 그 일에서 아직 듣지 못한 것 하나를 묻고 그 답을 들은 뒤 닫는다.
+                            #   (P23-4) 다른 사례를 청했는데 같은 일을 또 말한 답도 여기로 온다.
                             _v2_prior["text"] = _closed_r.get(_rep_tag) or ""
                             _tm["repeat_accept"] = 1
+                            if _ep.get("repeat_asked") and not _ep.get("repeat_alt"):
+                                _ep["repeat_alt"] = "same"
+                                _tm["repeat_alt"] = "same"
                         else:
                             _no_case = True
                             state["bei_repeat_case"] = True
@@ -1619,11 +1630,34 @@ async def _submit_message_phase3a(
                             _ep["repeat_asked"] = 1
                             _ep["leader_turns"] = max(0, int(_ep.get("leader_turns") or 0) - 1)
                             _repeat_ask_now = True
+                # (P23-4 B안) 다른 사례를 청한 뒤의 답 — 없다고 하면 앞에서 꺼낸 그 일을 받아들이고(그 하위역량의 눈으로 질문 하나), 새 일을 말하면 그 일로 간다
+                if _v2_on and _opening_turn and _ep.get("repeat_asked") and not _ep.get("repeat_alt") and not _repeat_ask_now:
+                    if _no_case:
+                        _first_r = _ep.get("repeat_first")
+                        _no_case = False
+                        _ep["repeat_of"] = _first_r
+                        _ep["repeat_alt"] = "none"
+                        _v2_prior["text"] = _closed_r.get(_first_r) or ""
+                        _tm["repeat_accept"] = 1
+                        _tm["repeat_alt"] = "none"
+                    else:
+                        # 새 일 — 같은 일 기록을 지우고, 이 사례의 대화는 청한 말부터로 본다(앞의 답은 다시 꺼낸 일이었다)
+                        _ep.pop("repeat_of", None)
+                        _ep["repeat_alt"] = "new"
+                        _tm["repeat_alt"] = "new"
+                        _last_model_r = max((i for i, m in enumerate(_ch_msgs_b) if (m.role == MessageRole.MODEL or m.role == "model")), default=None)
+                        if _last_model_r is not None:
+                            _ep["opened_at"] = _last_model_r
                 state["bei_last_no_case"] = _no_case
                 _tm["incident"] = _jd.get("incident")
-                if not (_no_case and _opening_turn):
+                if not (_no_case and _opening_turn) and not (_v2_on and _repeat_ask_now):
                     # 여는 답(재질문 답 포함)이 '그런 일 없다'면 슬롯을 채우지 않는다 — 없는 사례에 인용이 붙는 것을 막는다
-                    _ep["slots"] = _bei.merge_slots(_ep.get("slots"), _jd.get("slots"), " ".join(t for r, t in _tr if r == "user"))
+                    #   (P23-4 B안) 다른 사례를 청한 턴의 답(앞의 일을 다시 꺼낸 답)으로도 채우지 않는다. 그 뒤에 새 일이 나오면 이번 답에 있는 인용만 받는다
+                    _jslots_r, _jtext_r = _jd.get("slots"), " ".join(t for r, t in _tr if r == "user")
+                    if _tm.get("repeat_alt") == "new":
+                        _jtext_r = _bei_user_text or ""
+                        _jslots_r = {k: v for k, v in (_jslots_r or {}).items() if _bei.quote_in_text(str((v or {}).get("quote") or ""), _jtext_r)}
+                    _ep["slots"] = _bei.merge_slots(_ep.get("slots"), _jslots_r, _jtext_r)
                 _ep = _bei.update_stall(_ep, _filled_before)
                 _tm["stall"] = int(_ep.get("stall") or 0)
                 _store = _bei.update_episode(_store, chapter, _ep)
@@ -1633,8 +1667,13 @@ async def _submit_message_phase3a(
                 if _repeat_ask_now:
                     # (P12b-3) 닫힌 사례를 다시 말한 답 — 고정 한마디 + 같은 칸의 다른 사전 질문으로 한 번만 청한다
                     from diag_project.services.intro_messages import persona_line as _pline_rp
-                    _alt_rp = _reframe_question(_ep.get("opener_sub"))      # (P12e-3) 직전에 나간 문안은 뺀다
-                    _anomaly_override_text = f"{_pline_rp((state.get('coach_persona') or {}).get('name'), 'repeat_heard')} 그 일 말고, {_alt_rp}".strip()
+                    if _v2_on:
+                        # (P23-4 B안) 고정 한마디 + 다른 일을 청하는 한마디(하위역량 이름·그 칸의 다른 질문 문안을 붙이지 않는다)
+                        _pn_rp = (state.get('coach_persona') or {}).get('name')
+                        _anomaly_override_text = f"{_pline_rp(_pn_rp, 'repeat_heard')} {_pline_rp(_pn_rp, 'repeat_other')}".strip()
+                    else:
+                        _alt_rp = _reframe_question(_ep.get("opener_sub"))      # (P12e-3) 직전에 나간 문안은 뺀다
+                        _anomaly_override_text = f"{_pline_rp((state.get('coach_persona') or {}).get('name'), 'repeat_heard')} 그 일 말고, {_alt_rp}".strip()
                     _bei_ep = _ep; instruction_used = "NO_CASE_REFRAME"; _tm["bei"] = "repeat_ask"; _tm["repeat_ask"] = 1
                 elif _ep.get("repeat_asked") and _no_case and _opening_turn:
                     # 한 번 더 청했는데도 다른 장면이 없다(없다는 답·같은 사건을 또 말함) — '사례 없음'과 구분해 repeat 로 닫는다
@@ -1645,7 +1684,8 @@ async def _submit_message_phase3a(
                     _tm["dup_close"] = 1
                     await _close_and_map(_ep, "no_case" if not _bei.filled_slots(_ep) else ("sweep_done" if _ep.get("kind") == "sweep" else "stalled"))
                     _next_after_close()
-                elif _v2_on and _ep.get("repeat_of") is not None and not _ep.get("repeat_asked") and int(_ep.get("leader_turns") or 0) >= 2:
+                elif (_v2_on and _ep.get("repeat_of") is not None and (not _ep.get("repeat_asked") or _ep.get("repeat_alt") in ("same", "none"))
+                      and int(_ep.get("leader_turns") or 0) >= 2):
                     # (2026-12-01 P18) 같은 일을 다시 꺼낸 사례 — 지금 하위역량의 눈으로 질문 하나를 했고 그 답을 들었다. 깊은 사례 자리였어도 여기서 닫는다
                     #   (리더 턴이 둘뿐이라 깊은 사례로 세지 않는다 — 다음 하위역량에서 깊은 사례를 다시 연다). 매핑은 한다(새 근거를 찾으려고 물었다).
                     _ep["promote_end"] = "repeat"
@@ -4519,7 +4559,7 @@ async def _submit_message_phase3a(
             "v2_spec": _tm.get("v2_spec"), "v2_spec_s": _tm.get("v2_spec_s"), "v2_wait_s": _tm.get("v2_wait_s"),
             "coach_model": ("sonnet" if _cv2.sonnet() else None),
             #   (P18) repeat_accept 리더가 앞에서 말한 일을 다시 꺼내 그대로 받아들인 턴(지금 하위역량의 눈으로 질문 하나를 한다)
-            "repeat_accept": _tm.get("repeat_accept"),
+            "repeat_accept": _tm.get("repeat_accept"), "repeat_alt": _tm.get("repeat_alt"), "close_fact": _tm.get("close_fact"),
             # (P14b → P15) recv_rule 전환 턴에 붙인 것: C·C+ 받는 말 | pass 넘김말 · main_stmt_cut 본 호출이 쓴 평서문을 지운 수 · specify_q 구체화 전용 호출 결과 · two_q_regen 두 물음 다시 쓰기
             "recv_rule": _tm.get("recv_rule"), "main_stmt_cut": _tm.get("main_stmt_cut"), "specify_q": _tm.get("specify_q"), "two_q_regen": _tm.get("two_q_regen"),
             "call_drops": (_call_drops or None),      # (P14d-4) 전용 호출에서 탈락한 문장 [[호출, 사유, 문장], …]

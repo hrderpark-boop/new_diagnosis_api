@@ -190,10 +190,11 @@ def test_p17_stub_route_every_sub_gets_own_question(client: TestClient, seed_dat
     assert sum(1 for e in eps if e.get("kind") == "episode" and int(e.get("leader_turns") or 0) >= 3) <= 2
     short = [e for e in eps if e.get("kind") == "sweep"]
     assert short and all(not e.get("promote") and int(e.get("leader_turns") or 0) <= B.SHORT_CASE_MAX_TURNS == 2 for e in short), short
-    # (P18) 리더가 앞에서 말한 일을 다시 꺼내도 다른 일을 청하지 않는다 — 받아들이고 질문 하나 뒤에 닫는다
+    # (P18 → P23-4 B안) 리더가 앞에서 말한 일을 다시 꺼내면 훑기 질문에서는 한 번만 다른 사례를 청하고, 받아들인 사례는 질문 하나 뒤에 닫는다
+    #   (이 프로필의 조직관리에서는 다시 꺼내는 답이 없다 — 흐름은 tests/test_p23d.py 의 라우트 테스트가 본다)
     rep_eps = [e for e in eps if e.get("repeat_of") is not None]
-    assert all(not e.get("repeat_asked") and e.get("status") in ("sweep_done", "no_case") for e in rep_eps), rep_eps
-    assert not [g for g in (store.get("guard_log") or []) if g.get("bei") == "repeat_ask"]
+    assert all(e.get("status") in ("sweep_done", "no_case") for e in rep_eps), rep_eps
+    assert len([g for g in (store.get("guard_log") or []) if g.get("bei") == "repeat_ask"]) <= len(short)
     assert {e.get("opener_sub") for e in eps} == set(subs)                                              # 하위역량마다 자기 사례(질문)가 하나씩 열렸다
 
 
@@ -261,5 +262,6 @@ def test_p18_one_ask_repeat_accept_and_wrap_rules(monkeypatch):
     # 5. 턴 핸들러 — 새 방식에서는 다른 일을 청하지 않고 받아들인다. 질문 하나 뒤(리더 턴 둘)에 닫는다. 판정 전에 시작한 호출은 쓰지 않는다
     src = inspect.getsource(D._submit_message_phase3a)
     assert '_v2_prior["text"] = _closed_r.get(_rep_tag) or ""' in src and "if not _v2_on and not _ep.get(\"repeat_asked\"):" in src
-    assert 'elif _v2_on and _ep.get("repeat_of") is not None and not _ep.get("repeat_asked") and int(_ep.get("leader_turns") or 0) >= 2:' in src
+    # (P23-4 B안) 훑기 질문에서는 한 번 다른 사례를 청한 뒤(없다·같은 일) 받아들인 사례도 질문 하나 뒤에 닫는다
+    assert '_ep.get("repeat_of") is not None and (not _ep.get("repeat_asked") or _ep.get("repeat_alt") in ("same", "none"))' in src
     assert src.count("prior=_prior_v2") == 2 and 'if _v2_prior["text"] is not None:' in src
