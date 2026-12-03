@@ -204,7 +204,7 @@ _RULE9_HALF = (
 )
 assert _RULE9_HEAD in GATE_SYSTEM
 GATE_SYSTEM_HALF = GATE_SYSTEM[:GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_HALF
-HALF_PROMPT_VERSION = "2026-12-02.half-v3"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11)
+HALF_PROMPT_VERSION = "2026-12-03.half-v4"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11) · (P23) v4: 범위 내 최선형을 자기관리 셋으로
 
 
 def _half_on() -> bool:

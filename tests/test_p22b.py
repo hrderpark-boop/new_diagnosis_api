@@ -44,15 +44,14 @@ def test_p22_best_in_scope_list_and_level4_sentences():
     selfm = [i["name"] for i in F["self_management"]["indicators"].values()]
     # 자기관리 셋은 모두 (나) — 사용자 결정. 목록은 26개 이름 안에 있고, 4.0 문장은 26개 전부
     assert set(selfm) <= H.BEST_IN_SCOPE_SUBS and H.BEST_IN_SCOPE_SUBS <= set(names)
-    assert H.BEST_IN_SCOPE_SUBS == {"자기인식", "회복탄력성", "중심성", "변화관리(변화지향)", "업무분장", "전략적 사고"}
+    assert H.BEST_IN_SCOPE_SUBS == set(selfm) == {"자기인식", "회복탄력성", "중심성"}      # (P23-6) 자기관리 셋으로 한정
     assert sorted(H.LEVEL4_CRITERIA) == sorted(names) and all(v.strip() for v in H.LEVEL4_CRITERIA.values())
-    # 확인 필요 — 전략적 사고는 (나)에 넣고 표시, 디지털·비전은 (가)에 둔 채 표시
+    # 확인 필요 — 셋 다 (가)에 둔 채 표시(P23: 전략적 사고도 (가)로 되돌림)
     assert set(H.NEEDS_REVIEW_SUBS) == {"전략적 사고", "디지털 활용 능력", "비전 제시 및 공유"}
-    assert H.is_best_in_scope("전략적 사고") and not H.is_best_in_scope("디지털 활용 능력") and not H.is_best_in_scope("비전 제시 및 공유")
+    assert not any(H.is_best_in_scope(s) for s in ("전략적 사고", "변화관리(변화지향)", "업무분장", "디지털 활용 능력", "비전 제시 및 공유"))
     # (나)의 3.5 문장은 팀 밖으로 넓히는 것을 요구하지 않는다. (가)의 4.0 문장은 공식 제도·규정으로 정해져 퍼지는 것
     for sub in H.BEST_IN_SCOPE_SUBS:
-        if sub != "전략적 사고":
-            assert "다른 부서" not in H.HALF_LEVEL_CRITERIA[sub][3] and "넓혀" not in H.HALF_LEVEL_CRITERIA[sub][3], sub
+        assert "다른 부서" not in H.HALF_LEVEL_CRITERIA[sub][3] and "넓혀" not in H.HALF_LEVEL_CRITERIA[sub][3], sub
         assert "여러 부서로 퍼짐" not in H.LEVEL4_CRITERIA[sub]
     assert "공식" in H.LEVEL4_CRITERIA["혁신적 사고"] and "공식" in H.LEVEL4_CRITERIA["업무 개선 관리(표준화)"]
     assert H.level4_criterion("없는 이름") == "" and not H.is_best_in_scope(None)
@@ -68,7 +67,7 @@ def test_p22_criteria_doc_matches_code():
     spec.loader.exec_module(mod)
     text = mod.build()
     assert (root / "docs" / "half_level_criteria_2026-12.md").read_text(encoding="utf-8") == text
-    assert text.count("| (나) 범위 내 최선 |") == 6 and text.count("| (가) 확산 |") == 20 and text.count("**확인 필요**") >= 3
+    assert text.count("| (나) 범위 내 최선 |") == 3 and text.count("| (가) 확산 |") == 23 and text.count("**확인 필요**") >= 3      # (P23-6)
     assert "임시 채택 — 사용자 검토 전" in text
 
 
@@ -91,7 +90,7 @@ def test_p22_gate_prompt_for_best_in_scope_behind_switch(monkeypatch):
     first, second = on_body.split("\n\n[2] ")[0], on_body.split("\n\n[2] ")[1]
     assert "[범위 내 최선형]" in first and LEVEL4_CRITERIA["자기인식"] in first
     assert "[범위 내 최선형]" not in second and LEVEL4_CRITERIA["문제해결"] not in on_body
-    assert LG.HALF_PROMPT_VERSION == "2026-12-02.half-v3" and LG.HALF_PROMPT_VERSION in LG._cache_key("p", "s", ["e"], 3, "claude")
+    assert LG.HALF_PROMPT_VERSION == "2026-12-03.half-v4" and LG.HALF_PROMPT_VERSION in LG._cache_key("p", "s", ["e"], 3, "claude")
 
 
 def test_p22_half_mark_skips_scope_for_best_in_scope():
@@ -259,20 +258,20 @@ def test_p22_summary_closes_with_lowest_area_task_behind_switch(monkeypatch):
                               "sub_ledger": {"동기부여": {"measured": True, "score": 2.0}, "권한위임": {"measured": True, "score": 2.5},
                                              "인재육성": {"measured": True, "score": 1.0, "unconfirmed": True}}},
     }
-    # 가장 낮은 영역과 그 영역에서 가장 낮은 하위역량 — 사례 미확인 1.0 은 빼고 본다
+    # (P23-9) 전체에서 가장 낮은 하위역량 — 사례 미확인 1.0 은 빼고 본다. 영역의 개선 과제 문장은 주지 않는다(자세한 것은 tests/test_p23b.py)
     block = LS._lowest_focus_block(results)
-    assert "사람관리 3.3점" in block and "동기부여 2.0점" in block and "들은 것을 업무 조정으로 잇기" in block and "인재육성" not in block
+    assert "사람관리 > 동기부여 2.0점" in block and "들은 것을 업무 조정으로 잇기" not in block and "인재육성" not in block
     assert LS._lowest_focus_block({}) == "" and LS._lowest_focus_block({"a": {"unmeasured": True, "score": None}}) == ""
     # 꺼짐 — 지시문은 종전 그대로
     monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
     off = _summary_prompt(monkeypatch, results)
-    assert "3) 현재 리더십 패턴이 조직 성장 단계에 따라 어떤 강점이자 리스크가 될 수 있는가" in off and "[가장 낮은 영역·하위역량" not in off
+    assert "3) 현재 리더십 패턴이 조직 성장 단계에 따라 어떤 강점이자 리스크가 될 수 있는가" in off and "[가장 낮은 하위역량" not in off
     assert "맺음 문장" not in off
     # 켜짐 — 가장 낮은 영역·하위역량의 구체적인 과제로 맺게 하고, 조직 규모를 가정한 틀 문장으로 맺지 않게 한다
     _on(monkeypatch)
     on = _summary_prompt(monkeypatch, results)
-    assert "[가장 낮은 영역·하위역량 — 종합 피드백의 맺음 문장에 쓸 재료]" in on and "동기부여 2.0점" in on
-    assert "3) 맺음 문장: 위 [가장 낮은 영역·하위역량]에서 나온 구체적인 과제 하나로 맺는다" in on
+    assert "[가장 낮은 하위역량 — 종합 피드백의 맺음 문장에 쓸 재료]" in on and "동기부여 2.0점" in on
+    assert "3) 맺음 문장: 위 [가장 낮은 하위역량]에서 나온 구체적인 과제 하나로 맺는다" in on
     assert "조직 규모가 커질 때를 가정한 문장이나 어느 리더에게나 옮겨 붙일 수 있는 문장으로 맺지 않는다" in on
     assert "조직 성장 단계에 따라 어떤 강점이자 리스크" not in on
     # 블라인드 스폿 지시는 건드리지 않았다

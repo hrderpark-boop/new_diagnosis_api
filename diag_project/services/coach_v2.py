@@ -65,7 +65,7 @@ import logging
 import os
 import re
 
-from diag_project.services.output_guard import is_question, split_sentences
+from diag_project.services.output_guard import is_question, split_sentences, strip_instruction_leak
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +189,7 @@ SPREAD_FREE_LINE = ("- 리더는 이 일의 방식이 팀 밖에서 쓰인다고
 BEST_SCOPE_LINE = ("- 이 일에서는 팀 밖으로 이어졌는지를 묻지 않는다. 입력의 [수준 기준]에서 가장 높은 단계에 견주어, 리더 본인이 지금도 이어 가는 방식"
                    "(정해 둔 계획·주기·기록)이 아직 드러나지 않았으면 그것이 나오게 묻는다. 특정한 행동을 했는지를 묻지 않고, 그 뒤로 어떻게 해 오고 있는지를 묻는다.\n")
 FREE_BEYOND_MAX = 1                # (P22-A1) 리더가 말하지 않았는데 '팀 밖으로 이어졌는지'를 묻는 것은 깊은 사례의 마무리 턴에서, 영역당 이 수까지
-_BEST_FALLBACK = frozenset({"자기인식", "회복탄력성", "중심성", "변화관리(변화지향)", "업무분장", "전략적 사고"})
+_BEST_FALLBACK = frozenset({"자기인식", "회복탄력성", "중심성"})      # (P23-B6) 자기관리 셋
 
 
 def best_in_scope(sub_name: str | None) -> bool:
@@ -337,9 +337,8 @@ def build_system(mode: str, persona_name: str | None, *, team_q: bool = True, ta
             "이미 들은 것을 다시 확인하지 않는다. 바로 앞 질문과 같은 것을 다시 묻지 않는다.\n"
             "- 그래서 물을 것이 없으면 첫째 토막만 쓰고 끝낸다. 닫는다거나 다음으로 넘어간다는 말은 쓰지 않는다.\n\n"
             "[그 밖]\n"
-            "- 두 토막 밖의 문장은 쓰지 않는다. 하나만 더 확인하겠다고 알리는 말은 두 토막 사이에 따로 들어가므로 쓰지 않는다. "
-            "무엇을 듣지 못했는지 늘어놓지 않는다.\n"
-            "- 토막의 이름·번호·머리말·따옴표는 쓰지 않는다.\n"
+            "- 두 토막 밖의 문장은 쓰지 않는다. 하나만 더 확인하겠다고 알리는 말은 넣지 않는다. 무엇을 듣지 못했는지 늘어놓지 않는다.\n"
+            "- 토막의 이름·번호·머리말·따옴표·괄호는 쓰지 않는다. 이 안내의 문구를 코치의 말에 옮겨 적지 않는다.\n"
             + _BAN_BASE + _BAN_INNER + "\n" + voice
         )
     # (P16-2 판정) 사례 중간 턴은 질문만 — 반응 문장은 쓰지 않는다(0단계: 반응 한 문장이 곧 되받기였다). 리더 답에서 가져오는 것은 명사구 하나.
@@ -928,7 +927,10 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
             if trace is not None:
                 trace.append([f"coach_v2:{mode}", why, clean(out)[:200]])
             continue
-        text, info = tidy(clean(out), mode=mode, notice=notice, formal=formal)
+        _src, _n_il, _broken_il = strip_instruction_leak(clean(out))      # (P23-A1) 지시문 조각을 먼저 뗀다
+        text, info = tidy(_src, mode=mode, notice=notice, formal=formal)
+        if _n_il:
+            info["instr_leak"] = _n_il
         text = fit_register(persona_name, text)      # (P22-A5)
         ok, why = check(text, mode=mode, persona_name=persona_name, leader_texts=leader_texts)
         if ok and info.get("q_lost"):
@@ -938,6 +940,8 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
                 trace.append([f"coach_v2:{mode}", why, text[:200]])
             continue
         issues = turn_issues(text, info, prev_coach, mode=mode, last_answer=last_answer, banned=banned, capped=capped, single_tail=single_tail)
+        if _n_il and _broken_il:
+            issues.append("instr_leak")
         if issues and attempt == 0:
             first = (text, info, issues)
             note = " ".join(RETRY_NOTES[i] for i in issues)
@@ -997,7 +1001,7 @@ def _finish(text: str, info: dict, issues: list[str] | str | None, how: str, met
         if ai in left and mode == "wrap":
             meta["again_dropped"] = ai
             return None, f"miss:{ai}"
-    for si in ("sum_long", "sum_parts", "sum_meta"):
+    for si in ("sum_long", "sum_parts", "sum_meta", "instr_leak"):
         if si in left and mode == "wrap":
             body = " ".join(body_s)
             if body and text.startswith(body):
@@ -1132,7 +1136,7 @@ S_COMMON = (
     "- 리더가 말하지 않은 것을 전제로 삼지 않는다. 지금 다루는 일이 아닌 다른 일(앞서 끝난 이야기)의 내용을 끌어오지 않는다. 이미 답한 것을 다시 묻지 않는다.\n"
     # (2026-12-02 P22-A2) 전제 없이 묻기 — 원칙만(예시 문장 없음)
     "- 리더가 말하지 않은 다음 행동이나 사건을 있었던 것으로 깔고 묻지 않는다. 있었는지 모르는 것은 있었다고 가정하지 않고, 리더가 실제로 말한 대목에서 출발해 묻는다.\n"
-    "- 코치가 할 말만 쓴다. 설명·머리말·번호·따옴표를 붙이지 않는다.\n\n"
+    "- 코치가 할 말만 쓴다. 설명·머리말·번호·따옴표·괄호를 붙이지 않는다. 이 안내의 문구를 코치의 말에 옮겨 적지 않는다.\n\n"
 )
 S_CLOSE_LINE = "- 이 일에 대해 충분히 들었으면 질문 대신 [닫음] 이라고 쓰고 이유를 한 줄로 적는다.\n"
 S_KIND = {
@@ -1155,7 +1159,7 @@ S_KIND = {
         "- 이어서 아직 확인되지 않은 것 하나를 짧게 묻는 질문을 쓴다. 물음은 하나다.\n"
         "- 묻지 않는 것: 리더가 없다거나 하지 않았다고 답한 것 · 기억나지 않는다거나 모른다고 답한 것 · 이 일에서 이미 물은 것(바로 앞 질문과 같은 것 포함) · "
         "일어나지 않은 일을 가정한 것.\n"
-        "- 하나만 더 확인하겠다고 알리는 말은 두 문장 사이에 따로 들어가므로 쓰지 않는다.\n"
+        "- 하나만 더 확인하겠다고 알리는 말은 넣지 않는다. 이해한 것을 적은 문장과 질문, 이 두 문장만 쓴다.\n"
         "- 수준 기준은 코치만 보는 자료다. 수준 이름이나 하위역량 이름은 말하지 않는다.\n"
         "- 물을 것이 없으면 [닫음] 이라고만 쓴다.\n"
     ),
@@ -1163,6 +1167,8 @@ S_KIND = {
         "[이번 턴 — 본론에 들어가기 전의 가벼운 대화]\n"
         "- 리더가 방금 한 말을 옮기지 않고, 사람답게 가볍게 받는 말만 쓴다. 열 어절 이하.\n"
         "- 짧고 퉁명스러운 답에도 자연스럽게 받는다.\n"
+        # (2026-12-03 P23-A4) 답이 어떠했는지 값을 매기지 않는다
+        "- 리더의 답이 어떠했는지 값을 매기지 않는다. 답이 짧다거나 분명하다거나 좋다는 말을 하지 않는다.\n"
         "- 받는 말 뒤에는 입력의 [이어질 질문]이 그대로 붙는다. 그 질문은 쓰지 않는다. 다른 질문도 하지 않는다.\n"
     ),
     "align": (
@@ -1179,6 +1185,9 @@ RETRY_NOTES.update({
     "empty": "앞서 쓴 것에는 쓸 수 있는 문장이 없었다.",
     "no_question": "앞서 쓴 것에는 질문이 없었다. 질문 하나를 쓴다.",
     "closed_tag": "이 턴에는 닫음 표지를 쓸 수 없다. 질문 하나를 쓴다.",
+    # (2026-12-03 P23-A1) 지시문 조각이 문장 가운데에 끼어 있어 떼고 나니 문장이 성립하지 않았다
+    "eval": "앞서 쓴 말은 리더의 답이 어떠했는지 값을 매겼다. 평가하지 않고 가볍게 받는 말만 쓴다.",
+    "instr_leak": "앞서 쓴 말에는 코치가 받은 안내의 문구가 괄호로 섞여 있었다. 리더에게 할 말만, 괄호 없이 온전한 문장으로 다시 쓴다.",
 })
 
 
@@ -1388,7 +1397,10 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
             if trace is not None:
                 trace.append([f"coach_v2:{mode}", why, clean(out)[:200]])
             continue
-        text, info = tidy_s(before if reason is not None else out, mode=mode, notice=notice)
+        _src, _n_il, _broken_il = strip_instruction_leak(clean(before if reason is not None else out))      # (P23-A1) 지시문 조각을 먼저 뗀다
+        text, info = tidy_s(_src, mode=mode, notice=notice)
+        if _n_il:
+            info["instr_leak"] = _n_il
         text = fit_register(persona_name, text)      # (P22-A5)
         ok, why = check(text, mode=mode, persona_name=persona_name, leader_texts=leader_texts)
         if not ok:
@@ -1397,6 +1409,8 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
                 trace.append([f"coach_v2:{mode}", why, text[:200]])
             continue
         issues = turn_issues_s(text, info, mode=mode, last_answer=last_answer, asked=asked, single_tail=single_tail)
+        if _n_il and _broken_il:
+            issues.append("instr_leak")      # 뗀 뒤 문장이 성립하지 않는다 — 한 번 다시 쓰고, 그래도 그러면 마무리 턴은 이해 확인을 뺀다
         if issues and attempt == 0:
             first = (text, info, issues)
             note = " ".join(RETRY_NOTES[i] for i in issues)
@@ -1419,7 +1433,7 @@ def _finish_s(text: str, info: dict, issues: list[str], how: str, meta: dict, mo
     if "again" in left and mode == "wrap":
         meta["again_dropped"] = "again"
         return None, "miss:again"
-    for si in ("sum_long", "sum_meta"):
+    for si in ("sum_long", "sum_meta", "instr_leak"):
         if si in left and mode == "wrap":
             body = " ".join(body_s)
             if body and text.startswith(body):
@@ -1445,8 +1459,21 @@ def _note_two_asks(text: str | None, meta: dict) -> None:
         meta["two_asks"] = 1
 
 
+# (2026-12-03 P23-A4) 받는 말의 '값 매기는 말' — 리더의 답이 어떠했는지를 평가하는 문장(p22h 라포: 짧은 답에 '간단명료하게 말씀해 주셔서 좋습니다.').
+#   사례 턴의 값 매기는 말(_EVAL_RE)에 더해, 답하는 태도를 꾸미는 말 + 말씀·답 꼴과 '말씀해 주셔서 좋다' 꼴을 본다. 시간을 내 줘서 고맙다는 인사는 아니다.
+_RECV_EVAL_RE = re.compile(r"(간단명료|간결|명료|명확|명쾌|솔직|구체적|분명|깔끔|정확|시원|담백)(하게|히|하고|한)?[^.?!]{0,16}(말씀|답|정리|설명|표현)"
+                           r"|(말씀|답|정리|설명|대답)[^.?!]{0,8}주셔서\s*(좋|반갑)|(좋은|멋진|훌륭한|인상적인)\s*(답|말씀|정리|대답|표현)")
+
+
+def receive_eval(sentence: str | None) -> bool:
+    """받는 말이 리더의 답을 평가하는가(값 매기는 말)."""
+    from diag_project.services.output_guard import find_praise
+    t = sentence or ""
+    return bool(_EVAL_RE.search(t) or _RECV_EVAL_RE.search(t) or find_praise(t))
+
+
 def _receive_check_s(sentence: str, persona_name: str | None, leader_texts: list[str]) -> str:
-    """받는 말(라포·영역 정의)의 확인 — 'ok' | 'empty' | 'register' | 'leak' | 'jeohui'."""
+    """받는 말(라포·영역 정의)의 확인 — 'ok' | 'empty' | 'register' | 'leak' | 'jeohui' | 'eval'(P23-A4 값 매기는 말)."""
     from diag_project.services.leak_lexicon import find_leaks
     from diag_project.services.output_guard import find_state_leak
     from diag_project.services.persona_register import register_violations
@@ -1456,6 +1483,8 @@ def _receive_check_s(sentence: str, persona_name: str | None, leader_texts: list
         return "register"
     if find_leaks(sentence, list(leader_texts or []), strict=True) or find_state_leak(sentence):
         return "leak"
+    if receive_eval(sentence):
+        return "eval"
     return "jeohui" if "저희" in sentence else "ok"
 
 
@@ -1483,6 +1512,7 @@ async def render_receive_s(llm, *, kind: str, history: list[tuple[str, str]], pe
         s = receive_only(split_close(out)[0])
         if s and s[-1] not in ".!?…":
             s += "."
+        s, _n_il_r, _ = strip_instruction_leak(s)      # (P23-A1) 지시문 조각
         s = fit_register(persona_name, s)      # (P22-A5) 합쇼체 코치의 받는 말 — '-군요'·'-네요'를 합쇼체로
         why = _receive_check_s(s, persona_name, leader_texts)
         if why == "ok":

@@ -47,25 +47,34 @@ def _half_level_on() -> bool:
 
 
 def _lowest_focus_block(competency_results: dict) -> str:
-    """(2026-12-02 P22 C-2) 종합 피드백의 맺음 문장에 쓸 재료 — 점수가 가장 낮은 영역과 그 영역에서 가장 낮은 하위역량.
-    근거가 측정된 하위역량만 본다(사례 미확인 1.0 은 약점으로 단정하지 않으므로 뺀다). 동점이면 앞선 순서. 재료가 없으면 빈 문자열."""
+    """(2026-12-02 P22 C-2 → 2026-12-03 P23-9) 종합 피드백의 맺음 문장에 쓸 재료 — 전체에서 점수가 가장 낮은 하위역량 하나와 그 칸의 근거 발화.
+    P22 는 '가장 낮은 영역의 가장 낮은 하위역량'을 줬다 — p21h 재분석에서 가장 낮은 것은 동기부여 2.0 인데 문제해결 2.5 를 짚었고,
+    영역의 개선 과제 문장(다른 사례의 일)이 그 점수의 이유처럼 이어졌다. 지금은 전체에서 가장 낮은 하위역량을 주고, 영역의 개선 과제는 주지 않는다.
+    근거가 측정된 하위역량만 본다(사례 미확인 1.0 은 약점으로 단정하지 않으므로 뺀다).
+    동점이면 ① 영역 점수가 낮은 쪽 ② 영역이 앞선 쪽(조직관리 → 자기관리 순) ③ 그 영역 안에서 앞선 하위역량. 재료가 없으면 빈 문자열."""
     names = _get_key_to_korean_map()
-    best = None
-    for ck, comp in (competency_results or {}).items():
-        if not isinstance(comp, dict) or comp.get("unmeasured") or not isinstance(comp.get("score"), (int, float)):
+    cands = []
+    for ci, (ck, comp) in enumerate((competency_results or {}).items()):
+        if not isinstance(comp, dict) or comp.get("unmeasured"):
             continue
-        rows = [(float(r["score"]), sub) for sub, r in (comp.get("sub_ledger") or {}).items()
-                if isinstance(r, dict) and r.get("measured") and not r.get("unconfirmed") and isinstance(r.get("score"), (int, float))]
-        if not rows:
-            continue
-        low = min(rows, key=lambda x: x[0])
-        if best is None or float(comp["score"]) < best[0]:
-            best = (float(comp["score"]), ck, low, comp.get("growth_point") or "-")
-    if best is None:
+        comp_score = float(comp["score"]) if isinstance(comp.get("score"), (int, float)) else 9.0
+        for si, (sub, r) in enumerate((comp.get("sub_ledger") or {}).items()):
+            if isinstance(r, dict) and r.get("measured") and not r.get("unconfirmed") and isinstance(r.get("score"), (int, float)):
+                cands.append((float(r["score"]), comp_score, ci, si, ck, sub, r))
+    if not cands:
         return ""
-    _score, ck, (sub_score, sub), growth = best
-    return ("\n[가장 낮은 영역·하위역량 — 종합 피드백의 맺음 문장에 쓸 재료]\n"
-            f"- 영역: {names.get(ck, ck)} {_score}점 | 그 영역에서 가장 낮은 하위역량: {sub} {sub_score}점 | 그 영역의 개선 과제: {growth}\n")
+    sub_score, _cs, _ci, _si, ck, sub, row = min(cands, key=lambda x: x[:4])
+    quotes = [re.sub(r"\s+", " ", str(q)).strip() for q in (row.get("evidence") or []) if q][:3]
+    ev = "".join(f"\n  · {q}" for q in quotes) or "\n  · (근거 발화 없음)"
+    return ("\n[가장 낮은 하위역량 — 종합 피드백의 맺음 문장에 쓸 재료]\n"
+            f"- {names.get(ck, ck)} > {sub} {sub_score}점\n"
+            f"- 이 하위역량의 근거 발화(리더가 이 일에 대해 한 말):{ev}\n")
+
+
+# (2026-12-03 P23-8) 자기관리의 높은 수준 — 이 영역을 '조직 확산'으로 부르지 않게 한다(중간 점수 경로의 요약 입력에만 싣는다)
+_SELF_TOP_NOTE = ("\n[자기관리의 높은 수준]\n"
+                  "- 자기관리(자기인식·회복탄력성·중심성)의 가장 높은 수준은 본인의 습관·계획이 체계적으로 세워져 실천되는 것이다. "
+                  "이 영역의 강점이나 과제를 조직으로 퍼뜨렸다거나 조직 확산 수준이라는 말로 쓰지 않는다.\n")
 
 # 투 트랙(Dual Model) 전략:
 #  - 실시간 대화(핑퐁): 속도 우선 → gemini-2.0-flash
@@ -2306,14 +2315,17 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
         total = _overall(list(radar.values())) or 0.0
 
         # (2026-12-02 P22 C-2) 종합 피드백의 맺음 — P21 세 리포트가 모두 '조직이 커지면 … 리스크/병목' 틀로 끝났다(지시문의 셋째 항목이 그 틀을 불렀다).
-        #   중간 점수 경로(FM_HALF_LEVEL=1)에서는 가장 낮은 영역·하위역량에서 나온 구체적인 과제로 맺게 한다. 스위치가 꺼져 있으면 지시문은 종전 그대로.
+        #   중간 점수 경로(FM_HALF_LEVEL=1)에서는 가장 낮은 하위역량에서 나온 구체적인 과제로 맺게 한다(P23-9: 영역이 아니라 전체에서 가장 낮은 하위역량). 스위치가 꺼져 있으면 지시문은 종전 그대로.
         _fs_third = "3) 현재 리더십 패턴이 조직 성장 단계에 따라 어떤 강점이자 리스크가 될 수 있는가"
         _lowest_block = ""
         if _half_level_on():
             _lowest_block = _lowest_focus_block(competency_results)
-            _fs_third = ("3) 맺음 문장: " + ("위 [가장 낮은 영역·하위역량]에서 나온" if _lowest_block else "점수가 가장 낮은 영역에서 나온")
-                         + " 구체적인 과제 하나로 맺는다 — 이 리더가 실제로 한 말·행동에 닿아 있는 과제여야 한다. "
+            # (P23-9) 전체에서 가장 낮은 하위역량 하나 — 그 칸의 근거 발화에 나온 일로만 말하고, 다른 사례의 일을 그 점수의 이유처럼 잇지 않는다
+            _fs_third = ("3) 맺음 문장: " + ("위 [가장 낮은 하위역량]에서 나온" if _lowest_block else "점수가 가장 낮은 하위역량에서 나온")
+                         + " 구체적인 과제 하나로 맺는다 — 그 하위역량의 근거 발화에 나온 일에 닿아 있는 과제여야 한다. "
+                         "다른 하위역량이나 다른 사례의 일을 그 점수의 이유처럼 잇지 않는다. "
                          "조직 규모가 커질 때를 가정한 문장이나 어느 리더에게나 옮겨 붙일 수 있는 문장으로 맺지 않는다")
+            _lowest_block += _SELF_TOP_NOTE
 
         prompt = f"""
 [Role] Senior HR Consultant & Executive Coach (조직심리학 기반 리더십 진단 전문가)

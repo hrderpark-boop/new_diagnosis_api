@@ -78,9 +78,15 @@ def courses_of(scores: Dict[str, Any]) -> List[Dict[str, Any]]:
     for c in (cr.get("growth") or []):
         if isinstance(c, dict) and c.get("course"):
             out.append({**c, "kind": "growth"})
-    s = cr.get("strength")
-    if isinstance(s, dict) and s.get("course"):
-        out.append({**s, "kind": "strength"})
+    # (2026-12-03 P23-10) 강점 과정 목록(strengths — 중간 점수 경로, 최대 셋)이 있으면 그것을, 없으면(옛 리포트·스위치 꺼짐) 종전의 strength 하나를 읽는다
+    ss = cr.get("strengths")
+    if isinstance(ss, list):
+        strengths = ss
+    else:
+        strengths = [cr.get("strength")]
+    for s in strengths:
+        if isinstance(s, dict) and s.get("course"):
+            out.append({**s, "kind": "strength"})
     return out
 
 

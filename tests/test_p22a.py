@@ -64,9 +64,10 @@ def test_p22_spread_plan(monkeypatch):
     # 남이 맡은 일을 말한 문장은 '맡은 일을 말했다'로 세지 않는다
     assert not V.spread_ops_said([OTHERS_DUTY]) and V.spread_ops_said([KNOWN_OPS]) and V.spread_ops_said([KNOWN_NO_OPS])
     # 확산이 어울리지 않는 하위역량 — 무엇을 말했든 확산을 묻지 않는다
-    for s in ("자기인식", "회복탄력성", "중심성", "변화관리(변화지향)", "업무분장", "전략적 사고"):
+    for s in ("자기인식", "회복탄력성", "중심성"):          # (P23-B6) 자기관리 셋으로 한정
         assert V.best_in_scope(s) and V.spread_plan([KNOWN], s, mode="wrap", beyond_n=0) == "best", s
-    assert not V.best_in_scope(sub) and not V.best_in_scope("디지털 활용 능력") and not V.best_in_scope(None)
+    for s in (sub, "디지털 활용 능력", "변화관리(변화지향)", "업무분장", "전략적 사고", None):
+        assert not V.best_in_scope(s), s
     # 스위치가 꺼져 있으면 넓힌 뒤 맡은 일은 묻지 않는다(3.5 를 가르는 물음이라)
     monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
     assert V.spread_plan([KNOWN], sub, mode="mid") == "done" and V.spread_plan([HEARD], sub, mode="mid") == "own"
@@ -81,7 +82,7 @@ def test_p22_spread_detection_on_profiles(monkeypatch):
         prof = json.load(open(ROOT / "tools" / "sim_profiles" / f"{fn}.json", encoding="utf-8"))
         plans[fn] = {e["id"]: V.spread_plan([e["opening"]], e["subs"][0], mode="mid") for e in prof["episodes"]}
     h = plans["high_team_lead"]
-    assert [k for k, v in h.items() if v == "own"] == ["H2", "H13"]                                 # 다른 부서에서도 쓴다는 사실만 말한 사례
+    assert [k for k, v in h.items() if v == "own"] == ["H2", "H13"], h                                 # 다른 부서에서도 쓴다는 사실만 말한 사례
     assert [k for k, v in h.items() if v == "ops"] == ["H4", "H18", "H22", "H23"]                   # 본인이 넓혔다고 말했고 맡은 일은 아직
     assert [k for k, v in h.items() if v == "done"] == ["H8", "H14", "H19"]                         # 맡은 일까지 말함
     assert all(v in ("none", "best") for v in plans["low_team_lead"].values())

@@ -403,6 +403,8 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
     for r in model:
         t = r.get("content") or ""
         hits = [h for h in find_leaks(t, leader, strict=True) if not (str(g(r).get("v2") or "").startswith("wrap") and V._WRAP_PASS_RE.search(h))]
+        from diag_project.services.output_guard import find_instruction_leak
+        hits = hits + find_instruction_leak(t)          # (P23-A1) 대괄호로 싸인 지시문 조각·지시문 문구
         if hits:
             leaks.append(f"t{r.get('t')} {hits}: {t[:90]}")
         rv = register_violations(persona, t, scope="all")

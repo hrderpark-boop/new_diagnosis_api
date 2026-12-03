@@ -2187,9 +2187,9 @@ def test_p16b_reaction_slot_tidy_question_form_and_wrap_leak(monkeypatch):
     # (P16-1b) 마무리 턴 세 토막 — 이해 확인 한 문장 · 마지막 보충 확인임을 알리는 말 · 확인 안 된 것 하나를 짧게 묻는 질문(예아니오 꼴 허용)
     # (P16-1d) 모델은 두 토막(이해 확인 · 확인 질문)만 쓴다 — 하나만 더 확인한다는 말은 코드가 고정 문구에서 골라 사이에 넣는다
     assert wrap.index("[첫째 토막]") < wrap.index("[둘째 토막]") < wrap.index("[무엇을 묻는가") and "[셋째 토막]" not in wrap
-    assert "하나만 더 확인하겠다고 알리는 말은 두 토막 사이에 따로 들어가므로 쓰지 않는다" in wrap and "늘어놓지 않는다" in wrap and "열다섯 어절 이하" in wrap
+    assert "하나만 더 확인하겠다고 알리는 말은 넣지 않는다" in wrap and "늘어놓지 않는다" in wrap and "열다섯 어절 이하" in wrap
     assert "예·아니오로 답할 수 있는 꼴이어도 된다" in wrap and "둘 가운데 고르게 하지 않는다" not in wrap
-    assert "기억나지 않는다고 답한 것은 묻지 않는다" in wrap and "토막의 이름·번호·머리말·따옴표는 쓰지 않는다" in wrap
+    assert "기억나지 않는다고 답한 것은 묻지 않는다" in wrap and "토막의 이름·번호·머리말·따옴표·괄호는 쓰지 않는다" in wrap      # (P23-A1) 괄호·안내 문구를 옮겨 적지 않는다
     for sysm in (only_q, with_r, wrap):
         assert "허락을 구하는 말로 끝내지 않는다" in sysm and "앞의 두 코치 턴과 같은 말로 끝내지 않는다" in sysm
         assert "이해했습니다" not in sysm and "보충 확인임" not in sysm

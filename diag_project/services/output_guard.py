@@ -708,18 +708,63 @@ def strip_meta_echo(text: str) -> tuple[str, int]:
     return out, n
 
 
+# ── (2026-12-03 P23-A1) 지시문 조각 누설 — 모델이 받은 안내를 코치의 말에 옮겨 적은 것 ────────────────────────────────
+#   p22h 시뮬(Jessica, 마무리 턴): "…하나만 더 여쭙겠습니다. [하나만 더 확인하겠습니다 안내는 따로 들어가므로 쓰지 않음] 인사팀장께 제안하신 뒤, …"
+#   누설 사전(프롬프트에서 뽑은 낱말)과 상태 누설 정규식은 이 조각을 잡지 못했다. 두 가지를 본다:
+#     (가) 대괄호로 싸인 조각 — 코치의 말(고정 문구 포함)에는 대괄호가 없다. 대괄호째로 뗀다.
+#     (나) 지시문에만 있는 문구(무엇을 쓰지 않는다 · 어절 이하 · 토막 · 코치만 보는 …) — 그 문구가 든 문장을 뗀다.
+_INSTR_BRACKET_RE = re.compile(r"\[[^\[\]\n]{1,160}\]|［[^［］\n]{1,160}］|【[^【】\n]{1,160}】")
+_INSTR_PHRASE_RE = re.compile(r"쓰지\s*않(음|는다)(?![가-힣])|따로\s*들어가(므로|니|서)|코치만\s*보는|어절\s*이하|(첫째|둘째|셋째)\s*토막|닫음\s*표지|"
+                              r"지시문|시스템\s*프롬프트|(이해\s*확인|고정\s*문구|확인\s*질문)(은|는|이|을|과)?\s|수준\s*기준")
+
+
+def find_instruction_leak(text: str | None) -> list[str]:
+    """코치의 말에 섞인 지시문 조각 — 대괄호로 싸인 조각과 지시문에만 있는 문구."""
+    t = text or ""
+    out = [m.group(0) for m in _INSTR_BRACKET_RE.finditer(t)]
+    rest = _INSTR_BRACKET_RE.sub(" ", t)
+    out += [m.group(0).strip() for m in _INSTR_PHRASE_RE.finditer(rest)]
+    return out
+
+
+def strip_instruction_leak(text: str | None) -> tuple[str, int, bool]:
+    """(뗀 글, 뗀 수, 뗀 뒤 문장이 성립하지 않을 수 있는가).
+    대괄호 조각은 대괄호째로 뗀다 — 조각이 문장과 문장 사이에 있었으면(앞이 문장 끝이거나 글의 처음이고, 뒤가 새 문장이거나 글의 끝) 남은 문장은 그대로 성립한다.
+    문장 가운데에 끼어 있었으면 남은 문장이 깨졌을 수 있다(True — 호출자가 한 번 다시 쓰게 한다). 지시문 문구가 든 문장은 문장째로 뗀다."""
+    t = text or ""
+    n, broken = 0, False
+    while True:
+        m = _INSTR_BRACKET_RE.search(t)
+        if not m:
+            break
+        before, after = t[:m.start()].rstrip(), t[m.end():].lstrip()
+        if (before and before[-1] not in ".?!…\n") or (after and re.match(r"[은는이가을를의에도과와로,，]", after)):
+            broken = True
+        t = (before + " " + after).strip()
+        n += 1
+    sents = [x for x in split_sentences(t) if x.strip()]
+    kept = [x for x in sents if not _INSTR_PHRASE_RE.search(x)]
+    if len(kept) != len(sents):
+        n += len(sents) - len(kept)
+        t = " ".join(x.strip() for x in kept)
+    return re.sub(r"[ \t]{2,}", " ", t).strip(), n, broken
+
+
 def find_state_leak(text: str) -> list[str]:
-    return sorted(set(m.group(0) for m in _STATE_LEAK_RE.finditer(text or "")))
+    """상태 누설('충분히 들었습니다' 류) + (P23-A1) 지시문 조각. 가드·린트·코치 턴 확인이 모두 이 함수를 쓴다."""
+    return sorted(set(m.group(0) for m in _STATE_LEAK_RE.finditer(text or ""))) + find_instruction_leak(text)
 
 
 def strip_state_leak(text: str) -> tuple[str, int]:
-    """누설 문장을 제자리에서 지운다. 전부 지워지면 마지막 질문(또는 마지막 문장)에서 구절만 걷어낸다."""
+    """누설 문장을 제자리에서 지운다. 전부 지워지면 마지막 질문(또는 마지막 문장)에서 구절만 걷어낸다.
+    (P23-A1) 지시문 조각(대괄호 조각·지시문 문구가 든 문장)도 함께 뗀다."""
+    text, _n_il, _broken_il = strip_instruction_leak(text)
     sents = split_sentences(text)
     if not sents:
-        return text, 0
+        return text, _n_il
     hit = [s for s in sents if _STATE_LEAK_RE.search(s)]
     if not hit:
-        return text, 0
+        return text, _n_il
     if len(hit) == len(sents):
         qs = [s for s in sents if is_question(s)]
         base = qs[-1] if qs else sents[-1]
@@ -729,15 +774,15 @@ def strip_state_leak(text: str) -> tuple[str, int]:
         #   질문이면 물음표와 서술어가 남아 있어야 하고, 평서문이면 깨진 문장 판정을 통과해야 한다. 비면 호출자가 그 턴의 기본 질문을 붙인다.
         _core = re.sub(r"[\s.,!?…]+", "", base)
         if len(_core) < 6 or re.search(r"[은는이가을를의에도]\s*[.?!…]*$", base) or (not is_question(base) and is_broken_sentence(base)):
-            return "", len(hit)
-        return base, len(hit)
+            return "", len(hit) + _n_il
+        return base, len(hit) + _n_il
     out = text
     for x in hit:
         out = out.replace(x, "", 1)
     out = re.sub(r"[ \t]{2,}", " ", out)
     out = re.sub(r"[ \t]+\n", "\n", out)
     out = re.sub(r"\n{3,}", "\n\n", out).strip()
-    return out, len(hit)
+    return out, len(hit) + _n_il
 
 
 # ── 4-c3) (2026-10-22 P2-3) 페르소나별 되받기 상한 · 관찰 문장 ──

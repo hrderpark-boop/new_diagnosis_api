@@ -227,13 +227,18 @@ _NOTICE_BANNED = ("다른 장면", "다른 일", "그 일 말고", "사례")
 
 @pytest.mark.parametrize("coach", ALL)
 def test_c_repeat_notice_line(coach):
+    """(2026-12-03 P23-A3) P13 의 조건(한 문장, '답'·'질문' 낱말)을 풀었다 — '답이 들어와서/질문을 드릴게요' 꼴이 기계 말투로 읽혔다(p21 중간 벌).
+    지금 조건: 두 문장 이하 · 질문 아님 · 다른 장면을 청하지 않음 · 앞에서 들은 이야기라는 뜻 + 다시 여쭌다는 뜻 · 코치 말투."""
+    from diag_project.services.persona_register import register_violations
     line = IM.repeat_notice_line(FULL_NAME[coach])
     assert line == IM.persona_line(coach, "repeat_notice") == IM.PERSONA_LINES[coach]["repeat_notice"]
-    assert len(_sentences(line)) == 1 and line.endswith(".") and line.count(".") == 1, line   # 한 문장
+    assert 1 <= len(_sentences(line)) <= 2 and line.endswith("."), line
     assert "?" not in line, line                                                             # 질문 아님
     assert not [w for w in _NOTICE_BANNED if w in line], line
     assert len(line.split()) <= 16, (len(line.split()), line)
-    assert "답" in line and "질문" in line and ("다시" in line or "한 번 더" in line), line   # 뜻: 같은 답 → 질문을 다시
+    assert "앞에서" in line and ("이야기" in line or "말씀" in line) and ("여쭤" in line or "여쭙" in line), line   # 뜻: 앞에서 들은 이야기 → 다시 여쭌다
+    assert "들어와" not in line and "답이" not in line, line
+    assert not register_violations(coach, line, scope="strict"), line
     # 코치 말투
     assert _ends_formal(line) if coach in FORMAL else _ends_polite(line), (coach, line)
 

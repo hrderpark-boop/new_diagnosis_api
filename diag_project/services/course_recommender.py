@@ -99,6 +99,8 @@ STRENGTH_MIN_LEVEL = 4
 #   3.5 이상이 없으면 강점 과정은 비운다. 스위치가 꺼져 있으면 종전대로 Lv.4 가운데 하나.
 STRENGTH_MIN_SCORE_HALF = 3.5
 STRENGTH_MAX_HALF = 3
+# (2026-12-03 P23-10) 중간 점수 경로에서 강점 과정이 빌 때 리포트 화면에 나가는 안내(사용자가 정한 문구). 스위치가 꺼진 경로와 옛 리포트에는 싣지 않는다.
+STRENGTH_EMPTY_NOTE = "지금은 성장 과제에 집중할 때입니다. 다음 진단에서 3.5 이상이 확인되면 강점 과정이 함께 제안됩니다."
 
 
 def _half_on() -> bool:
@@ -296,4 +298,6 @@ async def build_course_recommendation(
     if _half:
         # (P22 C-1) 강점 과정 목록 — 높은 순, 최대 셋, 없으면 빈 목록. 종전 키 strength 는 첫째 것 그대로 둔다(지금 프론트·관리자 집계가 하나만 읽는다).
         result["strengths"] = strength_entries
+        if not strength_entries:
+            result["strength_empty_note"] = STRENGTH_EMPTY_NOTE      # (P23-10) 강점이 빌 때의 안내 — 화면은 이 칸이 있을 때만 보여 준다
     return result

@@ -208,7 +208,8 @@ def apply_unconfirmed_policy(competency_results: Dict[str, Dict[str, Any]],
             if row.get("measured"):
                 row["evidence_measured"] = True
                 row["unconfirmed"] = False
-                row["level_label"] = level_label(row.get("level"), half=bool(row.get("upper_partial")))   # (P20-1) n.5 는 "Lv.n+"
+                # (P20-1) n.5 는 "Lv.n+" · (P23-8) 범위 내 최선형(자기관리)의 Lv.4 는 '체계적 실천'
+                row["level_label"] = level_label(row.get("level"), half=bool(row.get("upper_partial")), sub_name=sub)
                 n_ev += 1
                 continue
             if row.get("gate_status") == "pending":
@@ -239,7 +240,7 @@ def apply_unconfirmed_policy(competency_results: Dict[str, Dict[str, Any]],
         comp["score"] = _final
         from diag_project.services.scoring import confidence_display as _cdisp
         comp["score_breakdown"] = {**_sb, "rubric_base": _behavior, "final": _final, **_cdisp(_sb.get("confidence_adj", 0.0))}
-        comp["level_label"] = competency_level_label(_behavior)
+        comp["level_label"] = competency_level_label(_behavior, chapter=ck)
         totals["unconfirmed_total"] += n_unc
         totals["evidence_measured_total"] += n_ev
         totals["not_explored_total"] += n_ne

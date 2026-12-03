@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 _NOTICE_RE = re.compile(r"(보세요|주세요|볼게요|보겠습니다|주십시오)[.!…]?$|되짚어|여쭙|여쭤|궁금")
 
 
+_DEICTIC_RE = re.compile(r"(?<![가-힣])(그날|그때|당시)(에|에는)?(\s바로)?[,，]?\s(?=\S)")
+
+
 def clean_close_summary(text: str, n_eps: int, *, no_case_tail: bool = False) -> str:
     """질문·칭찬·상태 누설·전환·예고 문장을 걷어내고 '사례 N에서는' 번호 매기기를 떼어 사례 수만큼(최소 2문장) 남긴다."""
     from diag_project.services.output_guard import drop_unfinished_tail
@@ -34,6 +37,7 @@ def clean_close_summary(text: str, n_eps: int, *, no_case_tail: bool = False) ->
     if no_case_tail:
         sents = [x for x in sents if not re.search(r"(없(었|으|다|을|는)|떠오르|좁혀|방향을\s*(조금\s*)?바꿔|다른\s*(방향|쪽|질문)|여쭙|여쭤)", x)]
     sents = [strip_case_numbering(x).strip() for x in sents]
+    sents = [_DEICTIC_RE.sub("", x).strip() for x in sents]          # (P23-A5) 요약 안에 가리키는 대상이 없는 '그날 바로'·'그때'·'당시'
     return " ".join([x for x in sents if x][:min(3, max(2, n_eps))]).strip()   # (2026-11-10 P9-9) 사례와 보완 답을 합쳐 2~3문장
 
 
@@ -327,6 +331,13 @@ async def render_close_summary(llm, *, episodes: list[dict], persona_name: str |
         "- 다른 사람이 한 말·행동은 넣지 않는다. 문장의 주어는 언제나 '리더님'이다(다른 사람을 주어로 세우지 않는다). "
         "한 문장에 일을 둘 이어 쓸 때도 둘 다 리더가 한 일이다.\n"
         "- 리더가 말하지 않은 사실을 쓰지 않는다.\n"
+        # (2026-12-03 P23-A5) p22h 영역 요약 두 곳이 깨졌다 — 상황을 가리키는 말을 주제·목적어로 앞에 세우고 재료의 행동 절을 그대로 이어 붙여
+        #   앞에 세운 말을 받는 서술어가 없었고(…일정 충돌을 두 분과 각각 따로 만나…), 재료 안에서만 뜻이 통하는 가리키는 말(그날)이 따라왔다.
+        #   이야기가 다섯·아홉 개인 영역을 두세 문장에 눌러 담다 생긴다 — 고르는 수를 못 박고, 한 절 안에서 완결되게 쓰게 한다. 완성 문장은 적지 않는다.
+        "- 이야기가 셋보다 많아도 두세 가지만 골라 쓴다. 고르지 않은 이야기는 한 낱말도 끼워 넣지 않는다.\n"
+        "- 고른 일마다 언제 무엇을 했는지가 한 절 안에서 완결되게 쓴다. 상황을 가리키는 말을 주제나 목적어로 앞에 세워 놓고 다른 행동을 이어 붙이지 않는다 — "
+        "앞에 세운 말은 반드시 그 절의 서술어가 받는다.\n"
+        "- 재료 안에서만 뜻이 통하는 가리키는 말(그날, 그때, 그 자리)은 옮기지 않는다. 무엇을 가리키는지 풀어 쓰거나 뺀다.\n"
         + (f"- 말투: {register_hint}\n" if register_hint else "")
         + "\n출력: 문장만."
     )

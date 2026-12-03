@@ -220,19 +220,34 @@ def level_from_score(score) -> int | None:
     return int(max(1, min(4, math.ceil(float(score) - 0.5))))
 
 
-def level_label(level, half: bool = False) -> str | None:
-    """하위역량 레벨(1~4) → 표시 라벨. None 이면 None. half=True(윗 단계 일부 확인)면 'Lv.3+ 관리·설계' 꼴 — Lv.4 에는 붙이지 않는다."""
+# (2026-12-03 P23-8) 범위 내 최선형(자기관리 셋)의 Lv.4 이름표 — 이 하위역량의 4.0 은 팀 밖·조직으로 퍼뜨린 것이 아니라 본인의 습관·계획이
+#   체계적으로 세워져 실천되는 것이다(사용자 결정). 자기관리 영역의 영역 이름표도 Lv.4 일 때 같은 이름. 중간 점수 스위치가 켜져 있을 때만.
+LEVEL4_BEST_LABEL = "Lv.4 체계적 실천"
+
+
+def _best_scope_label(sub_name: str | None, chapter: str | None) -> bool:
+    if not half_level_on():
+        return False
+    from diag_project.data.half_levels import BEST_IN_SCOPE_CHAPTERS, BEST_IN_SCOPE_SUBS
+    return bool(sub_name and sub_name in BEST_IN_SCOPE_SUBS) or bool(chapter and chapter in BEST_IN_SCOPE_CHAPTERS)
+
+
+def level_label(level, half: bool = False, *, sub_name: str | None = None, chapter: str | None = None) -> str | None:
+    """하위역량 레벨(1~4) → 표시 라벨. None 이면 None. half=True(윗 단계 일부 확인)면 'Lv.3+ 관리·설계' 꼴 — Lv.4 에는 붙이지 않는다.
+    (P23-8) sub_name(하위역량 이름)·chapter(영역 열쇠)를 넘기면, 범위 내 최선형(자기관리)의 Lv.4 는 'Lv.4 체계적 실천'(스위치가 켜져 있을 때만)."""
     if level is None:
         return None
     n = level_from_score(level)
     label = LEVEL_LABELS.get(n)
     if half and label and n < 4:
         return label.replace(f"Lv.{n}", f"Lv.{n}+", 1)
+    if n == 4 and _best_scope_label(sub_name, chapter):
+        return LEVEL4_BEST_LABEL
     return label
 
 
-def competency_level_label(behavior_score) -> str | None:
-    """대역량 행동지표 점수(1.0~4.0, 하위역량 평균) → 가장 가까운 레벨의 라벨."""
+def competency_level_label(behavior_score, chapter: str | None = None) -> str | None:
+    """대역량 행동지표 점수(1.0~4.0, 하위역량 평균) → 가장 가까운 레벨의 라벨. (P23-8) chapter 를 넘기면 자기관리 영역의 Lv.4 는 '체계적 실천'."""
     if behavior_score is None:
         return None
-    return level_label(round(float(behavior_score)))
+    return level_label(round(float(behavior_score)), chapter=chapter)
