@@ -352,7 +352,8 @@ def test_p4_leading_choice_includes_hogeun_and_lint_align_allows_tail():
     from tools import transcript_lint as tl
     assert is_leading_choice_question("대표님께 되물으셨는지, 팀원을 먼저 모으셨는지, 혹은 혼자 정리하셨는지요?")
     assert is_leading_choice_question("직접 하셨나요, 또는 맡기셨나요?") and not is_leading_choice_question("그때 무엇을 먼저 하셨어요?")
-    org = "조직관리를 '방향'이라고 하셨군요.\n\n저희는 조직관리를 '…'으로 봐요.\n· 비전 제시 및 공유\n· 전략적 사고\n· 변화관리(변화지향)\n· 혁신적 사고\n\n네 가지를 들어볼게요. 먼저 하나부터요.\n\n팀이 갈 방향을 어떻게 세우셨는지 보는 쪽인데요. 최근에 방향을 다시 잡으셨던 일이 있으셨어요? 작은 일이어도요."
+    # (2026-12-03 P23-5) 영역 시작 턴에는 하위역량 목록과 안내·다리 문장이 없다
+    org = "조직관리를 '방향'이라고 하셨군요.\n\n저희는 조직관리를 '…'으로 봐요.\n\n팀이 갈 방향을 어떻게 세우셨는지 보는 쪽인데요. 최근에 방향을 다시 잡으셨던 일이 있으셨어요? 작은 일이어도요."
     ok, reasons = tl.check_align_turn(org, "organization_management")
     assert ok, reasons
 

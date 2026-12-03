@@ -5,6 +5,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -89,10 +91,11 @@ def test_p23d_summary_issues_and_fixes():
     assert "plural" not in CR.summary_issues("리더님은 팀원들에게 초안과 검토를 나눠 맡기셨어요.",
                                              [_item(1, "episode", "개편 때 팀원마다 방식이 달랐습니다", "초안을 만드는 팀원과 검토하는 팀원의 역할을 나누고")],
                                              ["개편 때 팀원마다 방식이 달랐습니다. 초안을 만드는 팀원과 검토하는 팀원의 역할을 나누고 마감을 정했습니다."])
-    # ④ 리더가 쓰지 않은 낱말 — 명사만 본다(조사·'하다'를 뗀 것). 과거 꼴 용언·조사 없는 어절·숫자는 보지 않는다
-    assert CR.unsaid_nouns("리더님은 검사 범위 확대를 논의하셨고 기록을 다시 뽑으셨습니다.", " ".join(LEADER2)) == ["확대", "논의"]      # '범위'는 조사 없는 어절이라 보지 않는다
-    assert CR.unsaid_nouns("불량이 생겼을 때 검사 기록을 라인별로 다시 뽑으셨습니다.", " ".join(LEADER2)) == []
-    assert CR.summary_issues("리더님은 5월 납품 검사 기록을 라인별로 다시 뽑아 점검 범위를 넓히셨습니다. 올해 초에는 교대표를 새로 짜기로 정하셨습니다.", EPS2, LEADER2) == {"unsaid": ["범위"]}
+    # (P23-5 판정) '리더가 쓰지 않은 명사' 검사는 뺐다 — 낱말이 달라도 걸리지 않고, 다시 쓰기도 부르지 않는다
+    assert CR.summary_issues("리더님은 5월 납품 검사 기록을 라인별로 다시 뽑아 점검 범위를 넓히셨습니다. 올해 초에는 교대표를 새로 짜기로 정하셨습니다.", EPS2, LEADER2) == {}
+    assert not hasattr(CR, "unsaid_nouns") and "재료에 없는 낱말" not in inspect.getsource(CR._issue_note)
+    # (P23-5) 때·상황을 문장 앞에 두라는 줄
+    assert "때와 상황을 나타내는 낱말을 문장 앞에 둔다" in inspect.getsource(CR.render_close_summary)
 
 
 def test_p23d_render_close_summary_rewrites_once_then_fixes(monkeypatch):
@@ -116,27 +119,25 @@ def test_p23d_render_close_summary_rewrites_once_then_fixes(monkeypatch):
 
 
 # ── 3. 라포 말투 잔여 ──────────────────────────────────────────────────────────────────────────────────────
-def test_p23d_rapport_short_answer_is_not_echoed(monkeypatch):
+def test_p23d_rapport_short_answer_gets_fixed_receive():
+    """(P23-5 판정) 가벼운 대화 두 턴의 열 자 이하 답 — LLM 을 부르지 않고 고정 받는 말만 쓴다. 리더가 하지 않은 말을 담지 않는다."""
     from diag_project.services import coach_v2 as V
-    monkeypatch.delenv("FM_LLM_STUB", raising=False)
-    hist = [("model", "오늘 오전은 어떻게 보내셨습니까?"), ("user", "뭐 그럭저럭")]
-    # 한두 마디 답 + short_rule — 지시문에 한 줄이 들어가고, 그래도 '-군요'로 되받으면 짧은 한마디로 바꾼다(다시 쓰지 않는다)
-    llm = _LLM(["그럭저럭 보내고 계시는군요."])
-    out = asyncio.run(V.render_receive_s(llm, kind="rapport", history=hist, persona_name="Jessica", next_q="점심은 드셨습니까?", short_rule=True))
-    assert out == ("네.", "short") and len(llm.calls) == 1 and V.RAPPORT_SHORT_LINE.strip() in llm.calls[0]["system_instruction"]
-    # '-군요'가 아닌 받는 말은 그대로
-    llm = _LLM(["그런 오전도 있지요."])
-    assert asyncio.run(V.render_receive_s(llm, kind="rapport", history=hist, persona_name="Daniel", short_rule=True)) == ("그런 오전도 있지요.", "llm")
-    # 한두 마디가 아닌 답 · short_rule 을 걸지 않는 턴(담당 업무)은 종전대로 — 지시문 줄도 없다
-    long_hist = [("model", "오늘 오전은 어떻게 보내셨습니까?"), ("user", "오전 내내 협력사 세 곳과 연달아 통화했습니다")]
-    llm = _LLM(["통화가 이어진 오전이셨군요."])
-    assert asyncio.run(V.render_receive_s(llm, kind="rapport", history=long_hist, persona_name="Jessica", short_rule=True)) == ("통화가 이어진 오전이셨군요.", "llm")
-    assert V.RAPPORT_SHORT_LINE.strip() not in llm.calls[0]["system_instruction"]
-    role_hist = [("model", "평소 어떤 일을 맡고 계십니까?"), ("user", "구매팀장입니다")]
-    llm = _LLM(["구매팀을 맡고 계시는군요."])
-    assert asyncio.run(V.render_receive_s(llm, kind="rapport", history=role_hist, persona_name="Jessica")) == ("구매팀을 맡고 계시는군요.", "llm")
+    from diag_project.services import intro_messages as IM
+    for coach, pool in IM.RAPPORT_SHORT_RECEIVE.items():
+        assert 2 <= len(pool) <= 3 and pool[0] == "네." and all(len(x) <= 12 and "군요" not in x and "네요" not in x for x in pool), (coach, pool)
+    # 밋밋하다·바쁘다는 답에는 그런 날도 있다는 말, 그 밖에는 짧은 받기 — 바로 앞 턴과 같은 말로 시작하지 않는다
+    assert IM.rapport_short_receive("Daniel", "그냥 그래") == "그런 날도 있지요." and IM.rapport_short_receive("Jessica", "뭐 그럭저럭") == "그런 날도 있습니다."
+    assert IM.rapport_short_receive("Ella", "지금 좀 그런데") == "네." and IM.rapport_short_receive("Lucas", "국밥") == "네."
+    assert IM.rapport_short_receive("Ella", "국밥", "네. 점심은 드셨어요?") == "네, 알겠어요."
+    assert IM.rapport_short_receive("Daniel", "그냥 그래요", "그런 날도 있지요. 오전은 어떠셨습니까?") == "네."
     route = (ROOT / "diag_project" / "routes" / "diagnoses.py").read_text()
-    assert route.count("short_rule=True") == 2          # 가벼운 대화 두 턴에만 건다
+    assert route.count("short_rule=True") == 2 and '_tm["rapport_recv"] = "short_fixed"' in route      # 가벼운 대화 두 턴에만, 호출 없이
+    assert "_rcr_rs(_pn_rs) if _icq_rs(request.content) else _rsr_rs(_pn_rs, request.content, _prev_coach_text)" in route
+    # 받는 말 호출 쪽의 한두 마디 처리(P23-4)는 뺐다
+    assert not hasattr(V, "RAPPORT_SHORT_LINE") and "short_rule" not in inspect.signature(V.render_receive_s).parameters
+    # '보기에' → '보시기에'
+    for coach in ("Lucas", "Olivia"):
+        assert not any("보기에" in x for x in IM.DEFINITION_VARIANTS[coach]) and any("리더님이 보시기에" in x for x in IM.DEFINITION_VARIANTS[coach])
 
 
 def test_p23d_thanks_tail_after_notice_is_dropped():
@@ -181,12 +182,13 @@ def test_p23d_fixed_lines_for_other_case_request():
     src = (ROOT / "diag_project" / "routes" / "diagnoses.py").read_text()
     assert "'repeat_heard')} {_pline_rp(_pn_rp, 'repeat_other')}" in src
     assert '_ep.get("kind") == "sweep" and not _ep.get("repeat_asked") and _alt_none_r < 2' in src      # 훑기 질문당 1회 · 영역에서 두 번 없다고 했으면 청하지 않는다
-    assert '_alt_none_r = sum(1 for e in _all_eps_r if e.get("repeat_alt") == "none")' in src
+    assert '_alt_none_r = sum(1 for e in _all_eps_r if e.get("repeat_alt") in ("none", "same"))' in src      # (P23-5) 없다 + 같은 일을 또 말함
 
 
-def test_p23d_stub_route_other_case_request_flow(client, seed_data, monkeypatch):
+@pytest.mark.parametrize("first_reply", ["none", "same"])
+def test_p23d_stub_route_other_case_request_flow(client, seed_data, monkeypatch, first_reply):
     """실제 라우트(스텁)로 조직관리 한 영역 — 훑기 질문에 앞의 일을 다시 꺼내면 한 번 다른 사례를 청한다.
-    첫 훑기: 없다고 답함 → 그 일을 받아들이고 질문 하나 뒤에 닫는다. 둘째 훑기: 새 일을 말함 → 그 일로 간다(같은 일 기록 없음)."""
+    첫 훑기: 없다고 답함(또는 같은 일을 또 말함) → 그 일을 받아들이고 질문 하나 뒤에 닫는다. 둘째 훑기: 새 일을 말함 → 그 일로 간다(같은 일 기록 없음)."""
     import uuid
     from fastapi.testclient import TestClient  # noqa: F401
     monkeypatch.setenv("FM_LLM_STUB", "1")
@@ -214,7 +216,8 @@ def test_p23d_stub_route_other_case_request_flow(client, seed_data, monkeypatch)
     coach_text, queue, meta = start.json().get("coach_response_message") or "", list(ONBOARDING), {}
     first_story, n_sweep, asked_turns, log, reached_end = None, 0, [], [], False
     retold = ["아까 말씀드린 그 일에서요, 교육생 만족도가 낮게 나온 뒤에 제가 설문 의견을 정리해서 팀 회의에 가져갔습니다.",
-              "아까 말씀드린 그 일에서요, 강사분들과 이야기해서 교육 목표를 현장 적용 쪽으로 바꿨습니다."]
+              "아까 말씀드린 그 일에서요, 강사분들과 이야기해서 교육 목표를 현장 적용 쪽으로 바꿨습니다.",
+              "아까 말씀드린 그 일에서요, 설문 의견과 질의응답을 정리해 팀 회의에서 나눈 것이 전부입니다."]
     new_story = "재작년 겨울에 창고 배치도를 제가 새로 그려서 반장 세 사람에게 나눠 주고 일주일 동안 같이 옮겼습니다."
     for i in range(1, 60):
         instr = meta.get("instruction_used")
@@ -225,7 +228,7 @@ def test_p23d_stub_route_other_case_request_flow(client, seed_data, monkeypatch)
             u = retold[n_sweep - 1]                                              # 앞의 깊은 사례를 다른 말로 다시 꺼낸다(같은 답 붙여넣기가 아니다)
         elif instr == "NO_CASE_REFRAME" and n_sweep:
             asked_turns.append(coach_text)
-            u = "그 일 말고는 없습니다." if n_sweep == 1 else new_story
+            u = ("그 일 말고는 없습니다." if first_reply == "none" else retold[2]) if n_sweep == 1 else new_story
         else:
             u = asyncio.run(leader.answer(coach_text, chapter=meta.get("chapter"), instr=instr, target_sub=meta.get("target"),
                                           bei_state=meta.get("bei_state"), probe=meta.get("probe_type_used"), bei=meta.get("bei")))
@@ -256,11 +259,11 @@ def test_p23d_stub_route_other_case_request_flow(client, seed_data, monkeypatch)
     assert len(asked_turns) == 2 and all(t.strip() == f"{persona_line('Jessica', 'repeat_heard')} {persona_line('Jessica', 'repeat_other')}" for t in asked_turns), asked_turns
     one, two = sweeps
     # 첫 훑기 — 없다고 했다: 앞에서 꺼낸 그 일로 받아들였다(같은 일 기록은 원래 사례 1), 질문 하나 뒤에 닫혔다
-    assert one.get("repeat_asked") == 1 and one.get("repeat_alt") == "none" and str(one.get("repeat_of")) == "1" and one.get("status") in ("sweep_done", "no_case"), one
+    assert one.get("repeat_asked") == 1 and one.get("repeat_alt") == first_reply and str(one.get("repeat_of")) == "1" and one.get("status") in ("sweep_done", "no_case"), one
     assert int(one.get("leader_turns") or 0) <= 2
     # 둘째 훑기 — 새 일을 말했다: 같은 일 기록이 없고, 인용은 새 일의 말에서만 나왔다
     assert two.get("repeat_asked") == 1 and two.get("repeat_alt") == "new" and two.get("repeat_of") is None, two
     quotes = " ".join(((two.get("slots") or {}).get(k) or {}).get("quote") or "" for k in ("context", "action", "result"))
     assert "아까 말씀드린" not in quotes
     gl = [g for g in (store.get("guard_log") or []) if isinstance(g, dict)]
-    assert sum(1 for g in gl if g.get("repeat_ask")) == 2 and [g.get("repeat_alt") for g in gl if g.get("repeat_alt")] == ["none", "new"]
+    assert sum(1 for g in gl if g.get("repeat_ask")) == 2 and [g.get("repeat_alt") for g in gl if g.get("repeat_alt")] == [first_reply, "new"]

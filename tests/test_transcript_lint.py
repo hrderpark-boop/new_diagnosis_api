@@ -27,8 +27,10 @@ def _data(rows, coach="1"):
 
 
 ORG_LIST = "· 비전 제시 및 공유\n· 전략적 사고\n· 변화관리(변화지향)\n· 혁신적 사고\n"
-ALIGN_OK = ("조직관리를 '방향을 맞추는 일'이라고 하셨군요. 저희는 네 가지를 봅니다.\n"
-            + ORG_LIST + "\n먼저 방향을 세우고 사람을 모으는 쪽부터 볼게요.\n\n새로운 방향에 반신반의하는 팀원들을 설득하셨던 일, 최근에 있으셨어요?")
+# (2026-12-03 P23-5) 영역 시작 턴에는 하위역량 목록이 없다 — 받는 말 + 정의 한 문장 + 첫 사례 질문
+ALIGN_OK = ("조직관리를 '방향을 맞추는 일'이라고 하셨군요.\n\n저희는 조직관리를 '방향을 세우고 구성원을 움직이는 능력'으로 봐요."
+            "\n\n새로운 방향에 반신반의하는 팀원들을 설득하셨던 일, 최근에 있으셨어요?")
+ALIGN_LISTED = ALIGN_OK.replace("\n\n새로운", "\n" + ORG_LIST + "\n\n새로운")
 
 
 # ── 1. 사전 자동 추출 ─────────────────────────────────────────────────────────
@@ -92,9 +94,9 @@ def test_analyze_counts_leaks_per_turn(lex):
 def test_check_align_turn_pass_and_fail():
     ok, reasons = tl.check_align_turn(ALIGN_OK, "organization_management")
     assert ok, reasons
-    # (a) 하위역량 누락
-    ok, reasons = tl.check_align_turn(ALIGN_OK.replace("· 혁신적 사고\n", ""), "organization_management")
-    assert not ok and any("누락" in x and "혁신적 사고" in x for x in reasons)
+    # (a) 하위역량 목록이 남아 있음
+    ok, reasons = tl.check_align_turn(ALIGN_LISTED, "organization_management")
+    assert not ok and any("목록이 남아 있음" in x for x in reasons)
     # (b) 물음표 2개
     ok, reasons = tl.check_align_turn(ALIGN_OK.replace("하셨군요.", "하셨군요?"), "organization_management")
     assert not ok and any("앵커 질문 1개 아님" in x for x in reasons)
@@ -108,7 +110,7 @@ def test_analyze_align_summary(lex):
     rows = [_row(7, "user", "조직관리는 방향을 맞추는 일입니다.", instr="COMPETENCY_ALIGN"),
             _row(7, "model", ALIGN_OK, instr="COMPETENCY_ALIGN", probe="INCIDENT"),
             _row(8, "user", "네", instr="COMPETENCY_ALIGN"),
-            _row(8, "model", ALIGN_OK.replace("· 전략적 사고\n", ""), instr="COMPETENCY_ALIGN")]
+            _row(8, "model", ALIGN_LISTED, instr="COMPETENCY_ALIGN")]
     r = tl.analyze(_data(rows), lex)
     assert (r["align_pass"], r["align_total"]) == (1, 2)
     assert r["align"][1]["pass"] is False

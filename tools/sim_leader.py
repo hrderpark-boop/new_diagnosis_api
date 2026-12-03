@@ -84,7 +84,8 @@ class Leader:
     def pick_episode(self, chapter: str, target_sub: str | None, *, allow_reuse: bool = False) -> dict | None:
         """안 쓴 사례 중 겨냥 하위역량이 맞는 것 → (SWEEP 이면) 이미 말한 사례 중 맞는 것(다시 꺼냄) → 없는 항목이면 None → 안 쓴 아무 사례.
         (2026-11-05 s3) SWEEP 은 '아까 그 이야기에서' 결로 같은 사례의 행동을 다시 말하는 것이 실제 리더에 가깝다."""
-        cands = [e for e in self.p["episodes"] if e["chapter"] == chapter and e["id"] not in self.used]
+        # (2026-12-03 P23-5) alt_only 사례 — 여는 질문에는 꺼내지 않고, 코치가 '그 일 말고 다른 일'을 청한 턴(NO_CASE_REFRAME)에만 꺼낸다
+        cands = [e for e in self.p["episodes"] if e["chapter"] == chapter and e["id"] not in self.used and not e.get("alt_only")]
         if target_sub:
             hit = [e for e in cands if target_sub in e.get("subs", [])]
             if hit:
@@ -127,7 +128,16 @@ class Leader:
             return (self.p.get("onboarding") or {}).get("intro_reply", "네, 시작하겠습니다.")
         if instr in ("COMPETENCY_ASK", "DIAGNOSIS_CONFIRM") and chapter:
             return self.p["definitions"].get(chapter, "글쎄요, 팀이 잘 돌아가게 하는 일이요.")
+        if instr == "NO_CASE_REFRAME":
+            # (P23-5) 다른 사례를 청한 턴 — 지금 하위역량에 alt_only 사례가 있으면 그것을 새 일로 꺼낸다. 없으면 아래의 종전 길(없다고 하거나 같은 일을 또 말함)
+            _alt = next((e for e in self.p["episodes"] if e.get("alt_only") and e["chapter"] == (chapter or "") and e["id"] not in self.used
+                         and getattr(self, "_last_target", None) in e.get("subs", [])), None)
+            if _alt is not None:
+                self.start_episode(_alt)
+                self._no_case_open = False
+                return str(_alt.get("opening") or _alt.get("context"))
         if instr in ("COMPETENCY_ALIGN", "EPISODE_OPEN", "SWEEP_ANCHOR"):
+            self._last_target = target_sub
             ep = self.pick_episode(chapter or "", target_sub, allow_reuse=(instr == "SWEEP_ANCHOR"))
             reuse = ep is not None and ep["id"] in self.used
             self.start_episode(ep)

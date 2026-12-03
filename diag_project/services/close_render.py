@@ -337,44 +337,14 @@ def drop_result_clauses(text: str | None, *, formal: bool, people: list[str] | N
 #   ① 하기로 정한 일을 한 일로 씀     재료 줄에 '…기로 정했/했', '…겠다고 했'이 있는데 그 줄을 옮긴 요약 문장에 정했다는 말이 없다
 #   ② 두 사례를 한 문장에 이어 씀     재료 줄 수보다 문장이 적고 한 문장이 재료 두 줄에 걸친다
 #   ③ 한 사람을 여러 사람으로 씀      행동을 말한 리더 문장의 대상은 '한 팀원/그 팀원'인데 요약 문장은 '팀원들'
-#   ④ 리더가 쓰지 않은 낱말           요약의 명사(조사·'하다'를 뗀 것)의 앞 두 글자가 그 영역의 리더 발화 어디에도 없다
 #   걸리면 까닭을 넘겨 한 번 다시 쓰게 하고(render_close_summary), 그래도 남으면 ①은 그 문장을 재료 문장의 인용으로 바꾸고 ②는 절 경계에서 두 문장으로 나누고
-#   ③은 '팀원들'을 '팀원'으로 고친다. ④는 다시 쓰기 한 번까지만 — 남아도 지우지 않는다(문장이 깨진다).
+#   ③은 '팀원들'을 '팀원'으로 고친다.
+#   (P23-5 판정) '리더가 쓰지 않은 명사' 검사는 뺐다 — 뜻이 같은 바꿔 쓰기('지연', '불참')에도 걸려 다시 쓰기를 불렀고, 그 다시 쓰기가 더 큰 어긋남
+#   ('연락을 해 왔다' → '연락이 끊긴')을 만들었다(P23-4 재생성 Ella 성과관리).
 _DECIDED_RE = re.compile(r"기로\s*(?:정했|정하|했|하였|한|결정)|겠다고\s*(?:했|말했|하였)")
 _DECIDED_KEPT_RE = re.compile(r"기로|정하[셨시]|정했|하겠다고|결정하")
 _ONE_PERSON_RE = re.compile(r"(?:한|그|해당)\s?팀원(?!들)")
 _MANY_PEOPLE_RE = re.compile(r"팀원들")
-_NOUN_JOSA_RE = re.compile(r"(에서는|으로는|에게는|에서|으로|에게|한테|까지|부터|처럼|보다|이라는|라는|이랑|이나|께서|은|는|이|가|을|를|의|에|로|과|와|도|만|께)$")
-_NOUN_HADA_RE = re.compile(r"(하셨|하시|하신|하실|하며|하고|해서|하여|해|했|한|할|하는|하기|되|된|돼|시키)[가-힣]*$")
-_NOUN_STOP = {"리더님", "리더", "그대", "때문", "이것", "그것", "무엇", "누구", "여기", "거기", "하나", "모두", "각자", "서로", "우리", "이후", "이전", "다음", "처음", "마지막",
-              "사례", "이야기", "가지", "정도", "동안", "가운데", "과정"}
-
-
-def summary_nouns(text: str | None) -> list[str]:
-    """요약 글의 명사 후보 — 조사가 붙은 어절에서 조사를 뗀 것, '○○하다/되다' 꼴에서 '하다'를 뗀 것(두 글자 이상). 조사 없는 어절·숫자가 든 어절은 보지 않는다."""
-    out: list[str] = []
-    for tok in re.split(r"[^가-힣A-Za-z0-9%]+", text or ""):
-        if len(tok) < 3 or not re.fullmatch(r"[가-힣]+", tok) or tok.endswith("기로"):          # '짜기로', '맡기로' — 용언이다
-            continue
-        m = _NOUN_HADA_RE.search(tok)
-        base = tok[:m.start()] if (m and m.start() >= 2) else None
-        if base is None:
-            b2 = _NOUN_JOSA_RE.sub("", tok)
-            b2 = _NOUN_JOSA_RE.sub("", b2) if b2 != tok else b2          # 조사 두 겹('초에는', '팀에서도')
-            base = b2 if b2 != tok else None
-        if base and jong_of(base[-1]) == JONG_SS:
-            continue                                   # '생겼을', '놓쳤던' — 과거 꼴 용언이다
-        if base and len(base) >= 2 and base not in _NOUN_STOP and base not in out:
-            out.append(base)
-    return out
-
-
-def unsaid_nouns(summary: str | None, said: str | None) -> list[str]:
-    """요약의 명사 후보 가운데 앞 두 글자가 리더가 한 말(said) 어디에도 없는 것."""
-    src = said or ""
-    return [n for n in summary_nouns(summary) if n[:2] not in src]
-
-
 def _line_of(sentence: str, eps: list[dict]) -> list[int]:
     """이 문장이 옮긴 재료 줄(내용 어절이 둘 이상 겹치는 줄, 많이 겹치는 순)."""
     sc = _chunks_of(sentence)
@@ -404,7 +374,7 @@ def _source_sentence(quote: str | None, leader_texts: list[str] | None) -> str:
 
 
 def summary_issues(text: str | None, eps: list[dict] | None, leader_texts: list[str] | None = None) -> dict:
-    """요약의 사실성 검사 — {"decided": [문장 번호…], "joined": [문장 번호…], "plural": [문장 번호…], "unsaid": [낱말…]}(빈 항목은 넣지 않는다)."""
+    """요약의 사실성 검사 — {"decided": [문장 번호…], "joined": [문장 번호…], "plural": [문장 번호…]}(빈 항목은 넣지 않는다)."""
     sents = [x.strip() for x in split_sentences(text or "") if x.strip()]
     eps = list(eps or [])
     out: dict = {}
@@ -419,10 +389,6 @@ def summary_issues(text: str | None, eps: list[dict] | None, leader_texts: list[
                 out.setdefault("plural", []).append(i)
         if len(sents) < min(len(eps), CLOSE_MAX_CASES) and len(lines) >= 2:
             out.setdefault("joined", []).append(i)
-    said = " ".join(leader_texts or []) or " ".join((e.get(k) or "") for e in eps for k in ("context", "action", "result"))
-    un = unsaid_nouns(text, said)
-    if un:
-        out["unsaid"] = un
     return out
 
 
@@ -435,8 +401,6 @@ def _issue_note(issues: dict) -> str:
         notes.append("재료 두 줄을 한 문장에 이어 썼다. 줄마다 한 문장씩 끊어 쓴다.")
     if issues.get("plural"):
         notes.append("리더가 한 사람에게 한 일을 여러 사람에게 한 일로 적었다. 한 사람으로 쓴다.")
-    if issues.get("unsaid"):
-        notes.append("재료에 없는 낱말(" + ", ".join(issues["unsaid"][:5]) + ")을 썼다. 리더가 쓴 낱말로 바꾼다.")
     return " ".join(notes)
 
 
@@ -538,6 +502,8 @@ async def render_close_summary(llm, *, episodes: list[dict], persona_name: str |
         f"[규칙]\n- 아래 이야기들을 {n_span}으로. 어떻게 썼는지 설명하지 말고 문장만 쓴다.\n"
         # (2026-12-03 P23-3) 재료는 같은 일을 한 줄로 합쳐 최대 세 줄로 온다 — 한 줄이 한 문장
         "- 재료의 한 줄이 한 가지 일이다. 한 줄은 한 문장으로만 쓰고, 같은 일을 두 문장에 나눠 쓰지 않는다.\n"
+        # (2026-12-03 P23-5) 둘째 문장에 때가 빠져 '다음 날'의 기준이 없었다(P23-4 재생성 Daniel 성과관리)
+        "- 문장마다 그 줄의 때와 상황을 나타내는 낱말을 문장 앞에 둔다.\n"
         f"- 요약에는 리더가 직접 한 일 {n_do} 가지만 쓴다. 언제 무엇을 했는지를, 리더가 쓴 말을 살려 쓴다(존댓말). 재료에 행동이 없는 이야기는 그때 상황만 쓴다.\n"
         # (P23-3) p23d: '복원하기로 정했다'가 '복원하셨습니다'로, 리더가 수치만 말한 것이 '낮은 이수율'로, 재료 밖에서는 뜻이 없는 '관련 과정'이 그대로 나갔다
         "- 한 일은 과거 사실로 쓴다. 하기로 정한 일, 하겠다고 한 일은 이미 한 일로 바꿔 쓰지 않는다 — 정했다고 적힌 것은 정했다고 쓴다.\n"

@@ -1606,7 +1606,8 @@ async def _submit_message_phase3a(
                         _tm["repeat_case"] = {"of": _rep_tag, "added": len(_added_r), "new": sum(1 for x in _added_r if x.get("new"))}
                         # (2026-12-03 P23-4 B안) 훑기 질문의 답이 같은 일이면 한 번만 다른 사례를 청한다(훑기 질문당 1회). 이 영역에서 리더가 이미 두 번
                         #   없다고 했으면 청하지 않고 바로 받아들인다. 깊은 사례 자리는 종전(P18)대로 받아들인다.
-                        _alt_none_r = sum(1 for e in _all_eps_r if e.get("repeat_alt") == "none")
+                        #   (P23-5 판정) 두 번에는 '없다'와 '같은 일을 또 말함'을 함께 센다.
+                        _alt_none_r = sum(1 for e in _all_eps_r if e.get("repeat_alt") in ("none", "same"))
                         if _v2_on and _ep.get("kind") == "sweep" and not _ep.get("repeat_asked") and _alt_none_r < 2:
                             _ep["repeat_asked"] = 1
                             _ep["repeat_first"] = _rep_tag
@@ -2083,11 +2084,22 @@ async def _submit_message_phase3a(
         from diag_project.prompts.phase3a.layer3_state import is_consent_only as _co_rs
         if not _cv2.sonnet() or _co_rs(request.content):
             return None
+        # (2026-12-03 P23-4 → P23-5) 가벼운 대화 두 턴의 한두 마디 답(열 자 이하) — LLM 을 부르지 않고 고정 받는 말만 쓴다(리더가 하지 않은 말을 담지 않는다).
+        #   되물은 답('왜요?')은 되물음에 답하는 고정 문구로 받는다. 담당 업무를 받는 턴에는 걸지 않는다('영업팀장입니다'는 받을 말이 있다).
+        if short_rule:
+            from diag_project.services.input_anomaly import SMALLTALK_SHORT_CHARS as _ssc_rs
+            if len(re.sub(r"[\s.,!?~…ㅎㅋ^]+", "", request.content or "")) <= _ssc_rs:
+                from diag_project.services.intro_messages import rapport_counter_reply as _rcr_rs, rapport_short_receive as _rsr_rs
+                from diag_project.services.turn_checks import is_counter_question as _icq_rs
+                _pn_rs = (state.get("coach_persona") or {}).get("name")
+                _fx_rs = _rcr_rs(_pn_rs) if _icq_rs(request.content) else _rsr_rs(_pn_rs, request.content, _prev_coach_text)
+                _tm["rapport_recv"] = "short_fixed"
+                return f"{_fx_rs} {next_q}"
         _h_rs = [("model" if (m.role == MessageRole.MODEL or m.role == "model") else "user", m.content or "") for m in history_messages]
         if not _h_rs or _h_rs[-1] != ("user", request.content or ""):
             _h_rs.append(("user", request.content or ""))
         _txt_rs, _how_rs = await _cv2.render_receive_s(llm, kind="rapport", history=_h_rs, persona_name=(state.get("coach_persona") or {}).get("name"),
-                                                       next_q=next_q, trace=_call_drops, short_rule=short_rule)
+                                                       next_q=next_q, trace=_call_drops)
         _tm["rapport_recv"] = f"sonnet:{_how_rs}"
         return f"{_txt_rs} {next_q}" if _txt_rs else None
 

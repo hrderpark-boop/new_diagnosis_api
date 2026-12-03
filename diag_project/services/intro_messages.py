@@ -96,7 +96,7 @@ DEFINITION_VARIANTS: dict[str, list[str]] = {
     "Jessica": ["{cn_eul} 리더님은 어떤 일이라고 생각하십니까?", "리더님이 보시기에 {cn_eun} 무엇을 하는 일입니까?",
                 "{cn_eul} 리더님 말로 설명하신다면 어떻게 말씀하시겠습니까?", "리더님 팀에서 {cn_iga} 잘 된다는 것은 어떤 모습이라고 생각하십니까?",
                 "리더님께 {cn_eun} 어떤 의미입니까?"],
-    "Olivia": ["{cn_eul} 리더님은 어떤 일이라고 생각하세요?", "리더님이 보기에 {cn_eun} 무엇을 하는 일인가요?",
+    "Olivia": ["{cn_eul} 리더님은 어떤 일이라고 생각하세요?", "리더님이 보시기에 {cn_eun} 무엇을 하는 일인가요?",      # (P23-5) '보기에' → '보시기에'
                "{cn_eul} 리더님 말로 설명한다면 어떻게 말씀하시겠어요?", "리더님 팀에서 {cn_iga} 잘 된다는 건 어떤 모습이라고 생각하세요?",
                "리더님에게 {cn_eun} 어떤 의미예요?"],
     "Daniel": ["{cn_eul} 리더님께서는 어떤 일이라고 생각하십니까?", "리더님께서 보시기에 {cn_eun} 무엇을 하는 일입니까?",
@@ -105,7 +105,7 @@ DEFINITION_VARIANTS: dict[str, list[str]] = {
     "Michael": ["{cn_eul} 리더님은 어떤 일이라고 생각하세요?", "리더님이 보시기에 {cn_eun} 무엇을 하는 일인가요?",
                 "{cn_eul} 리더님 말로 설명하신다면 어떻게 말씀하시겠어요?", "리더님 팀에서 {cn_iga} 잘 된다는 건 어떤 모습이라고 생각하세요?",
                 "리더님께 {cn_eun} 어떤 의미인가요?"],
-    "Lucas": ["{cn_eul} 리더님은 어떤 일이라고 생각하십니까?", "리더님이 보기에 {cn_eun} 무엇을 하는 일입니까?",
+    "Lucas": ["{cn_eul} 리더님은 어떤 일이라고 생각하십니까?", "리더님이 보시기에 {cn_eun} 무엇을 하는 일입니까?",      # (P23-5) '보기에' → '보시기에'
               "{cn_eul} 리더님 말로 설명하면 어떻게 됩니까?", "리더님 팀에서 {cn_iga} 잘 된다는 것은 어떤 모습입니까?",
               "리더님에게 {cn_eun} 어떤 의미입니까?"],
 }
@@ -449,6 +449,28 @@ def role_echo_receive(persona_name: str | None, answer: str | None) -> str | Non
     if not t or len(t) > ROLE_ECHO_MAX_CHARS or "\n" in (answer or ""):
         return None
     return f"{t}, {ROLE_ECHO_TAIL[persona_key(persona_name)]}"
+
+
+# (2026-12-03 P23-5) 가벼운 대화 두 턴의 한두 마디 답(열 자 이하) — LLM 을 부르지 않고 고정 받는 말만 쓴다. 리더가 하지 않은 말을 담지 않는다
+#   (P23-4 재실행: '그냥 그래'에 Jessica '바쁜 하루를 보내고 계신 모양입니다.'). [받는 말 1, 받는 말 2, 밋밋하다는 답에 쓰는 말].
+RAPPORT_SHORT_RECEIVE: dict[str, list[str]] = {
+    "Ella": ["네.", "네, 알겠어요.", "그런 날도 있죠."],
+    "Jessica": ["네.", "네, 알겠습니다.", "그런 날도 있습니다."],
+    "Olivia": ["네.", "네, 알겠어요.", "그런 날도 있죠."],
+    "Daniel": ["네.", "네, 알겠습니다.", "그런 날도 있지요."],
+    "Michael": ["네.", "네, 알겠어요.", "그런 날도 있죠."],
+    "Lucas": ["네.", "알겠습니다.", "그런 날도 있죠."],
+}
+_FLAT_MOOD_RE = re.compile(r"그냥|그럭저럭|그저\s*그|별로|나른|피곤|힘들|정신없|바쁘|바빠|쏘쏘|무난|똑같")
+
+
+def rapport_short_receive(persona_name: str | None, answer: str | None, prev_coach_text: str | None = None) -> str:
+    """한두 마디 답에 붙이는 고정 받는 말 — 답이 밋밋하다·바쁘다는 뜻이면 그런 날도 있다는 말, 아니면 짧은 받기(바로 앞 코치 턴이 같은 말로 시작했으면 다른 것)."""
+    pool = RAPPORT_SHORT_RECEIVE.get(persona_key(persona_name)) or RAPPORT_SHORT_RECEIVE["Ella"]
+    prev = (prev_coach_text or "").lstrip()
+    if _FLAT_MOOD_RE.search(answer or "") and not prev.startswith(pool[2]):
+        return pool[2]
+    return pool[1] if prev.startswith(pool[0]) else pool[0]
 
 
 def role_fixed_receive(persona_name: str | None) -> str:

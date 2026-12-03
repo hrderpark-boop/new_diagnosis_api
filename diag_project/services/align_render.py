@@ -167,23 +167,22 @@ def render_align(
         phrase = definition_quote(chapter, user_text)
         recv = ([fixed_receive] if fixed_receive
                 else ([persona_line(persona_name, "align_receive_quote", quote_rago=f"'{phrase}'{_rago(phrase)}")] if phrase else []))
+    # (2026-12-03 P23-5) 하위역량 목록('· …')과 '○ 가지 모두 … 하나씩' 안내·다리 문장을 뺐다 — 받는 말 + 영역 이름과 정의 한 문장 + 첫 사례 질문.
+    #   sub_names · variant 는 받는 말 정리와 호출부 호환을 위해 받기만 한다.
     parts = [
         " ".join(recv),
-        definition_sentence(chapter, persona_name) + "\n" + "\n".join(f"· {n}" for n in sub_names),
-        guide_sentence(len(sub_names), persona_name, variant) + " " + align_open_line(persona_name, variant),
+        definition_sentence(chapter, persona_name),
         (anchor or "").strip(),
     ]
     return "\n\n".join(p for p in parts if p.strip())
 
 
 def align_shape_ok(text: str, sub_names: list[str]) -> tuple[bool, list[str]]:
-    """린트와 같은 기준의 자가 점검: 목록 전부·끝이 질문 1개·확인 질문 아님. (통과 여부, 사유)"""
+    """린트와 같은 기준의 자가 점검: 하위역량 목록 없음(P23-5)·끝이 질문 1개·확인 질문 아님. (통과 여부, 사유)"""
     reasons: list[str] = []
     lines = [l.strip() for l in (text or "").split("\n")]
-    listed = {l[1:].strip() for l in lines if l.startswith("·")}
-    missing = [n for n in sub_names if n not in listed]
-    if missing:
-        reasons.append(f"목록 누락: {missing}")
+    if any(l.startswith("·") for l in lines):
+        reasons.append("목록이 남아 있음")
     # (2026-11-04 P3-4 2차) Michael 요청형 앵커('…하나만 들려주세요.')는 물음표가 없다 — 질문 문장 수(is_question)로 센다.
     _nq = count_questions(text)
     if _nq != 1:

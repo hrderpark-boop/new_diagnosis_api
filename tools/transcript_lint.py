@@ -133,18 +133,11 @@ def check_align_turn(text: str, chapter: str | None) -> tuple[bool, list[str]]:
     """ALIGN 턴 3항목 검사. (PASS 여부, 사유 목록)"""
     reasons: list[str] = []
     names = indicator_names(chapter)
-    items = [norm_sentence(i) for i in _align_list_items(text)]
+    # (2026-12-03 P23-5) 영역 시작 턴에는 하위역량 목록을 내지 않는다 — 종전의 '목록 전부' 검사를 '목록 없음'으로 바꿨다
     if not names:
         reasons.append(f"챕터 미확인({chapter})")
-    else:
-        missing = []
-        for n in names:
-            nn = norm_sentence(n)
-            base = norm_sentence(n.split("(")[0])
-            if not any(it == nn or it == base or (len(it) >= 2 and nn.startswith(it)) for it in items):
-                missing.append(n)
-        if missing:
-            reasons.append("하위역량 누락: " + ", ".join(missing))
+    elif _align_list_items(text):
+        reasons.append("하위역량 목록이 남아 있음")
     sents = split_sentences(text)
     last = sents[-1].strip() if sents else ""
     n_q = count_questions(text)

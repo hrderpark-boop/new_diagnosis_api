@@ -1292,15 +1292,8 @@ def _formal_line(persona_name: str | None) -> bool:
     return line_register(persona_name) == "formal"
 
 
-# (2026-12-03 P23-4) 라포의 한두 마디 답('그냥 그래') — 그 말을 되받아 '-군요'로 맺지 않는다(p23r Jessica: '그렇게 보내고 계시는군요.').
-#   이 줄은 리더의 답이 한두 마디일 때만 넣는다. 그래도 '-군요'로 맺으면 받는 말을 짧은 한마디로 바꾼다(render_receive_s).
-RAPPORT_SHORT_LINE = "- 리더의 답이 한두 마디뿐이다. 그 말을 되받아 알아차렸다는 꼴로 맺지 않는다. 짧게 받거나, 상황을 헤아리는 한마디만 쓴다.\n"
-RAPPORT_SHORT_RECV = "네."
-
-
 def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False, prior: bool = False,
-                   tail_levels: bool = False, spread: bool = False, tail_spread: bool = False, spread_ops: str = "", plan: str | None = None,
-                   short_answer: bool = False) -> str:
+                   tail_levels: bool = False, spread: bool = False, tail_spread: bool = False, spread_ops: str = "", plan: str | None = None) -> str:
     """plan — (P22-A1) 이 턴에서 팀 밖(확산)을 어떻게 다룰지(spread_plan 의 결과). 넘기지 않으면 종전 표지(spread · tail_spread · spread_ops)에서 옮긴다.
     P16-3 실험의 지시문 — kind 'mid' | 'wrap' | 'rapport' | 'align'. 닫음 표지를 쓰는 길은 사례 중간 턴에서 can_close 일 때만 열어 준다(P16-2 조건 그대로)."""
     from diag_project.services.persona_register import register_hint, register_of
@@ -1314,7 +1307,6 @@ def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = Fal
             # (P22-A1) 팀 밖(확산)을 어떻게 다룰지 — 사례 중간·마무리 턴에만
             + (_plan_line(plan, kind, tail) if kind in ("mid", "wrap") else "")
             # (P23-3) 받는 말 두 자리(라포·영역 정의)는 합쇼체 줄의 세 코치에게 '-시군요' 꼴을 열어 준다. 사례 턴은 종전대로 합쇼체로 맺는다
-            + (RAPPORT_SHORT_LINE if (kind == "rapport" and short_answer) else "")
             + (RECV_SOFT_LINE if (kind in ("rapport", "align") and _formal_line(persona_name))
                else FORMAL_RECV_LINE if (kind in ("mid", "wrap") and register_of(persona_name) == "formal") else ""))
     return S_COMMON + body + f"\n[말투] {register_hint(persona_name)} 리더를 부를 때는 '리더님'이라고만 한다."
@@ -1567,7 +1559,7 @@ def _receive_check_s(sentence: str, persona_name: str | None, leader_texts: list
 
 
 async def render_receive_s(llm, *, kind: str, history: list[tuple[str, str]], persona_name: str | None, next_q: str | None = None,
-                           trace: list | None = None, short_rule: bool = False) -> tuple[str | None, str]:
+                           trace: list | None = None) -> tuple[str | None, str]:
     """(P16-4) Sonnet 이 쓰는 받는 말 — kind 'rapport'(본론 전의 가벼운 대화, 뒤에 고정 질문 next_q 가 붙는다) | 'align'(영역 정의 답).
     (받는 말 | None, 기록 'llm' | 'llm_retry' | 'stub' | 'skip:empty' | 'miss:<사유>'). 모델이 질문을 덧붙였으면 받는 말만 남긴다.
     확인(빈 문장·말투·누설·'저희')에서 떨어지면 사유를 넘겨 한 번 다시 쓰고, 그래도 떨어지면 None(호출자가 종전의 받는 말을 쓴다)."""
@@ -1578,10 +1570,7 @@ async def render_receive_s(llm, *, kind: str, history: list[tuple[str, str]], pe
         return None, "stub"
     if llm is None:
         return None, "miss:no_llm"
-    # (P23-4) short_rule — 가벼운 대화의 한두 마디 답(열 자 이하)에는 그 말을 되받는 '-군요'를 쓰지 않는다(담당 업무를 받는 턴에는 걸지 않는다)
-    from diag_project.services.input_anomaly import SMALLTALK_SHORT_CHARS
-    short = bool(short_rule) and kind == "rapport" and len(re.sub(r"[\s.,!?~…ㅎㅋ^]+", "", leader_texts[-1] or "")) <= SMALLTALK_SHORT_CHARS
-    system = build_system_s(kind, persona_name, short_answer=short)
+    system = build_system_s(kind, persona_name)
     why, note = "empty", None
     for attempt in (0, 1):
         try:
@@ -1598,8 +1587,6 @@ async def render_receive_s(llm, *, kind: str, history: list[tuple[str, str]], pe
         s = fit_register(persona_name, s, keep_gunyo=True)      # (P22-A5 → P23-3) 받는 말 자리 — '-군요'는 그대로, '-네요'만 합쇼체로
         if _formal_line(persona_name):
             s = soften_assert(s)                # (P23-3) 단정 꼴 → '-군요' 꼴(표에 있는 끝만)
-        if short and any(_GUNYO_END_RE.search(x.strip()) for x in split_sentences(s) if x.strip()):
-            return RAPPORT_SHORT_RECV, "short"          # 한두 마디 답을 '-군요'로 되받았다 — 짧은 한마디로 받는다(다시 쓰지 않는다)
         why = _receive_check_s(s, persona_name, leader_texts)
         if why == "ok" and _formal_line(persona_name) and recv_assert(s):
             why = "assert"
