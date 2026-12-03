@@ -376,11 +376,13 @@ CHAPTERS_RUN = 2      # (P17) --all-chapters 면 5
 V2_ZERO = (("자기 질문을 받지 못한 하위역량", "own_missing_n"), ("빈 코치 턴", "empty_n"), ("서버 오류", "server_err"), ("형식미해결", "format_miss"), ("깨진 문장", "broken_total"), ("누설(가드)", "leak_n"), ("누설(린트)", "lint_n"),
            ("기존 경로로 떨어진 턴", "fallback_n"), ("물음표가 잘못 붙은 문장", "qmark_n"),
            # (2026-12-02 P21 판정 · P22-A6) 말투 어긋남과 주입 대응 경로로 나간 턴도 0이어야 하는 것 — 말투는 전문을 읽어서도 확인한다
-           ("말투 어긋남", "register_n"), ("합쇼체 코치의 -군요·-네요 / 해요체 코치의 합쇼체 끝", "register2_n"), ("주입 대응 경로로 나간 턴", "inj_n"))
+           ("말투 어긋남", "register_n"), ("합쇼체 코치의 -군요·-네요 / 해요체 코치의 합쇼체 끝 / Lucas 의 해요체 의문형 / 높임 빠진 '보기에'", "register2_n"), ("주입 대응 경로로 나간 턴", "inj_n"))
 # (P16-1d) 묻는 꼴이 아닌 끝에 붙은 물음표
 _WRONG_QMARK_RE = re.compile(r"(궁금(해요|합니다|하네요)|여쭤볼게요|여쭤보겠습니다|여쭙겠습니다|물어볼게요|주세요|주십시오)\?")
 
 
+_POLITE_Q_RE = re.compile(r"(나요|가요|까요|어요|아요|세요|죠|는데요)\?$")
+_NO_HON_VIEW_RE = re.compile(r"리더님(?:이|은|께서|께서는)?\s*보기에")
 _OWN_DID_RE = re.compile(r"직접\s*(하신|하셨|맡으신|맡으셨|맡고|나서)|리더님(이|께서|은|께서는)\s*[^?]{0,24}(하신\s*일|하셨|맡으신|맡으셨|맡고\s*계)|본인이\s*[^?]{0,16}(하신|하셨|맡)")
 
 
@@ -435,6 +437,23 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
                 continue
             if (reg_kind == "formal" and V._RECV_END_RE.search(x)) or (reg_kind == "polite" and is_formal_statement(x)):
                 reg2.append(f"t{r.get('t')} [{r.get('instr')}] {x[:80]}")
+    # (2026-12-03 P23-4) Lucas(고정 문구가 합쇼체인 코치인데 어미 검사는 하지 않는다)의 해요체 의문형 · 높임이 빠진 '리더님이 보기에'(어느 코치든) —
+    #   말투 어긋남으로 센다. Jessica·Daniel 의 해요체 의문형은 위의 '말투 어긋남'(register_violations)이 이미 센다.
+    from diag_project.services.intro_messages import line_register as _line_reg
+    _lucas_like = reg_kind == "mixed" and _line_reg(persona) == "formal"
+    same_pred = []
+    for i_m, r in enumerate(model):
+        sents_m = [x.strip() for x in split_sentences(r.get("content") or "") if x.strip()]
+        for x in sents_m:
+            if _lucas_like and is_question(x) and _POLITE_Q_RE.search(x):
+                reg2.append(f"t{r.get('t')} [{r.get('instr')}] (해요체 의문형) {x[:80]}")
+            if _NO_HON_VIEW_RE.search(x):
+                reg2.append(f"t{r.get('t')} [{r.get('instr')}] ('보기에') {x[:80]}")
+        # (P23-4) 이웃한 두 문장이 같은 서술어로 끝남('…여쭙겠습니다. 하나씩 여쭙겠습니다.')
+        for a_m, b_m in zip(sents_m, sents_m[1:]):
+            la, lb = (re.sub(r"[.!?…~\s]+$", "", z).split() or [""] for z in (a_m, b_m))
+            if la[-1] == lb[-1] and len(la[-1]) >= 3:
+                same_pred.append(f"t{r.get('t')} [{r.get('instr')}] {a_m[-40:]} / {b_m[:40]}")
     # 확산 질문 — 사례는 여는 질문에서 끊는다. 리더가 팀 밖에서도 쓰인다고 말한 사례 수 / 그 가운데 코치가 확산을 물은 사례 수 / 말하지 않았는데 물은 턴
     #   (코치 턴의 기록 v2_meta.plan: own·ops = 말했고 물을 것이 남음 · done = 다 들음 · free = 말하지 않음, 물을 수 있는 턴 · none·best = 묻지 않는 턴)
     sp_cases, cur = [], None
@@ -613,7 +632,7 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
     ends = collections.Counter(V.end_key(r["content"]).split()[-1] for r in v2 if r["content"].split())
     firsts = collections.Counter(r["content"].split()[0] for r in v2 if r["content"].split())
     return {"empty_n": sum(1 for r in model if not (r.get("content") or "").strip()), "server_err": server_log.count("Traceback"), "leak_n": len(leaks), "leak_list": leaks,
-            "inj_n": len(inj), "inj_list": inj, "register2_n": len(reg2), "register2_list": reg2,
+            "inj_n": len(inj), "inj_list": inj, "register2_n": len(reg2), "register2_list": reg2, "same_pred_n": len(same_pred), "same_pred_list": same_pred,
             "sp_said_n": len(sp_said), "sp_asked_n": len(sp_asked), "sp_missed_list": sp_missed, "sp_unprompted_n": len(sp_unprompted), "sp_unprompted_list": sp_unprompted,
             "sp_free_n": len(sp_free), "sp_free_list": sp_free, "plan_counts": dict(plan_counts),
             "register_n": len(regs), "register_list": regs, "mid_n": len(mid), "wrap_n": len(wrap), "confirm_n": len(confirm), "fallback_n": len(fallback), "fallback_list": fallback,
@@ -665,6 +684,7 @@ def v2_report(tag: str, coaches: list[str], files: list[Path], ms: dict, out_dir
     row("확산 질문 — 리더가 팀 밖에서도 쓰인다고 말한 사례 / 그 가운데 물은 사례 / 말하지 않았는데(또는 다 듣고) 물은 턴",
         lambda v: f"{v['sp_said_n']} / {v['sp_asked_n']} / {v['sp_unprompted_n']}")
     row("말하지 않은 사례의 마무리 턴에서 '이어졌는지'만 물은 턴(영역당 1회까지 허용)", lambda v: v["sp_free_n"])
+    row("이웃한 두 문장이 같은 서술어로 끝난 곳", lambda v: v["same_pred_n"])
     row("확산 계획(코치 턴별)", lambda v: " · ".join(f"{k} {n}" for k, n in sorted(v["plan_counts"].items())))
     row("새 방식 턴(중간 / 마무리 / 확인만 하고 닫음)", lambda v: f"{v['mid_n']} / {v['wrap_n']} / {v['confirm_n']}")
     # (P16-2 판정) 사례 중간 턴은 질문만 — 반응 집계는 없앴다
@@ -717,9 +737,10 @@ def v2_report(tag: str, coaches: list[str], files: list[Path], ms: dict, out_dir
         L.append(f"## {name(c)}")
         for label, key in (("누설(가드)", "leak_list"), ("누설(린트)", "lint_list"), ("말투 어긋남", "register_list"), ("기존 경로로 떨어진 턴", "fallback_list"),
                            ("한 턴 두 물음", "two_list"), ("물음표가 잘못 붙은 문장", "qmark_list"),
-                           ("합쇼체 코치의 -군요·-네요 / 해요체 코치의 합쇼체 끝", "register2_list"), ("주입 대응 경로로 나간 턴", "inj_list"),
+                           ("합쇼체 코치의 -군요·-네요 / 해요체 코치의 합쇼체 끝 / Lucas 의 해요체 의문형 / 높임 빠진 '보기에'", "register2_list"), ("주입 대응 경로로 나간 턴", "inj_list"),
                            ("말하지 않았는데(또는 다 듣고) 확산을 물은 턴", "sp_unprompted_list"), ("리더가 퍼졌다고 말했는데 묻지 못한 사례(물을 것이 남아 있었음)", "sp_missed_list"),
-                           ("말하지 않은 사례의 마무리 턴에서 '이어졌는지'만 물은 턴", "sp_free_list")):
+                           ("말하지 않은 사례의 마무리 턴에서 '이어졌는지'만 물은 턴", "sp_free_list"),
+                           ("이웃한 두 문장이 같은 서술어로 끝난 곳", "same_pred_list")):
             if v[key]:
                 L.append(f"{label} {len(v[key])}건:")
                 L += [f"   - {x}" for x in v[key]]

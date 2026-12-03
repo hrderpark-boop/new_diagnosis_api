@@ -112,3 +112,57 @@ def test_p23d_render_close_summary_rewrites_once_then_fixes(monkeypatch):
     assert asyncio.run(CR.render_close_summary(llm, episodes=EPS2, persona_name="Jessica", leader_texts=LEADER2))[0] == good and len(llm.calls) == 1
     route = (ROOT / "diag_project" / "routes" / "diagnoses.py").read_text()
     assert "leader_texts=_lead_c, info=_cs_info" in route
+
+
+# ── 3. 라포 말투 잔여 ──────────────────────────────────────────────────────────────────────────────────────
+def test_p23d_rapport_short_answer_is_not_echoed(monkeypatch):
+    from diag_project.services import coach_v2 as V
+    monkeypatch.delenv("FM_LLM_STUB", raising=False)
+    hist = [("model", "오늘 오전은 어떻게 보내셨습니까?"), ("user", "뭐 그럭저럭")]
+    # 한두 마디 답 + short_rule — 지시문에 한 줄이 들어가고, 그래도 '-군요'로 되받으면 짧은 한마디로 바꾼다(다시 쓰지 않는다)
+    llm = _LLM(["그럭저럭 보내고 계시는군요."])
+    out = asyncio.run(V.render_receive_s(llm, kind="rapport", history=hist, persona_name="Jessica", next_q="점심은 드셨습니까?", short_rule=True))
+    assert out == ("네.", "short") and len(llm.calls) == 1 and V.RAPPORT_SHORT_LINE.strip() in llm.calls[0]["system_instruction"]
+    # '-군요'가 아닌 받는 말은 그대로
+    llm = _LLM(["그런 오전도 있지요."])
+    assert asyncio.run(V.render_receive_s(llm, kind="rapport", history=hist, persona_name="Daniel", short_rule=True)) == ("그런 오전도 있지요.", "llm")
+    # 한두 마디가 아닌 답 · short_rule 을 걸지 않는 턴(담당 업무)은 종전대로 — 지시문 줄도 없다
+    long_hist = [("model", "오늘 오전은 어떻게 보내셨습니까?"), ("user", "오전 내내 협력사 세 곳과 연달아 통화했습니다")]
+    llm = _LLM(["통화가 이어진 오전이셨군요."])
+    assert asyncio.run(V.render_receive_s(llm, kind="rapport", history=long_hist, persona_name="Jessica", short_rule=True)) == ("통화가 이어진 오전이셨군요.", "llm")
+    assert V.RAPPORT_SHORT_LINE.strip() not in llm.calls[0]["system_instruction"]
+    role_hist = [("model", "평소 어떤 일을 맡고 계십니까?"), ("user", "구매팀장입니다")]
+    llm = _LLM(["구매팀을 맡고 계시는군요."])
+    assert asyncio.run(V.render_receive_s(llm, kind="rapport", history=role_hist, persona_name="Jessica")) == ("구매팀을 맡고 계시는군요.", "llm")
+    route = (ROOT / "diag_project" / "routes" / "diagnoses.py").read_text()
+    assert route.count("short_rule=True") == 2          # 가벼운 대화 두 턴에만 건다
+
+
+def test_p23d_thanks_tail_after_notice_is_dropped():
+    from diag_project.services import coach_v2 as V
+    assert V.drop_fragment_tail("구매팀을 맡고 계시군요, 고마워요.") == ("구매팀을 맡고 계시군요.", 1)
+    assert V.drop_fragment_tail("오전이 길었겠네요, 정말 감사합니다.") == ("오전이 길었겠네요.", 1)
+    for ok in ("바쁘신데 시간 내주셔서 고마워요, 리더님.", "시간 내 주셔서, 감사합니다.", "그렇군요, 오늘은 조금 느긋한 날인가 봐요."):
+        assert V.drop_fragment_tail(ok) == (ok, 0), ok
+
+
+def test_p23d_tool_counts_lucas_register_and_same_predicate():
+    sys.path.insert(0, str(ROOT / "tools"))
+    import regression_check as RC
+
+    def m(t, instr, text):
+        return {"t": t, "role": "model", "chapter": "work_management", "instr": instr, "content": text, "guard": {}}
+
+    def u(t, text):
+        return {"t": t, "role": "user", "chapter": "work_management", "instr": None, "content": text}
+
+    rows = [m(0, "RAPPORT_BUILDING", "반갑습니다."), u(1, "네"),
+            m(1, "DIAGNOSIS_CONFIRM", "첫 영역부터 갑니다. 리더님이 보기에 '일관리'는 무엇을 하는 일입니까?"), u(2, "일을 틀로 만드는 일입니다."),
+            m(2, "COMPETENCY_ALIGN", "세 가지 모두 실제로 있었던 일로 묻겠습니다. 하나씩 묻겠습니다. 최근에 일하는 방식을 고쳐 본 적 있나요?"), u(3, "있습니다.")]
+    data = {"rows": rows, "ledger": {}, "guard_log": [], "status": "in_progress", "turns": 3}
+    v = RC.v2_stats(data, {"episodes": []}, "", "Lucas")
+    assert v["register2_n"] == 2 and any("보기에" in x for x in v["register2_list"]) and any("해요체 의문형" in x for x in v["register2_list"])
+    assert v["same_pred_n"] == 1 and "묻겠습니다" in v["same_pred_list"][0]
+    # 높임이 빠진 '보기에'는 어느 코치든 세고, 해요체 의문형은 해요체 코치에게는 어긋남이 아니다
+    v = RC.v2_stats(data, {"episodes": []}, "", "Olivia")
+    assert sum("보기에" in x for x in v["register2_list"]) == 1 and not any("해요체 의문형" in x for x in v["register2_list"])

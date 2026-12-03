@@ -2038,7 +2038,7 @@ async def _submit_message_phase3a(
         _tm["rapport_recv"] = f"{kind}:{_mode_p}"
         return _txt_p
 
-    async def _rapport_recv_s(next_q: str) -> str | None:
+    async def _rapport_recv_s(next_q: str, short_rule: bool = False) -> str | None:
         """(2026-11-25 P16-4) 라포의 받는 말을 Sonnet 이 쓴다 — [받는 말 + 정해진 다음 질문]. 리더가 동의만 했거나('네') 호출이 떨어지면 None(종전 길)."""
         from diag_project.prompts.phase3a.layer3_state import is_consent_only as _co_rs
         if not _cv2.sonnet() or _co_rs(request.content):
@@ -2047,7 +2047,7 @@ async def _submit_message_phase3a(
         if not _h_rs or _h_rs[-1] != ("user", request.content or ""):
             _h_rs.append(("user", request.content or ""))
         _txt_rs, _how_rs = await _cv2.render_receive_s(llm, kind="rapport", history=_h_rs, persona_name=(state.get("coach_persona") or {}).get("name"),
-                                                       next_q=next_q, trace=_call_drops)
+                                                       next_q=next_q, trace=_call_drops, short_rule=short_rule)
         _tm["rapport_recv"] = f"sonnet:{_how_rs}"
         return f"{_txt_rs} {next_q}" if _txt_rs else None
 
@@ -2055,7 +2055,7 @@ async def _submit_message_phase3a(
         from diag_project.services.input_anomaly import is_contentless_smalltalk as _ics
         from diag_project.services.intro_messages import smalltalk_flat_receive as _sfr
         _tm["no_regen"] = 1
-        _rs_1 = await _rapport_recv_s(_smalltalk_reserve())
+        _rs_1 = await _rapport_recv_s(_smalltalk_reserve(), short_rule=True)      # (P23-4) 한두 마디 답은 되받지 않는다
         if _rs_1:
             system_override_text = _rs_1
             _tm["smalltalk"] = "sonnet"
@@ -2070,7 +2070,7 @@ async def _submit_message_phase3a(
             and state.get("rapport_turn_count", 0) == 2 and system_override_text is None):
         from diag_project.services.input_anomaly import is_contentless_smalltalk as _ics2
         from diag_project.services.intro_messages import persona_line as _pl_s2, smalltalk_flat_receive2 as _sfr2
-        _rs_2 = await _rapport_recv_s(_pl_s2((state.get("coach_persona") or {}).get("name"), "role_q"))
+        _rs_2 = await _rapport_recv_s(_pl_s2((state.get("coach_persona") or {}).get("name"), "role_q"), short_rule=True)
         if _rs_2:
             system_override_text = _rs_2
             _tm["smalltalk"] = "sonnet2"; _tm["no_regen"] = 1
