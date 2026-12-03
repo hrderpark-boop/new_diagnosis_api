@@ -73,15 +73,21 @@ def test_p23d_summary_issues_and_fixes():
     assert iss.get("decided") == [0] and iss.get("joined") == [0], iss
     note = CR._issue_note(iss)
     assert "정했다고 쓴다" in note and "줄마다 한 문장씩" in note
+    # (P23-6 판정) 다시 써도 남으면 — 두 문장으로는 나누고, 하기로 정한 일을 한 일로 쓴 문장은 그대로 둔다(재료 문장의 인용으로 바꾸지 않는다)
     out, done = CR.fix_summary(bad, EPS2, LEADER2, formal=True)
-    assert done["joined"] == 1 and done["decided"] == 1, done
+    assert done == {"joined": 1, "plural": 0}, done
     sents = [x for x in CR.split_sentences(out) if x.strip()]
-    assert len(sents) == 2 and sents[0] == "리더님은 5월 납품 검사 기록을 라인별로 다시 뽑으셨습니다."
-    assert sents[1] == '올해 초 야간조 다툼 때는 "다음 날 반장과 교대표를 새로 짜고 첫 주는 제가 직접 야간에 나오기로 정했다"고 하셨습니다.'
-    assert not any(CR.summary_issues(out, EPS2, LEADER2).get(k) for k in ("decided", "joined", "plural"))
+    assert sents == ["리더님은 5월 납품 검사 기록을 라인별로 다시 뽑으셨습니다.", "올해 초 야간조 다툼 때는 다음 날 반장과 교대표를 새로 짜셨습니다."]
+    assert CR.summary_issues(out, EPS2, LEADER2) == {"decided": [1]} and '"' not in out and not hasattr(CR, "_quote_sentence")
+    # (P23-6) 같은 재료 줄에 그 일을 실제로 했다는 표현이 함께 있으면 '하기로' 검사를 걸지 않는다
+    eps_done = [EPS2[0], _item(2, "episode", "올해 초 야간조에서 교대 순서를 두고 다툼이 있었습니다",
+                               "다음 날 반장과 교대표를 새로 짜고 첫 주는 제가 직접 야간을 맡기로 했고 그 주에는 야간을 직접 맡았습니다")]
+    took = "리더님은 5월 납품 검사 기록을 라인별로 다시 뽑으셨습니다. 올해 초 야간조 다툼 때는 다음 날 반장과 교대표를 새로 짜고 첫 주 야간을 직접 맡으셨습니다."
+    assert CR._decided_clause(eps_done[1]) == "" and CR.summary_issues(took, eps_done, LEADER2) == {}
+    assert CR._decided_clause(EPS2[1]) != ""
     # 정했다는 말을 살린 문장 · 두 문장으로 쓴 글은 걸리지 않는다
     good = "리더님은 5월 납품 검사 기록을 라인별로 다시 뽑으셨습니다. 올해 초에는 다음 날 반장과 교대표를 새로 짜고 첫 주는 직접 야간에 나오기로 정하셨습니다."
-    assert CR.summary_issues(good, EPS2, LEADER2) == {} and CR.fix_summary(good, EPS2, LEADER2, formal=True) == (good, {"decided": 0, "joined": 0, "plural": 0})
+    assert CR.summary_issues(good, EPS2, LEADER2) == {} and CR.fix_summary(good, EPS2, LEADER2, formal=True) == (good, {"joined": 0, "plural": 0})
     # ③ 한 사람을 여러 사람으로 — 행동을 말한 리더 문장의 대상이 '한 팀원'
     eps3 = [_item(1, "episode", "야간조 팀원들과 처음 일할 때 서로 조심스러웠습니다", "따로 불러 이야기를 들었습니다")]
     lead3 = ["야간조 팀원들과 처음 일할 때 서로 조심스러웠습니다. 특히 한 팀원이 말이 없어서 따로 불러 이야기를 들었습니다."]
@@ -106,11 +112,12 @@ def test_p23d_render_close_summary_rewrites_once_then_fixes(monkeypatch):
     llm, info = _LLM([bad, good]), {}
     text, n = asyncio.run(CR.render_close_summary(llm, episodes=EPS2, persona_name="Jessica", leader_texts=LEADER2, info=info))
     assert text == good and n == 2 and len(llm.calls) == 2 and "정했다고 쓴다" in llm.calls[1]["prompt"] and "줄마다 한 문장씩" in llm.calls[1]["prompt"]
-    assert info["fixed"] == {"decided": 0, "joined": 0, "plural": 0} and info["left"] == {}
-    # 다시 써도 남으면 코드가 고친다(두 문장으로 나누고, 정한 일은 재료 문장의 인용으로)
+    assert info["fixed"] == {"joined": 0, "plural": 0} and info["left"] == {}
+    # 다시 써도 남으면 — 두 문장으로 나누고, 하기로 정한 일을 한 일로 쓴 문장은 그대로 둔다(P23-6)
     llm, info = _LLM([bad, bad]), {}
     text, n = asyncio.run(CR.render_close_summary(llm, episodes=EPS2, persona_name="Jessica", leader_texts=LEADER2, info=info))
-    assert info["fixed"]["joined"] == 1 and info["fixed"]["decided"] == 1 and "나오기로 정했다\"고 하셨습니다." in text and len(llm.calls) == 2
+    assert info["fixed"] == {"joined": 1, "plural": 0} and info["left"] == {"decided": [1]} and len(llm.calls) == 2
+    assert text.endswith("올해 초 야간조 다툼 때는 다음 날 반장과 교대표를 새로 짜셨습니다.") and '"' not in text
     # 걸리지 않으면 한 번으로 끝난다
     llm = _LLM([good])
     assert asyncio.run(CR.render_close_summary(llm, episodes=EPS2, persona_name="Jessica", leader_texts=LEADER2))[0] == good and len(llm.calls) == 1
@@ -181,11 +188,12 @@ def test_p23d_fixed_lines_for_other_case_request():
         assert not any(n and n in line for n in sub_names)          # 하위역량 이름은 말하지 않는다
     src = (ROOT / "diag_project" / "routes" / "diagnoses.py").read_text()
     assert "'repeat_heard')} {_pline_rp(_pn_rp, 'repeat_other')}" in src
-    assert '_ep.get("kind") == "sweep" and not _ep.get("repeat_asked") and _alt_none_r < 2' in src      # 훑기 질문당 1회 · 영역에서 두 번 없다고 했으면 청하지 않는다
+    assert '_v2_on and _alt_on_r and _ep.get("kind") == "sweep" and not _ep.get("repeat_asked") and _alt_none_r < 2' in src      # 훑기 질문당 1회 · 영역에서 두 번이면 청하지 않는다
+    assert '_alt_on_r = os.getenv("FM_REPEAT_OTHER") == "1"' in src                                      # (P23-6) 스위치 뒤 — 기본 꺼짐
     assert '_alt_none_r = sum(1 for e in _all_eps_r if e.get("repeat_alt") in ("none", "same"))' in src      # (P23-5) 없다 + 같은 일을 또 말함
 
 
-@pytest.mark.parametrize("first_reply", ["none", "same"])
+@pytest.mark.parametrize("first_reply", ["none", "same", "off"])
 def test_p23d_stub_route_other_case_request_flow(client, seed_data, monkeypatch, first_reply):
     """실제 라우트(스텁)로 조직관리 한 영역 — 훑기 질문에 앞의 일을 다시 꺼내면 한 번 다른 사례를 청한다.
     첫 훑기: 없다고 답함(또는 같은 일을 또 말함) → 그 일을 받아들이고 질문 하나 뒤에 닫는다. 둘째 훑기: 새 일을 말함 → 그 일로 간다(같은 일 기록 없음)."""
@@ -194,6 +202,10 @@ def test_p23d_stub_route_other_case_request_flow(client, seed_data, monkeypatch,
     monkeypatch.setenv("FM_LLM_STUB", "1")
     monkeypatch.setenv("FM_PREWARM", "0")
     monkeypatch.setenv("FM_COACH_V2", "1")
+    if first_reply == "off":
+        monkeypatch.delenv("FM_REPEAT_OTHER", raising=False)      # (P23-6) 운영 기본값 — 다른 사례를 청하지 않는다
+    else:
+        monkeypatch.setenv("FM_REPEAT_OTHER", "1")
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.delenv("FM_COACH_MODEL", raising=False)
     from diag_project.database import async_session
@@ -255,6 +267,13 @@ def test_p23d_stub_route_other_case_request_flow(client, seed_data, monkeypatch,
     eps = B.episodes(store, ch)
     sweeps = [e for e in eps if e.get("kind") == "sweep"]
     assert len(sweeps) == 2, [(e.get("kind"), e.get("idx"), e.get("status")) for e in eps]
+    if first_reply == "off":
+        # (P23-6) 스위치가 꺼져 있으면 '그 일 말고' 문구가 나가지 않는다 — 같은 일로 적고 바로 받아들인다(P18)
+        gl_off = [g for g in (store.get("guard_log") or []) if isinstance(g, dict)]
+        assert not asked_turns and not any(g.get("repeat_ask") for g in gl_off) and not any("그 일 말고" in (x[3] or "") for x in log)
+        assert all(str(e.get("repeat_of")) == "1" and not e.get("repeat_asked") and not e.get("repeat_alt") for e in sweeps), sweeps
+        assert sum(1 for g in gl_off if g.get("repeat_accept")) == 2
+        return
     # 다른 사례를 청한 턴 — 훑기 질문마다 한 번, 고정 문구(들었다는 한마디 + 다른 일을 청하는 한마디)
     assert len(asked_turns) == 2 and all(t.strip() == f"{persona_line('Jessica', 'repeat_heard')} {persona_line('Jessica', 'repeat_other')}" for t in asked_turns), asked_turns
     one, two = sweeps

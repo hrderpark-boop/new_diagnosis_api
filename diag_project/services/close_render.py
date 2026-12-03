@@ -337,8 +337,8 @@ def drop_result_clauses(text: str | None, *, formal: bool, people: list[str] | N
 #   ① 하기로 정한 일을 한 일로 씀     재료 줄에 '…기로 정했/했', '…겠다고 했'이 있는데 그 줄을 옮긴 요약 문장에 정했다는 말이 없다
 #   ② 두 사례를 한 문장에 이어 씀     재료 줄 수보다 문장이 적고 한 문장이 재료 두 줄에 걸친다
 #   ③ 한 사람을 여러 사람으로 씀      행동을 말한 리더 문장의 대상은 '한 팀원/그 팀원'인데 요약 문장은 '팀원들'
-#   걸리면 까닭을 넘겨 한 번 다시 쓰게 하고(render_close_summary), 그래도 남으면 ①은 그 문장을 재료 문장의 인용으로 바꾸고 ②는 절 경계에서 두 문장으로 나누고
-#   ③은 '팀원들'을 '팀원'으로 고친다.
+#   걸리면 까닭을 넘겨 한 번 다시 쓰게 하고(render_close_summary), 그래도 남으면 ②는 절 경계에서 두 문장으로 나누고 ③은 '팀원들'을 '팀원'으로 고친다.
+#   ①은 다시 써도 남으면 그 문장을 그대로 둔다 — (P23-6 판정) 재료 문장의 인용으로 바꾸던 것은 뺐다(p23e Ella: 두 답을 이은 재료를 통째로 인용해 문장이 깨졌다).
 #   (P23-5 판정) '리더가 쓰지 않은 명사' 검사는 뺐다 — 뜻이 같은 바꿔 쓰기('지연', '불참')에도 걸려 다시 쓰기를 불렀고, 그 다시 쓰기가 더 큰 어긋남
 #   ('연락을 해 왔다' → '연락이 끊긴')을 만들었다(P23-4 재생성 Ella 성과관리).
 _DECIDED_RE = re.compile(r"기로\s*(?:정했|정하|했|하였|한|결정)|겠다고\s*(?:했|말했|하였)")
@@ -352,12 +352,23 @@ def _line_of(sentence: str, eps: list[dict]) -> list[int]:
     return [i for n, i in sorted(hits, key=lambda v: -v[0]) if n >= 2]
 
 
+_DECIDED_VERB_RE = re.compile(r"([가-힣]+?)기로\s*(?:정했|정하|했|하였|한|결정)")
+
+
 def _decided_clause(e: dict) -> str:
-    """재료 줄에서 '하기로 정했다'가 든 문장(없으면 '')."""
-    for k in ("action", "result", "context"):
-        for x in split_sentences(e.get(k) or ""):
-            if _DECIDED_RE.search(x):
-                return x.strip()
+    """재료 줄에서 '하기로 정했다'가 든 문장(없으면 ''). (P23-6) 같은 줄의 다른 문장에 그 일을 실제로 했다는 표현('맡기로 했고' … '직접 맡았습니다')이
+    함께 있으면 '' — 한 일을 하기로 한 일로 잘못 걸지 않는다(p23e Ella 영역 요약)."""
+    sents = [x.strip() for k in ("action", "result", "context") for x in split_sentences(e.get(k) or "") if x.strip()]
+    for i, x in enumerate(sents):
+        if not _DECIDED_RE.search(x):
+            continue
+        m = _DECIDED_VERB_RE.search(x)
+        stem = m.group(1) if m else ""
+        rest = " ".join(sents[:i] + sents[i + 1:]) + " " + x[m.end():] if m else ""
+        if stem and (re.search(re.escape(stem) + r"[았었였]", rest)
+                     or (stem.endswith("하") and re.search(re.escape(stem[:-1]) + r"(?:했|해서|해\s)", rest))):
+            continue
+        return x
     return ""
 
 
@@ -404,21 +415,6 @@ def _issue_note(issues: dict) -> str:
     return " ".join(notes)
 
 
-_WHEN_HEAD_RE = re.compile(r"^(?P<when>[^,.]{2,30}?(?:에서는|에는|때는))\s")
-
-
-def _quote_sentence(clause: str, formal: bool, *, when: str = "") -> str:
-    """재료 문장을 인용으로 옮긴 요약 문장 — '리더님은 "…"고(라고) 하셨습니다.' 인용 끝의 이음꼴('…정했고')은 맺음꼴로 바꾼다.
-    when — 바꾸기 전 문장의 첫머리에 있던 때·자리 표현('올해 3월 … 건에서는'). 있으면 그것으로 시작한다."""
-    q = (clause or "").strip().rstrip(".!…, ")
-    head, _, last = q.rpartition(" ")
-    stem = _close_stem(last)
-    if stem is not None:
-        q = (head + " " if head else "") + stem + "다"
-    tail = "고" if q.endswith("다") else ("이라고" if (q and "가" <= q[-1] <= "힣" and (ord(q[-1]) - 0xAC00) % 28) else "라고")
-    return f"{when + ' ' if when else '리더님은 '}\"{q}\"{tail} {'하셨습니다.' if formal else '하셨어요.'}"
-
-
 def _split_joined(sentence: str, eps: list[dict], formal: bool) -> list[str]:
     """재료 두 줄에 걸친 한 문장을 절 경계에서 둘로 — 앞 토막을 종결로 맺을 수 있고 두 토막이 서로 다른 줄을 옮길 때만. 못 나누면 그대로."""
     clauses = _split_clauses(sentence)
@@ -433,9 +429,9 @@ def _split_joined(sentence: str, eps: list[dict], formal: bool) -> list[str]:
 
 
 def fix_summary(text: str | None, eps: list[dict] | None, leader_texts: list[str] | None = None, *, formal: bool) -> tuple[str, dict]:
-    """다시 쓰고도 남은 것을 고친다 — (결과, {"decided": n, "joined": n, "plural": n}). ①→재료 문장의 인용 ②→두 문장으로 ③→'팀원'으로."""
+    """다시 쓰고도 남은 것을 고친다 — (결과, {"joined": n, "plural": n}). ②→두 문장으로 ③→'팀원'으로. ①(하기로 정한 일)은 손대지 않는다."""
     eps = list(eps or [])
-    done = {"decided": 0, "joined": 0, "plural": 0}
+    done = {"joined": 0, "plural": 0}
     sents = [x.strip() for x in split_sentences(text or "") if x.strip()]
     for _ in range(2):          # 나눈 뒤 생긴 문장도 한 번 더 본다
         issues = summary_issues(" ".join(sents), eps, leader_texts)
@@ -448,14 +444,6 @@ def fix_summary(text: str | None, eps: list[dict] | None, leader_texts: list[str
                 if len(parts) > 1:
                     done["joined"] += 1
                     new += parts
-                    continue
-            if i in (issues.get("decided") or []):
-                li = _line_of(sn, eps)
-                dc = _decided_clause(eps[li[0]]) if li else ""
-                if dc:
-                    done["decided"] += 1
-                    m_w = _WHEN_HEAD_RE.match(sn)
-                    new.append(_quote_sentence(dc, formal, when=(m_w.group("when") if m_w else "")))
                     continue
             if i in (issues.get("plural") or []):
                 done["plural"] += 1

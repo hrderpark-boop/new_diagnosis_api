@@ -1255,6 +1255,8 @@ async def _submit_message_phase3a(
         # (2026-12-01 P17) 짧은 사례의 꼬리 질문은 한 번뿐이다 — 그 사실을 지시문에 알린다
         _single_v2 = mode_v2 == "mid" and _bei.own_mode() and (ep_v2.get("kind") == "sweep" or ep_v2.get("repeat_of") is not None)
         _prior_v2 = _v2_prior["text"] if mode_v2 == "mid" else None      # (P18) 리더가 다시 꺼낸 일 — 앞에서 그 일에 대해 한 말
+        if _prior_v2:
+            _meta_v2["prior"] = 1          # (P23-6) 지시문에 '앞에서 들려준 일' 줄과 그 일에 대해 한 말이 들어간 턴
         if _cv2.sonnet():
             # (2026-11-25 P16-4) 코치의 말을 Sonnet 이 쓴다 — 지시문은 P16-3 실험의 것, 입력은 이 사례의 대화. 뒤처리는 최소(coach_v2.render_s)
             _out_s = await _cv2.render_s(
@@ -1608,7 +1610,10 @@ async def _submit_message_phase3a(
                         #   없다고 했으면 청하지 않고 바로 받아들인다. 깊은 사례 자리는 종전(P18)대로 받아들인다.
                         #   (P23-5 판정) 두 번에는 '없다'와 '같은 일을 또 말함'을 함께 센다.
                         _alt_none_r = sum(1 for e in _all_eps_r if e.get("repeat_alt") in ("none", "same"))
-                        if _v2_on and _ep.get("kind") == "sweep" and not _ep.get("repeat_asked") and _alt_none_r < 2:
+                        #   (P23-6 판정) 운영 경로에서 뺐다 — 스위치 FM_REPEAT_OTHER=1 일 때만(기본 꺼짐). 확인 시뮬 p23e·p23f: 청하는 턴이 영역 턴 예산을 써
+                        #   훑기의 꼬리 질문이 줄었고(영역당 3 → 0~1), '그 건뿐'이라는 답을 새 사례로 읽었다. 꺼져 있으면 종전(P18)대로 바로 받아들인다.
+                        _alt_on_r = os.getenv("FM_REPEAT_OTHER") == "1"
+                        if _v2_on and _alt_on_r and _ep.get("kind") == "sweep" and not _ep.get("repeat_asked") and _alt_none_r < 2:
                             _ep["repeat_asked"] = 1
                             _ep["repeat_first"] = _rep_tag
                             _ep["leader_turns"] = max(0, int(_ep.get("leader_turns") or 0) - 1)      # 이 답은 이 사례의 리더 턴으로 세지 않는다
