@@ -2864,8 +2864,14 @@ async def _submit_message_phase3a(
                 from diag_project.services.close_render import render_close_summary as _rcs
                 from diag_project.services.intro_messages import PERSONA_LINES as _PL_c, persona_key as _pk_c
                 _pn_c = (state.get("coach_persona") or {}).get("name")
+                # (2026-12-03 P23-4) 사실성 검사가 볼 이 영역의 리더 발화 — 걸리면 까닭을 넘겨 한 번 다시 쓰고, 남은 것은 뒤에서 고친다(close_render.fix_summary)
+                _lead_c = [(m.content or "") for m in history_messages if m.chapter == chapter and not (m.role == MessageRole.MODEL or m.role == "model")]
+                _cs_info: dict = {}
                 _cs_txt, _cs_n = await _rcs(llm, episodes=_eps_c, persona_name=_pn_c, rounds=(1 if _tm.get("budget_used") else 2),
-                                           register_hint="어미 결: " + _PL_c[_pk_c(_pn_c)]["align_definition"].format(cn_eul="'○○'을", defn="…"))
+                                           register_hint="어미 결: " + _PL_c[_pk_c(_pn_c)]["align_definition"].format(cn_eul="'○○'을", defn="…"),
+                                           leader_texts=_lead_c, info=_cs_info)
+                if any((_cs_info.get("fixed") or {}).values()) or _cs_info.get("left"):
+                    _tm["close_fact"] = {"fixed": _cs_info.get("fixed"), "left": {k: len(v) for k, v in (_cs_info.get("left") or {}).items()}}
                 _tm["budget_used"] = 1          # 집중 호출이 다시 쓰기까지 썼을 수 있다 — 종료 턴의 뒤 단계는 결정론 수선만
                 if _cs_n > _best_n:
                     _sum, _best_n, _close_mode = _cs_txt, _cs_n, "focused"

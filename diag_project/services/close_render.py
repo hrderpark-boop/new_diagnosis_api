@@ -333,6 +333,176 @@ def drop_result_clauses(text: str | None, *, formal: bool, people: list[str] | N
     return out, int(info["clauses"])
 
 
+# ── (2026-12-03 P23-4) 요약의 사실성 검사 — 지시문만으로는 남았다(P23-3 확인 나: Daniel 성과관리) ──────────────────────────────
+#   ① 하기로 정한 일을 한 일로 씀     재료 줄에 '…기로 정했/했', '…겠다고 했'이 있는데 그 줄을 옮긴 요약 문장에 정했다는 말이 없다
+#   ② 두 사례를 한 문장에 이어 씀     재료 줄 수보다 문장이 적고 한 문장이 재료 두 줄에 걸친다
+#   ③ 한 사람을 여러 사람으로 씀      행동을 말한 리더 문장의 대상은 '한 팀원/그 팀원'인데 요약 문장은 '팀원들'
+#   ④ 리더가 쓰지 않은 낱말           요약의 명사(조사·'하다'를 뗀 것)의 앞 두 글자가 그 영역의 리더 발화 어디에도 없다
+#   걸리면 까닭을 넘겨 한 번 다시 쓰게 하고(render_close_summary), 그래도 남으면 ①은 그 문장을 재료 문장의 인용으로 바꾸고 ②는 절 경계에서 두 문장으로 나누고
+#   ③은 '팀원들'을 '팀원'으로 고친다. ④는 다시 쓰기 한 번까지만 — 남아도 지우지 않는다(문장이 깨진다).
+_DECIDED_RE = re.compile(r"기로\s*(?:정했|정하|했|하였|한|결정)|겠다고\s*(?:했|말했|하였)")
+_DECIDED_KEPT_RE = re.compile(r"기로|정하[셨시]|정했|하겠다고|결정하")
+_ONE_PERSON_RE = re.compile(r"(?:한|그|해당)\s?팀원(?!들)")
+_MANY_PEOPLE_RE = re.compile(r"팀원들")
+_NOUN_JOSA_RE = re.compile(r"(에서는|으로는|에게는|에서|으로|에게|한테|까지|부터|처럼|보다|이라는|라는|이랑|이나|께서|은|는|이|가|을|를|의|에|로|과|와|도|만|께)$")
+_NOUN_HADA_RE = re.compile(r"(하셨|하시|하신|하실|하며|하고|해서|하여|해|했|한|할|하는|하기|되|된|돼|시키)[가-힣]*$")
+_NOUN_STOP = {"리더님", "리더", "그대", "때문", "이것", "그것", "무엇", "누구", "여기", "거기", "하나", "모두", "각자", "서로", "우리", "이후", "이전", "다음", "처음", "마지막",
+              "사례", "이야기", "가지", "정도", "동안", "가운데", "과정"}
+
+
+def summary_nouns(text: str | None) -> list[str]:
+    """요약 글의 명사 후보 — 조사가 붙은 어절에서 조사를 뗀 것, '○○하다/되다' 꼴에서 '하다'를 뗀 것(두 글자 이상). 조사 없는 어절·숫자가 든 어절은 보지 않는다."""
+    out: list[str] = []
+    for tok in re.split(r"[^가-힣A-Za-z0-9%]+", text or ""):
+        if len(tok) < 3 or not re.fullmatch(r"[가-힣]+", tok) or tok.endswith("기로"):          # '짜기로', '맡기로' — 용언이다
+            continue
+        m = _NOUN_HADA_RE.search(tok)
+        base = tok[:m.start()] if (m and m.start() >= 2) else None
+        if base is None:
+            b2 = _NOUN_JOSA_RE.sub("", tok)
+            b2 = _NOUN_JOSA_RE.sub("", b2) if b2 != tok else b2          # 조사 두 겹('초에는', '팀에서도')
+            base = b2 if b2 != tok else None
+        if base and jong_of(base[-1]) == JONG_SS:
+            continue                                   # '생겼을', '놓쳤던' — 과거 꼴 용언이다
+        if base and len(base) >= 2 and base not in _NOUN_STOP and base not in out:
+            out.append(base)
+    return out
+
+
+def unsaid_nouns(summary: str | None, said: str | None) -> list[str]:
+    """요약의 명사 후보 가운데 앞 두 글자가 리더가 한 말(said) 어디에도 없는 것."""
+    src = said or ""
+    return [n for n in summary_nouns(summary) if n[:2] not in src]
+
+
+def _line_of(sentence: str, eps: list[dict]) -> list[int]:
+    """이 문장이 옮긴 재료 줄(내용 어절이 둘 이상 겹치는 줄, 많이 겹치는 순)."""
+    sc = _chunks_of(sentence)
+    hits = [(len(sc & _chunks_of(e.get("context"), e.get("action"), e.get("result"))), i) for i, e in enumerate(eps or [])]
+    return [i for n, i in sorted(hits, key=lambda v: -v[0]) if n >= 2]
+
+
+def _decided_clause(e: dict) -> str:
+    """재료 줄에서 '하기로 정했다'가 든 문장(없으면 '')."""
+    for k in ("action", "result", "context"):
+        for x in split_sentences(e.get(k) or ""):
+            if _DECIDED_RE.search(x):
+                return x.strip()
+    return ""
+
+
+def _source_sentence(quote: str | None, leader_texts: list[str] | None) -> str:
+    """재료 인용이 들어 있는 리더의 문장 — 인용 앞머리(열두 자)로 찾는다. 못 찾으면 인용 그대로."""
+    q = re.sub(r"\s+", " ", (quote or "").strip())
+    key = q[:12]
+    if key:
+        for t in leader_texts or []:
+            for x in split_sentences(t or ""):
+                if key in re.sub(r"\s+", " ", x):
+                    return x.strip()
+    return q
+
+
+def summary_issues(text: str | None, eps: list[dict] | None, leader_texts: list[str] | None = None) -> dict:
+    """요약의 사실성 검사 — {"decided": [문장 번호…], "joined": [문장 번호…], "plural": [문장 번호…], "unsaid": [낱말…]}(빈 항목은 넣지 않는다)."""
+    sents = [x.strip() for x in split_sentences(text or "") if x.strip()]
+    eps = list(eps or [])
+    out: dict = {}
+    for i, sn in enumerate(sents):
+        lines = _line_of(sn, eps)
+        for li in lines[:1]:
+            dc = _decided_clause(eps[li])
+            if dc and not _DECIDED_KEPT_RE.search(sn) and len(_chunks_of(sn) & _chunks_of(dc)) >= 2:
+                out.setdefault("decided", []).append(i)
+            src = _source_sentence(eps[li].get("action") or eps[li].get("context"), leader_texts)
+            if _MANY_PEOPLE_RE.search(sn) and _ONE_PERSON_RE.search(src) and not _MANY_PEOPLE_RE.search(src):
+                out.setdefault("plural", []).append(i)
+        if len(sents) < min(len(eps), CLOSE_MAX_CASES) and len(lines) >= 2:
+            out.setdefault("joined", []).append(i)
+    said = " ".join(leader_texts or []) or " ".join((e.get(k) or "") for e in eps for k in ("context", "action", "result"))
+    un = unsaid_nouns(text, said)
+    if un:
+        out["unsaid"] = un
+    return out
+
+
+def _issue_note(issues: dict) -> str:
+    """다시 쓰기에 넘기는 까닭(걸린 것만)."""
+    notes = []
+    if issues.get("decided"):
+        notes.append("리더가 하기로 정했다고 한 일을 이미 한 일로 적었다. 정했다고 쓴다.")
+    if issues.get("joined"):
+        notes.append("재료 두 줄을 한 문장에 이어 썼다. 줄마다 한 문장씩 끊어 쓴다.")
+    if issues.get("plural"):
+        notes.append("리더가 한 사람에게 한 일을 여러 사람에게 한 일로 적었다. 한 사람으로 쓴다.")
+    if issues.get("unsaid"):
+        notes.append("재료에 없는 낱말(" + ", ".join(issues["unsaid"][:5]) + ")을 썼다. 리더가 쓴 낱말로 바꾼다.")
+    return " ".join(notes)
+
+
+_WHEN_HEAD_RE = re.compile(r"^(?P<when>[^,.]{2,30}?(?:에서는|에는|때는))\s")
+
+
+def _quote_sentence(clause: str, formal: bool, *, when: str = "") -> str:
+    """재료 문장을 인용으로 옮긴 요약 문장 — '리더님은 "…"고(라고) 하셨습니다.' 인용 끝의 이음꼴('…정했고')은 맺음꼴로 바꾼다.
+    when — 바꾸기 전 문장의 첫머리에 있던 때·자리 표현('올해 3월 … 건에서는'). 있으면 그것으로 시작한다."""
+    q = (clause or "").strip().rstrip(".!…, ")
+    head, _, last = q.rpartition(" ")
+    stem = _close_stem(last)
+    if stem is not None:
+        q = (head + " " if head else "") + stem + "다"
+    tail = "고" if q.endswith("다") else ("이라고" if (q and "가" <= q[-1] <= "힣" and (ord(q[-1]) - 0xAC00) % 28) else "라고")
+    return f"{when + ' ' if when else '리더님은 '}\"{q}\"{tail} {'하셨습니다.' if formal else '하셨어요.'}"
+
+
+def _split_joined(sentence: str, eps: list[dict], formal: bool) -> list[str]:
+    """재료 두 줄에 걸친 한 문장을 절 경계에서 둘로 — 앞 토막을 종결로 맺을 수 있고 두 토막이 서로 다른 줄을 옮길 때만. 못 나누면 그대로."""
+    clauses = _split_clauses(sentence)
+    past = any(jong_of(ch) == JONG_SS for ch in _last_word(sentence))
+    for k in range(1, len(clauses)):
+        left, right = "".join(clauses[:k]), "".join(clauses[k:]).strip()
+        closed = _close_clause(left, formal=formal, past=past)
+        la, ra = _line_of(left, eps), _line_of(right, eps)
+        if closed and la and ra and la[0] != ra[0]:
+            return [closed, right]
+    return [sentence]
+
+
+def fix_summary(text: str | None, eps: list[dict] | None, leader_texts: list[str] | None = None, *, formal: bool) -> tuple[str, dict]:
+    """다시 쓰고도 남은 것을 고친다 — (결과, {"decided": n, "joined": n, "plural": n}). ①→재료 문장의 인용 ②→두 문장으로 ③→'팀원'으로."""
+    eps = list(eps or [])
+    done = {"decided": 0, "joined": 0, "plural": 0}
+    sents = [x.strip() for x in split_sentences(text or "") if x.strip()]
+    for _ in range(2):          # 나눈 뒤 생긴 문장도 한 번 더 본다
+        issues = summary_issues(" ".join(sents), eps, leader_texts)
+        if not any(issues.get(k) for k in done):
+            break
+        new: list[str] = []
+        for i, sn in enumerate(sents):
+            if i in (issues.get("joined") or []):
+                parts = _split_joined(sn, eps, formal)
+                if len(parts) > 1:
+                    done["joined"] += 1
+                    new += parts
+                    continue
+            if i in (issues.get("decided") or []):
+                li = _line_of(sn, eps)
+                dc = _decided_clause(eps[li[0]]) if li else ""
+                if dc:
+                    done["decided"] += 1
+                    m_w = _WHEN_HEAD_RE.match(sn)
+                    new.append(_quote_sentence(dc, formal, when=(m_w.group("when") if m_w else "")))
+                    continue
+            if i in (issues.get("plural") or []):
+                done["plural"] += 1
+                sn = re.sub(r"팀원들로(?=[\s,.])", "팀원으로", sn).replace("팀원들", "팀원")
+            new.append(sn)
+        if new == sents:
+            break
+        sents = new
+    return " ".join(sents), done
+
+
 def _material(episodes: list[dict]) -> str:
     lines = []
     for e in episodes:
@@ -342,8 +512,10 @@ def _material(episodes: list[dict]) -> str:
     return "\n".join(lines)
 
 
-async def render_close_summary(llm, *, episodes: list[dict], persona_name: str | None, register_hint: str = "", rounds: int = 2) -> tuple[str, int]:
-    """(요약, 되짚은 사례 수). 집중 호출 최대 rounds 회 — 전부 되짚은 후보가 나오면 즉시, 아니면 가장 많이 되짚은 후보."""
+async def render_close_summary(llm, *, episodes: list[dict], persona_name: str | None, register_hint: str = "", rounds: int = 2,
+                               leader_texts: list[str] | None = None, info: dict | None = None) -> tuple[str, int]:
+    """(요약, 되짚은 사례 수). 집중 호출 최대 rounds 회 — 전부 되짚고 사실성 검사에 걸리지 않은 후보가 나오면 즉시, 아니면 가장 나은 후보.
+    leader_texts — (P23-4) 이 영역에서 리더가 한 말(사실성 검사가 본다. 없으면 재료만 본다). info — 넘기면 회차별 검사 결과와 고친 수를 적는다."""
     eps = [e for e in (episodes or []) if any(e.get(k) for k in ("context", "action", "result"))]
     if llm is None or not eps:
         return "", 0
@@ -389,7 +561,7 @@ async def render_close_summary(llm, *, episodes: list[dict], persona_name: str |
         + (f"- 말투: {register_hint}\n" if register_hint else "")
         + "\n출력: 문장만."
     )
-    best, best_n = "", 0
+    best, best_n, best_key = "", 0, None
     prompt = base
     for i in range(max(1, rounds)):
         try:
@@ -411,11 +583,27 @@ async def render_close_summary(llm, *, episodes: list[dict], persona_name: str |
         m = episodes_matched(cand, eps) if cand else 0
         if n >= 2 and len([x for x in split_sentences(cand) if x.strip()]) < 2:
             m = min(m, need - 1)                       # (p9c) 한 문장짜리는 요건 미달로 — 다시 쓴다
-        if m > best_n:
-            best, best_n = cand, m
-        if best_n >= need:
+        # (2026-12-03 P23-4) 사실성 검사 — 걸리면 까닭을 넘겨 한 번 다시 쓴다. 후보는 되짚은 수가 요건을 채운 것 가운데 덜 걸린 것을 고른다
+        issues = summary_issues(cand, eps, leader_texts) if cand else {}
+        n_iss = sum(len(v) for v in issues.values())
+        if info is not None:
+            info.setdefault("rounds", []).append({"text": cand, "matched": m, "issues": issues})
+        key = (min(m, need), -n_iss, m)
+        if cand and (best_key is None or key > best_key):
+            best, best_n, best_key = cand, m, key
+        if best_n >= need and not n_iss:
             break
-        prompt = base + f"\n\n🚨 방금 출력은 재료 {n}개 중 {m}개만 되짚었습니다. 빠진 재료(행동)를 넣어 {n_sum}문장 안으로 다시 쓰세요."
+        notes = []
+        if m < need:
+            notes.append(f"방금 출력은 재료 {n}개 중 {m}개만 되짚었습니다. 빠진 재료(행동)를 넣어 {n_sum}문장 안으로 다시 쓰세요.")
+        if n_iss:
+            notes.append("방금 출력에서 고칠 것: " + _issue_note(issues))
+        prompt = base + "\n\n🚨 " + " ".join(notes)
+    if best:
+        best, fixed = fix_summary(best, eps, leader_texts, formal=formal)
+        if info is not None:
+            info["fixed"] = fixed
+            info["left"] = summary_issues(best, eps, leader_texts)
     return best, best_n
 
 
