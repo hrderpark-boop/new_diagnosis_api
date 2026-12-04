@@ -1159,6 +1159,9 @@ async def get_session_transcript(
         .order_by(ChatMessage.created_at.asc())
     )
     messages = msg_result.scalars().all()
+    # (2026-12-04 P24-1 라) 휴식 안내 뒤의 '계속' 버튼 입력은 대상자의 말이 아니라 선택 — kind·choice_label 을 달아 전문에서 선택으로 보이게 한다
+    from diag_project.services.input_anomaly import annotate_choices
+    _choices = annotate_choices(messages)
 
     return {
         "session_id": str(session_id),
@@ -1172,8 +1175,9 @@ async def get_session_transcript(
                 "content": m.content,
                 "chapter": m.chapter,
                 "created_at": m.created_at,
+                **({"kind": "choice", "choice_label": _cl} if _cl else {}),
             }
-            for m in messages
+            for m, _cl in zip(messages, _choices)
         ],
     }
 

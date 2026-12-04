@@ -136,7 +136,7 @@ def test_pipeline_wiring_p6():
     assert "annotate_episode_lift" in src2 and "dedupe_quotes_display" in src2 and '_cov["episode_lift"]' in src2
     assert "build_episode_index(messages, events, store)" in inspect.getsource(R.load_analysis_inputs)
     assert "규칙 3-B" in inspect.getsource(L.GeminiService._analyze_single_competency) and "'성과지표 관리(KPI)' 칸의 근거로도" in inspect.getsource(L.GeminiService._analyze_single_competency)
-    assert L._DEEP_PROMPT_VERSION_CLAUDE.startswith("2026-11-06")
+    assert L._DEEP_PROMPT_VERSION_CLAUDE.startswith("2026-12-04")      # (P24-1) 담당 업무 맥락·문장 끝 말투 줄 — 캐시 무효화
 
 
 # ── P6 승인 반영(2026-11-06): (가) 같은 챕터 사례만 묶기 · Lv.4 범위 조건 ──────────────────────────────────

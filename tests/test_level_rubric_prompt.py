@@ -38,7 +38,8 @@ def test_cache_keys_unchanged_bytes():
     kc = L._deep_cache_keys("organization_management", "리더: 테스트 발언", "코치: 안녕\n리더: 테스트 발언",
                             {"전략적 사고", "비전 제시 및 공유"}, 1, provider="claude")
     # (2026-10-29 P2-4) claude 키는 _DEEP_PROMPT_VERSION_CLAUDE 성분이 더해져 바뀌었다(의도된 변경: 재배치된 프롬프트의 결과는 새 키). gemini 키는 그대로.
-    assert kc == ["be10157b94f2134b6fca028fccb5525228ef3526d3a18641b0cc6661e0439dda"]   # (2026-11-05 P4-8) _DEEP_PROMPT_VERSION_CLAUDE v4-lv3design → 새 키(이전 48359f77…)
+    # (2026-12-04 P24-1) _DEEP_PROMPT_VERSION_CLAUDE v6-role-context-register → 새 키(이전 be10157b…) — 담당 업무 맥락·문장 끝 말투 줄이 들어가 의도된 무효화
+    assert kc == ["a0ae15babbde107d301efa6d9d884ed4f1482458d7a8d10f6e6d35a4ca05f224"]
     assert _persist_key("organization_management", "전략적 사고", ["발화 A"], 3, "gemini") == \
         "83c443ab3227d1d0406969b1f0004a313355e761feb428ff8582c25584a34a28"   # (2026-11-05 P4-8) 게이트 규칙 6 → 새 키(이전 2c4b011d…)
 

@@ -2736,14 +2736,17 @@ def test_p16_2b_question_only_front_clause_model_close_and_fewer_rewrites(monkey
     # 5. 다시 쓰기 — 사례 중간 턴은 허락 꼴과 질문 문장 둘만
     qi = V.question_issue
     assert qi("그 뒤 창고가 어떻게 됐는지 들려주실 수 있을까요?", []) == "permit"
-    for q in ("그 표는 직접 만드신 것입니까, 아니면 전부터 쓰던 것입니까?", "그 방식이 다른 창고로도 이어졌습니까?",
+    for q in ("그 방식이 다른 창고로도 이어졌습니까?",
               "그 상자는 어떤 순서로 나누셨고, 반장의 일은 어떻게 다시 맡기셨습니까?", "그 뒤 창고가 어떻게 됐는지 들려주시겠습니까?"):
         assert qi(q, []) is None, q
+    assert qi("그 표는 직접 만드신 것입니까, 아니면 전부터 쓰던 것입니까?", []) == "alt"      # (2026-12-04 P24-1) 둘 가운데 고르게 하는 꼴은 한 번 다시 쓴다
     assert qi(good, ["반장에게는 무엇이 달라졌습니까?"]) is None                                                    # 같은 끝맺음도 다시 쓰지 않는다
     assert qi("그 순서는 누가 정하고 어떻게 굳히셨습니까?", [], mode="wrap") == "two" and qi(good, ["반장에게는 무엇이 달라졌습니까?"], mode="wrap") == "same_end"      # 마무리 턴은 그대로
-    for q in ("그 표는 직접 만드신 것입니까, 아니면 전부터 쓰던 것입니까?", "그 상자는 어떤 순서로 나누셨고, 반장의 일은 어떻게 다시 맡기셨습니까?"):
+    for q in ("그 상자는 어떤 순서로 나누셨고, 반장의 일은 어떻게 다시 맡기셨습니까?",):
         llm, meta = _LLM([q]), {}
         assert asyncio.run(V.render(llm, meta=meta, **mkw)) == (q, "llm") and "rewrite" not in meta and len(llm.calls) == 1
+    llm, meta = _LLM(["그 표는 직접 만드신 것입니까, 아니면 전부터 쓰던 것입니까?", good]), {}      # (P24-1) 고르는 꼴 — 한 번 다시 쓴다
+    assert asyncio.run(V.render(llm, meta=meta, **mkw)) == (good, "llm_retry") and meta["rewrite"] == "alt" and V.RETRY_NOTES["alt"] in llm.calls[1]["prompt"]
     llm, meta, tr = _LLM(["그 뒤 창고가 어떻게 됐는지 들려주실 수 있을까요?", good]), {}, []
     assert asyncio.run(V.render(llm, meta=meta, trace=tr, **mkw)) == (good, "llm_retry") and meta == {"rewrite": "permit", "plan": "none"} and tr[0][:2] == ["coach_v2:mid", "rewrite:permit"]
     two_q = "반장과는 그 일을 어떻게 풀어 가셨습니까? 그리고 그 뒤 창고에서는 무엇이 달라졌습니까?"
@@ -2808,9 +2811,11 @@ def test_p16_4_sonnet_switch_minimal_post_processing_and_speculative_mid(monkeyp
     short_front = "교대표를 새로 짜신 뒤, 반장에게는 그 표를 어떻게 알리셨습니까?"
     llm, meta = _LLM([short_front]), {}
     assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (short_front, "llm") and len(llm.calls) == 1      # 앞 절을 떼지 않는다 — 다시 쓰지도 않는다
-    for q in ("그 표는 직접 만드신 것입니까, 아니면 전부터 쓰던 것입니까?", "그 뒤 창고가 어떻게 됐는지 들려주실 수 있을까요?", "그 방식이 다른 창고로도 이어졌습니까?"):
+    for q in ("그 뒤 창고가 어떻게 됐는지 들려주실 수 있을까요?", "그 방식이 다른 창고로도 이어졌습니까?"):
         llm = _LLM([q])
-        assert asyncio.run(V.render_s(llm, **kw)) == (q, "llm"), q      # 고르기·청하는 끝·예아니오는 다시 쓰지 않는다
+        assert asyncio.run(V.render_s(llm, **kw)) == (q, "llm"), q      # 청하는 끝·예아니오는 다시 쓰지 않는다
+    llm, meta = _LLM(["그 표는 직접 만드신 것입니까, 아니면 전부터 쓰던 것입니까?", short_front]), {}      # (2026-12-04 P24-1) 고르는 꼴은 한 번 다시 쓴다
+    assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (short_front, "llm_retry") and meta["rewrite"] == "alt" and len(llm.calls) == 2
     # 한 번 다시 쓰는 것 — 옮긴 앞 절이 여섯 어절 초과 · 질문 문장 둘 · '저희' · 이미 물은 것. 다시 쓴 뒤에도 남으면 그대로 쓴다(떼지 않는다)
     long_front = "지난달 출고가 밀려서 야간조에 물량 삼백 상자를 넘기기로 정하셨을 때, 무엇부터 하셨습니까?"
     assert V.front_long(long_front, ans) and not V.front_long(short_front, ans)

@@ -494,6 +494,14 @@ _ASK_JI_SPLIT_RE = re.compile(r"(?<=[가-힣])(?:는지|은지|인지)(?:를|도
 _EVAL_RE = re.compile(r"인상적|인상\s*깊|분명히\s*들렸|분명히\s*보입|의미\s*있는|눈에\s*[띄띕띈띌]")
 _PERMIT_END_RE = re.compile(r"(수\s*있(을까요|으실까요|겠습니까|으시겠습니까|나요|으신가요|습니까|으십니까)|될까요|되겠습니까|괜찮을까요|괜찮겠습니까)[?.!…\s]*$")
 _ALT_RE = re.compile(r"(아니면|혹은|또는)\s")
+# (2026-12-04 P24-1) 둘 가운데 고르게 하는 꼬리 질문 — 물음의 끝('-나요'·'-습니까'·'-는지') 뒤나 쉼표 뒤에 '아니면·혹은·또는'이 온 꼴.
+#   낱말 둘을 잇는 '또는'('팀원 또는 동료에게')은 고르게 하는 질문이 아니다.
+_PICK_RE = re.compile(r"(나요|까요|어요|아요|셨죠|습니까|니까|는지|은지|인지|을지|ㄹ지)\s*[,，]?\s*(아니면|혹은|또는)\s|[,，]\s*아니면\s")
+
+
+def asks_pick(text: str | None) -> bool:
+    """(P24-1) 이 코치 말의 질문이 둘 가운데 고르게 하는가."""
+    return any(_PICK_RE.search(x) for x in split_sentences(text or "") if x.strip() and is_question(x))
 _UNHEARD_RE = re.compile(r"아직\s*(여쭙지|여쭤보지|묻지|듣지|확인하지|다루지)\s*(않은|못한)")
 # (P16-1b) 마무리 턴에서만 누설로 보지 않는 것 — 덜 들은 것을 밝히는 말 · 마지막으로 하나만 더 확인한다는 말 · 간추린 문장 속 보통 낱말 '없음'('지연 없음').
 #   누설 사전과 진행 상태 패턴은 그대로 둔다(다른 턴의 검사는 달라지지 않는다). 닫는다고 알리는 말('여기서 마무리', '여기까지 하-')은 그대로 걸린다.
@@ -805,7 +813,9 @@ def question_issue(text: str | None, prev_coach: list[str] | str | None, *, mode
     if _PERMIT_END_RE.search(q):
         return "permit"
     if mode != "wrap":
-        return None      # (P16-2 판정) 사례 중간 턴은 허락을 구하는 끝만 다시 쓴다 — 한 문장 안의 두 물음·고르기·예아니오·같은 끝맺음은 다시 쓰지 않는다
+        # (P16-2 판정) 사례 중간 턴은 허락을 구하는 끝만 다시 쓴다 — 한 문장 안의 두 물음·예아니오·같은 끝맺음은 다시 쓰지 않는다.
+        # (2026-12-04 P24-1) 둘 가운데 고르게 하는 꼴은 한 번 다시 쓴다.
+        return "alt" if asks_pick(q) else None
     alt = bool(_ALT_RE.search(q))      # 둘 중 고르기는 물음 하나로 본다 — 사례 중간 턴에서는 alt 로 다시 쓰고, 마무리 턴에서는 그대로 둔다
     if alt and mode != "wrap":
         return "alt"
@@ -1386,7 +1396,7 @@ def tidy_s(text: str | None, *, mode: str, notice: str | None = None) -> tuple[s
 def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer: str | None, asked: set[str] | None = None,
                   single_tail: bool = False) -> list[str]:
     """Sonnet 이 쓴 사례 턴에서 한 번 다시 쓰게 할 것 — again(이 사례에서 이미 물은 팀의 방식·팀 밖) · sum_long(마무리 턴의 이해 확인이 두 문장 이상이거나
-    스무 어절 초과) · front_long(사례 중간 턴의 앞 절) · two_q(질문 문장이 둘) · jeohui(코치 말의 '저희')."""
+    스무 어절 초과) · front_long(사례 중간 턴의 앞 절) · two_q(질문 문장이 둘) · jeohui(코치 말의 '저희') · alt(P24-1 — 사례 중간 턴이 둘 가운데 고르게 함)."""
     out: list[str] = []
     if set(asked or ()) & asked_kinds(text):
         out.append("again")
@@ -1400,6 +1410,10 @@ def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer
         out.append("front_long")
     if int((info or {}).get("n_q") or 0) >= 2:
         out.append("two_q")
+    if mode == "mid" and asks_pick(text):
+        # (2026-12-04 P24-1) 꼬리 질문이 둘 가운데 고르게 했다 — 한 번 다시 쓴다(그래도 그러면 그대로 쓴다). 12/4 운영: 고르는 질문 뒤에 읽을 수 없는
+        #   입력이 들어오자 다시 묻는 턴이 앞 선택지를 사실처럼 깔았다. P16-2 판정('사례 중간 턴은 고르기를 다시 쓰지 않는다')을 이 항목만 되돌린다.
+        out.append("alt")
     if single_tail and mode == "mid" and asks_other_reaction(text):
         out.append("reaction")      # (P19-1) 짧은 사례의 꼬리 질문이 팀원·상대의 반응을 물었다 — 한 번 다시 쓴다(그래도 그러면 그대로 쓴다)
     if "저희" in (text or ""):

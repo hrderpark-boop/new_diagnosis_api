@@ -1013,11 +1013,17 @@ async def _submit_message_phase3a(
                 _anomaly_override_text = f"{_pl_an((state.get('coach_persona') or {}).get('name'), 'continue_ack')} {_pend_up['question']}"
                 instruction_used = "QUESTION_REASK"
                 _tm["anomaly"] = "user_pause_resume"
+        # (2026-12-04 P24-1) 같은 답 판별은 같은 영역 안의 답과만 견준다 — 12/4 운영: 성과관리의 '팀 밖으로 이어졌는지' 답이 조직관리 때의 답과
+        #   0.911 로 같아 "앞에서 하신 이야기와 같습니다"가 나갔다(같은 질문에 같은 일로 답한 것). 직전 답도 영역이 다르면 견주지 않는다.
+        _user_msgs_a = [m for m in history_messages if (m.role == MessageRole.USER or m.role == "user")]
+        _same_area_earlier_a = [(m.content or "") for m in _user_msgs_a[:-2] if m.chapter == chapter] if len(_user_msgs_a) >= 2 else []
+        _prev_user_same_area_a = _prev_user_text if (len(_user_msgs_a) >= 2 and _user_msgs_a[-2].chapter == chapter) else ""
         _anomaly = None if (_user_pause_resume and _anomaly_override_text) else _ia.detect(
-            user_text=request.content, prev_user_text=_prev_user_text,
-            earlier_user_texts=_prev_user_texts[:-2] if len(_prev_user_texts) >= 2 else [],
+            user_text=request.content, prev_user_text=_prev_user_same_area_a,
+            earlier_user_texts=_same_area_earlier_a,
             prev_coach_text=_prev_coach_text, prev_instruction=_prev_instr_a,
-            event_texts=[" ".join(x for x in (e.situation, e.task, e.action, e.result) if x) for e in all_events],
+            event_texts=[" ".join(x for x in (e.situation, e.task, e.action, e.result) if x) for e in all_events
+                         if getattr(e, "chapter", None) in (None, chapter)],
             pause_pending=bool(state.get("resume_pending")) or _prev_instr_a == "USER_REQUESTS_PAUSE" or _prev_probe_a == "SUGGEST_PAUSE",
             awaiting_choice=bool(state.get("awaiting_next_chapter_choice")) or session.status != "in_progress",
             definition_reasked=bool((_store_a.get("definition_reasked") or {}).get(chapter)) if chapter else False,
@@ -1034,7 +1040,7 @@ async def _submit_message_phase3a(
             _ac_kind = "repeat" if _anomaly.kind in ("repeat_prev", "repeat_any") else _anomaly.kind
             _ac_key = f"{chapter}|{_tgt_an}|{_ac_kind}"
             _ac_n = int(_ac_all.get(_ac_key, 0) or 0) + 1
-            if _anomaly.kind in ("repeat_any", "ack_reask", "clarify"):
+            if _anomaly.kind in ("repeat_any", "ack_reask", "clarify", "unreadable", "asked_back"):
                 _ac_all[_ac_key] = _ac_n; _store_a["anomaly_counts"] = _ac_all
                 session.self_assessment_data = _store_a
                 from sqlalchemy.orm.attributes import flag_modified as _fm_ac
@@ -1054,17 +1060,18 @@ async def _submit_message_phase3a(
                         _lq_an = [x.strip() for x in split_sentences(_m_an.content or "") if x.strip() and is_question_sentence(x)]
                         if _lq_an and _sq_an(_lq_an[-1], _q_a):
                             _q_seen_an += 1
-            _skip_an = (_anomaly.kind in ("repeat_any", "ack_reask", "repeat_prev", "clarify") and (_ac_n >= 2 or _q_seen_an >= 2)
+            _skip_an = (_anomaly.kind in ("repeat_any", "ack_reask", "repeat_prev", "clarify", "unreadable", "asked_back") and (_ac_n >= 2 or _q_seen_an >= 2)
                         and chapter and _tgt_an != "-")
             _in_case_an = bool(chapter and _ep_an is not None and _ep_an.get("status") == "open" and _tgt_an != "-")
             if _skip_an:
                 state["bei_anomaly_repeat"] = _anomaly.kind
                 _tm["anomaly"] = f"{_anomaly.kind}#{_ac_n}→bei"
-            elif _anomaly.kind in ("clarify", "ack_reask") and _in_case_an:
+            elif _anomaly.kind in ("clarify", "ack_reask", "unreadable") and _in_case_an:
                 # (2026-11-12 P11-A3·H) 사례 턴의 되묻기('뭔소리야')·내용 없는 답('네, 맞아요'): 고정 문장으로 같은 질문을 되풀이하지 않는다.
                 #   리더 턴·슬롯 판정을 쓰지 않고(원장 그대로) 코치가 직전 질문만 다시 쓴다 — 되묻기는 쉬운 말로(짧은 사과 한 마디는 고정), 내용 없는 답은 장면 하나로 좁혀서.
                 #   같은 대상에서 2회째면 위 분기(사례 단계)가 받는다.
-                _reask_kind = "clarify" if _anomaly.kind == "clarify" else "contentless"
+                #   (2026-12-04 P24-1) 한글이 없는 짧은 입력('c')은 수긍이 아니다 — 안내 한 문장 + 직전 질문을 열린 꼴로 다시('unreadable')
+                _reask_kind = {"clarify": "clarify", "unreadable": "unreadable"}.get(_anomaly.kind, "contentless")
                 _tm["no_regen"] = 1      # (2026-11-12 P11c-5) 다시 묻기 턴에는 어떤 재생성도 끼어들지 않는다 — 사과 1문장 + 질문 1개(내용 없는 답 뒤에는 질문 1개)
                 state["bei_reask_only"] = _reask_kind
                 instruction_used = "EPISODE_PROBE"          # 결정기가 INVALID_INPUT·META 로 본 턴도 사례 턴으로 돌린다
@@ -1100,6 +1107,13 @@ async def _submit_message_phase3a(
                 _anomaly_override_text = f"{_rnl_an2(_pn_a)} {_q_a}".strip(); instruction_used = "INPUT_DUPLICATE"
             elif _anomaly.kind == "returned_q":
                 _anomaly_override_text = f"{_pl_an(_pn_a, 'question_returned')} {_q_a}"; instruction_used = "QUESTION_RETURNED"
+            elif _anomaly.kind == "asked_back":
+                # (2026-12-04 P24-1) 리더를 높여 묻는 질문 문장이 입력으로 들어옴 — 답으로 세지 않고(원장·사례 판정 없음) 같은 질문을 다시 낸다.
+                #   12/4 운영: 조직관리 마지막 훑기에서 이런 입력이 사례 없음으로 읽혀 그 하위역량이 미확인으로 닫히고 영역이 끝났다.
+                _anomaly_override_text = f"{_pl_an(_pn_a, 'asked_back')} {_q_a}"; instruction_used = "QUESTION_RETURNED"
+            elif _anomaly.kind == "unreadable":
+                # 사례 밖(또는 사례가 아직 열리지 않은 턴)의 읽을 수 없는 입력 — 안내 한 문장 + 같은 질문
+                _anomaly_override_text = f"{_pl_an(_pn_a, 'input_unreadable')} {_q_a}"; instruction_used = "ANCHOR_REASK"
             elif _anomaly.kind == "pause_phrase":
                 _anomaly_override_text = f"{_pl_an(_pn_a, 'continue_ack')} {_q_a}"; instruction_used = "QUESTION_REASK"
             elif _anomaly.kind == "confirm_reask":
@@ -2250,7 +2264,8 @@ async def _submit_message_phase3a(
                     + [_dsq_rq(sl, formal=_formal_rq, topic_text=_topic_rq) for sl in _un_rq[1:]]
                 _q_rq = next((c for c in _cands_rq if not _same_rq(c, _orig_rq)), _cands_rq[0])
                 _mode_rq = f"{_mode_rq}→default:{_un_rq[0]}"
-            _sorry_rq = _pline_rq(_pn_rq, "clarify_sorry") if _reask_kind == "clarify" else ""
+            _sorry_rq = (_pline_rq(_pn_rq, "clarify_sorry") if _reask_kind == "clarify"
+                         else _pline_rq(_pn_rq, "input_unreadable") if _reask_kind == "unreadable" else "")      # (P24-1) 읽을 수 없는 입력 — 안내 한 문장
             _reask_final = f"{_sorry_rq} {_q_rq}".strip()
             llm_output = {"reply": _reask_final}
             _tm["reask"] = f"{_reask_kind}:{_mode_rq}"
@@ -4723,7 +4738,10 @@ async def get_session_state(
     history_query = select(ChatMessage).where(ChatMessage.session_id == session_id).order_by(ChatMessage.created_at.asc())
     history_result = await db.execute(history_query)
     messages = history_result.scalars().all()
-    formatted_messages = [{"role": msg.role, "content": msg.content} for msg in messages]
+    # (2026-12-04 P24-1 라) 휴식 안내 뒤의 '계속' 버튼 입력은 리더의 말이 아니라 선택 — kind·choice_label 을 달아 화면이 선택으로 보여 주게 한다
+    from diag_project.services.input_anomaly import annotate_choices as _annotate_choices
+    formatted_messages = [{"role": msg.role, "content": msg.content, **({"kind": "choice", "choice_label": _cl} if _cl else {})}
+                          for msg, _cl in zip(messages, _annotate_choices(messages))]
 
     topic_order = _get_topic_order()
     completed_topics = []

@@ -88,7 +88,8 @@ BEST_MODEL = ANALYSIS_MODEL
 # §3 캐시 무효화용 프롬프트 버전 — 심층분석/evidence 추출 프롬프트를 바꾸면
 #   이 값을 올려 캐시를 자동 무효화한다(버전 미변경 호출만 캐시 반환).
 _ANALYSIS_PROMPT_VERSION = "2026-08-20.v2-e2a"  # E-2a: asked_subs 탐색집중 주입 (gemini 캐시 키 보존 — claude 는 아래 _DEEP_PROMPT_VERSION_CLAUDE 로 가른다)
-_DEEP_PROMPT_VERSION_CLAUDE = "2026-11-06.v5-evidence-priority"   # (P6-2) 근거 출처 우선순위·KPI 양쪽 근거 규칙 — 캐시 무효화  # (P2-4) 심층 프롬프트를 system/로그/역량 블록으로 재배치(prompt caching)
+# (2026-12-04 P24-1) v6 — 담당 업무 맥락을 풀어 넣고(원문을 서술에 옮겨 쓰지 말라는 줄), 문체 규칙에 문장 끝 말투 한 줄을 넣었다 — 캐시 무효화
+_DEEP_PROMPT_VERSION_CLAUDE = "2026-12-04.v6-role-context-register"   # (P6-2) 근거 출처 우선순위·KPI 양쪽 근거 규칙 — 캐시 무효화  # (P2-4) 심층 프롬프트를 system/로그/역량 블록으로 재배치(prompt caching)
 
 # T-1: 판정 호출(deep_analysis·level_gate·summary·dtrack_gate)의 temperature.
 #   기본 0(결정론). T-3 비교용으로 ANALYSIS_TEMPERATURE=0.7 오버라이드 가능.
@@ -1625,11 +1626,15 @@ class GeminiService:
         _rubric_block = _build_rubric_block(competency_key, sub_indicators)
         # 2026-09-17 온보딩 담당 업무 맥락(참고 플래그): 근거 사례가 담당 업무와 명백히 무관한 직무 사례면
         #   consistency_flag=true. 점수에는 반영하지 않고 리포트 관리자 뷰에만 노출한다.
+        # (2026-12-04 P24-1 마) 원문("교육팀, 팀장 4명 팀원 교육기획")을 그대로 넣으면 모델이 '팀장 4명'으로 읽어 서술에 옮겼다(12/4 운영 리포트 37,
+        #   재분석에서도 재현). 낱말만 늘어놓은 답은 직책·인원·소속으로 풀어 넣고, 이 줄을 서술에 옮겨 쓰지 말라는 줄을 붙인다.
+        from diag_project.services.report_text import REGISTER_RULE_LINE as _reg_rule, ROLE_NO_COPY_LINE as _role_no_copy, role_context_line as _role_line
         _role_block = (
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "[리더 담당 업무 맥락 — 온보딩에서 본인이 말한 것]\n"
+            "[리더 담당 업무 맥락 — 온보딩에서 본인이 말한 것을 풀어 적음]\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"  · {role_summary.strip()}\n"
+            f"  · {_role_line(role_summary)}\n"
+            f"{_role_no_copy}\n"
             "하위역량별 consistency_flag: 근거 발화의 사례가 이 담당 업무와 '명백히 무관한 다른 직무'의 일이면 true,\n"
             "그 외(같은 직무·판단 불가·근거 없음)는 false. 점수·레벨 판정에는 절대 반영하지 말 것.\n\n"
         ) if (role_summary or "").strip() else ""
@@ -1672,6 +1677,7 @@ class GeminiService:
      배어 있어야 한다.
 5. 🚨 NEVER: '사람의 성장'이라는 인위적 표현을 절대(NEVER) 쓰지 마시오.
    → 반드시 '구성원의 성장'으로 대체하여 작성한다.
+{_reg_rule}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 [평가 방법론 — 3단계 채점]
@@ -1879,6 +1885,12 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                 result["gap_analysis"] = _sanitize_gap_analysis(
                     result["gap_analysis"]
                 )
+
+            # (2026-12-04 P24-1 바) 서술 칸의 문장 끝 말투를 '~습니다'로 맞춘다 — 한 영역만 '~했다'로 나간 일(12/4 운영 사람관리). 인용(evidence)은 그대로.
+            from diag_project.services.report_text import formalize_deep_result as _formalize_deep
+            _n_formal = _formalize_deep(result)
+            if _n_formal:
+                logger.info("✍️ %s 서술 문장 끝 %d곳을 '~습니다'로 맞춤", competency_key, _n_formal)
 
             # S/A/R 단계별 evidence → quotes 별칭 + evidence_list/evidence 평탄화.
             _rp = result.get("reasoning_process") or {}

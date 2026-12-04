@@ -74,7 +74,7 @@ def test_a3_clarify_request_is_not_ignored():
 
 def test_a3_h_reask_turn_wiring_keeps_ledger():
     src = _src("diag_project/routes/diagnoses.py")
-    assert '_reask_kind = "clarify" if _anomaly.kind == "clarify" else "contentless"' in src
+    assert '_reask_kind = {"clarify": "clarify", "unreadable": "unreadable"}.get(_anomaly.kind, "contentless")' in src      # (P24-1) 읽을 수 없는 입력도 다시 묻기 턴
     assert 'elif state.get("bei_reask_only"):' in src and '_tm["bei"] = "reask"' in src
     i = src.index('elif state.get("bei_reask_only"):')
     assert "record_leader_turn" not in src[i: src.index("else:", i)]            # 다시 묻기 턴은 리더 턴·슬롯 판정을 쓰지 않는다

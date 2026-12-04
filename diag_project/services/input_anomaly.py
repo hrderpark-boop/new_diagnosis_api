@@ -15,6 +15,11 @@
   clarify         되묻기('뭔소리야'·'무슨 말이야'·'?')                       → 짧은 사과 + 직전 질문을 쉬운 말로 1회(사례 턴은 LLM 이 다시 쓴다)
   decline_confirm 안내(DIAGNOSIS_INTRO) 뒤 거절('놉'·'ㄴㄴ'·'아니')            → 재촉 없이 기다린다는 고정 문장("'네'라고 답해 주십시오" 아님)
   동의·거절 낱말은 services/short_input 사전 하나로 읽는다('ㅇㅋ'·'넵'·'콜'·'고' = 동의).
+(2026-12-04 P24-1 — 12/4 운영 Lucas 세션)
+  unreadable      한글이 없는 짧은 입력('c'·'sp'·'1') — 수긍이 아니라 읽을 수 없는 입력이다 → 입력이 제대로 들어오지 않았다는 안내 + 직전 질문을 열린 꼴로 다시
+                  (종전에는 수긍으로 읽어 '두 가지를 물었으면 앞의 것 하나만'으로 다시 물었고, 고르는 질문의 앞 선택지가 사실처럼 깔렸다)
+  asked_back      리더 입력이 답이 아니라 리더를 높여 묻는 질문 문장(코치가 할 법한 말) → 답으로 세지 않고 같은 질문을 다시 낸다
+  같은 답(repeat_prev·repeat_any)은 같은 영역 안의 답과만 견준다 — 호출자가 같은 영역의 답·사건만 넘긴다.
 """
 from __future__ import annotations
 
@@ -93,6 +98,47 @@ def is_ack_only(text: str | None) -> bool:
     return len(_norm(t)) <= 3
 
 
+UNREADABLE_MAX_CHARS = 6
+
+
+def is_unreadable(text: str | None) -> bool:
+    """(P24-1) 한글이 없는 짧은 입력인가 — 'c'·'sp'·'asd'·'1'. 글자가 제대로 들어오지 않은 입력이라 수긍으로도 답으로도 읽을 수 없다.
+    동의·거절 낱말('ok'·'ㅇㅋ'·'no'·'ㄴㄴ')과 물음표뿐인 되묻기('?')는 여기 들지 않는다(각자의 길이 있다). 자모만 친 입력('ㅁㄴㅇ')은 든다."""
+    t = (text or "").strip()
+    if not t or _HANGUL_RE.search(t) or _QMARK_ONLY_RE.match(t):
+        return False
+    if is_consent_word(t) or is_decline_word(t) or _ACK_RE.match(t) or is_clarify_request(t):
+        return False
+    return len(_norm(t)) <= UNREADABLE_MAX_CHARS
+
+
+# (P24-1) 리더를 높여 묻는 질문 문장 — 지난 일을 높여 묻는 끝('…하셨습니까?'·'…있으셨나요?')과 들은 것을 높여 받는 끝('…두셨군요.'·'…하셨네요.').
+#   코치에게 되묻는 말('무슨 말씀이십니까?'·'어떤 뜻입니까?')은 지금 일을 묻고 질문·말·뜻을 가리킨다 — 들지 않는다.
+_HON_PAST_Q_RE = re.compile(r"[가-힣]*(으셨|셨)(습니까|나요|어요|을까요|는지요|는가요|던가요)[?？]+\s*$|[가-힣]*주시겠(습니까|어요)[?？]+\s*$")
+_HON_PAST_NOTE_RE = re.compile(r"[가-힣]*(으셨|셨|시는|으시는)(군요|네요)[.!…~]*\s*$")
+_ABOUT_QUESTION_RE = re.compile(r"질문|무슨\s*말|무슨\s*뜻|어떤\s*뜻|의미|말씀이신|말씀하시는|물으시는|여쭤보시는|다시\s*(말씀|설명)")
+_QUOTED_SPAN_RE = re.compile(r"[\"“‘'][^\"”’']*[\"”’']")
+ASKED_BACK_MIN_CHARS = 8
+
+
+def is_question_to_leader(text: str | None) -> bool:
+    """(P24-1) 입력 전체가 리더를 높여 묻는 질문 문장인가 — 모든 문장이 지난 일을 높여 묻거나 높여 받는 끝이고, 그 가운데 묻는 문장이 하나 이상.
+    따옴표 안의 말은 뺀다(팀원에게 '…하셨습니까?'라고 물었다는 답은 답이다). 서술 문장이 하나라도 있으면 답으로 본다."""
+    t = _QUOTED_SPAN_RE.sub(" ", (text or "").strip())
+    if len(_norm(t)) < ASKED_BACK_MIN_CHARS or _ABOUT_QUESTION_RE.search(t):
+        return False
+    sents = [x.strip() for x in split_sentences(t) if x.strip()]
+    if not sents:
+        return False
+    n_q = 0
+    for x in sents:
+        if _HON_PAST_Q_RE.search(x):
+            n_q += 1
+        elif not _HON_PAST_NOTE_RE.search(x):
+            return False
+    return n_q >= 1
+
+
 def is_consent(text: str | None) -> bool:
     t = (text or "").strip()
     return bool(t) and (bool(_CONSENT_OPENER_RE.match(t)) or is_consent_word(t))   # (P11-A2) 'ㅇㅋ'·'콜'·'고' 도 동의
@@ -128,6 +174,40 @@ def is_contentless_smalltalk(text: str | None) -> bool:
 
 def is_pause_continue_phrase(text: str | None) -> bool:
     return bool(_PAUSE_CONTINUE_RE.search((text or "").strip()))
+
+
+# (2026-12-04 P24-1 라) 휴식 안내의 버튼 입력 — 프론트가 버튼을 누르면 정해진 문구("괜찮아요, 계속 진행할게요.")를 리더의 말로 보낸다.
+#   말이 아니라 선택이다 — 전문과 화면에서 리더의 선택으로 보이게 표식을 단다(12/4 운영 전문에서는 이 줄이 코치 말처럼 읽혔다).
+CHOICE_CONTINUE_LABEL = "계속 진행하기"
+CHOICE_RESUME_LABEL = "이어서 하기"
+
+
+def choice_label(text: str | None, prev_model_probe: str | None, prev_model_instruction: str | None) -> str | None:
+    """이 리더 메시지가 휴식 안내 뒤의 '계속' 버튼 입력이면 그 버튼의 이름(아니면 None).
+    바로 앞 코치 턴이 휴식 제안(probe SUGGEST_PAUSE)이거나 그만하겠다는 말 뒤의 안내(USER_REQUESTS_PAUSE)일 때만 본다."""
+    if not is_pause_continue_phrase(text):
+        return None
+    if prev_model_probe == "SUGGEST_PAUSE":
+        return CHOICE_CONTINUE_LABEL
+    if prev_model_instruction == "USER_REQUESTS_PAUSE":
+        return CHOICE_RESUME_LABEL
+    return None
+
+
+def annotate_choices(messages: list) -> list[str | None]:
+    """메시지 목록(시간 순, role·content·probe_type_used·instruction_used 를 가진 것)마다 버튼 선택의 이름 또는 None."""
+    out: list[str | None] = []
+    prev_model = None
+    for m in messages:
+        role = getattr(m, "role", None)
+        role = getattr(role, "value", role)
+        if role == "model":
+            prev_model = m
+            out.append(None)
+            continue
+        out.append(choice_label(getattr(m, "content", None), getattr(prev_model, "probe_type_used", None),
+                                getattr(prev_model, "instruction_used", None)) if prev_model is not None else None)
+    return out
 
 
 def definition_too_short(text: str | None) -> bool:
@@ -178,9 +258,14 @@ def returned_question(cur: str | None, prev_coach_text: str | None) -> bool:
     return similarity(cur, prev_coach_text) >= REPEAT_RATIO if len(nc) >= 20 else False
 
 
+# 질문 뒤의 비실질 입력을 다시 묻지 않는 턴 — 동의가 정상인 턴, 가벼운 대화, 선택 대기
+_NO_REASK_INSTR = ("DIAGNOSIS_INTRO", "DIAGNOSIS_CONFIRM", "COMPETENCY_ASK", "CHAPTER_READY_TO_END", "AWAIT_NEXT_CHAPTER_CHOICE", "RAPPORT_BUILDING",
+                   "USER_REQUESTS_PAUSE", "SUGGEST_PAUSE", "CHAPTER_ONE_MORE_ASK", "NAME_RECONFIRM")
+
+
 @dataclass
 class Anomaly:
-    kind: str               # repeat_prev | repeat_any | returned_q | pause_phrase | confirm_reask | def_reask | ack_reask | clarify | decline_confirm
+    kind: str               # repeat_prev | repeat_any | returned_q | pause_phrase | confirm_reask | def_reask | ack_reask | clarify | decline_confirm | unreadable | asked_back
     question: str = ""      # 다시 낼 질문(있으면)
     detail: str = ""        # 로그용
 
@@ -189,7 +274,7 @@ def detect(
     *,
     user_text: str | None,
     prev_user_text: str | None,
-    earlier_user_texts: list[str],
+    earlier_user_texts: list[str],      # (P24-1) 같은 영역의 더 앞 답만 — 호출자가 걸러 넘긴다
     prev_coach_text: str | None,
     prev_instruction: str | None,
     event_texts: list[str],
@@ -227,6 +312,11 @@ def detect(
     if returned_question(t, prev_coach_text) and q:
         return Anomaly("returned_q", q, "직전 코치 질문을 그대로 붙여넣음")
 
+    # (2026-12-04 P24-1) 리더 입력이 리더를 높여 묻는 질문 문장 — 답으로 세지 않고 같은 질문을 다시 낸다. 사례를 묻는 턴에서만 본다
+    #   (가벼운 대화에서 코치에게 되묻는 말, 안내·정의·선택 대기 턴은 각자의 길이 있다).
+    if q and is_question_to_leader(t) and not awaiting_choice and not pause_pending and prev_instr not in _NO_REASK_INSTR:
+        return Anomaly("asked_back", q, "리더를 높여 묻는 질문 문장이 입력으로 들어옴")
+
     # 4) 안내 뒤 비실질 입력(sp·오타) — 동의도 거절도 질문도 아니어서 판정할 수 없을 때만 안내 확인 재요청
     #    (P11-A2) 거절('놉'·'ㄴㄴ'·'아니')은 판정된 답이다 — "'네'라고 답해 주십시오" 로 재촉하지 않고 기다린다는 문장으로
     if prev_instr in ("DIAGNOSIS_INTRO", "CONFIRM_REASK") and is_decline_word(t):
@@ -240,10 +330,11 @@ def detect(
 
     # 6) 질문 뒤 비실질 입력(네/넵/네?/??/sp) → 앵커 재발화. 동의가 정상인 턴은 제외
     #    (P11-A2) 거절 낱말('놉'·'ㄴㄴ')은 비실질 입력이 아니라 '없다'는 답 — 사례 단계가 사례 없음으로 받는다
+    #    (2026-12-04 P24-1) 한글이 없는 짧은 입력('c'·'sp')은 수긍이 아니라 읽을 수 없는 입력 — 따로 돌려준다(안내 + 열린 꼴로 다시 묻기)
     if q and is_ack_only(t) and not is_decline_word(t) and not awaiting_choice and not pause_pending \
-            and prev_instr not in ("DIAGNOSIS_INTRO", "DIAGNOSIS_CONFIRM", "COMPETENCY_ASK",
-                                   "CHAPTER_READY_TO_END", "AWAIT_NEXT_CHAPTER_CHOICE", "RAPPORT_BUILDING",
-                                   "USER_REQUESTS_PAUSE", "SUGGEST_PAUSE", "CHAPTER_ONE_MORE_ASK", "NAME_RECONFIRM"):
+            and prev_instr not in _NO_REASK_INSTR:
+        if is_unreadable(t):
+            return Anomaly("unreadable", q, "한글이 없는 짧은 입력")
         return Anomaly("ack_reask", q, "질문 뒤 비실질 입력")
 
     # 7) 세션 안 더 앞 답변과 동일(같은 답 두 번 복사) / 기존 사건과 중복

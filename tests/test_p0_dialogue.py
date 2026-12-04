@@ -98,9 +98,12 @@ def _detect(user, prev_user="", earlier=(), prev_instr="STAR_INCOMPLETE", coach=
 
 
 def test_ack_after_anchor_reasks_anchor():
-    for u in ("네", "넵", "sp", "ㅇㅇ"):   # (P11-A3) '네?'·'??' 는 되묻기(clarify)로 따로 받는다 — tests/test_p11.py
+    for u in ("네", "넵", "ㅇㅇ"):   # (P11-A3) '네?'·'??' 는 되묻기(clarify)로 따로 받는다 — tests/test_p11.py
         a = _detect(u, prev_instr="COMPETENCY_ALIGN")
         assert a and a.kind == "ack_reask" and a.question.endswith("있었어요?"), u
+    # (2026-12-04 P24-1) 한글이 없는 짧은 입력('sp')은 수긍이 아니라 읽을 수 없는 입력 — 다시 낼 질문은 같다
+    a = _detect("sp", prev_instr="COMPETENCY_ALIGN")
+    assert a and a.kind == "unreadable" and a.question.endswith("있었어요?")
 
 
 def test_ack_is_not_reasked_where_consent_is_expected():
