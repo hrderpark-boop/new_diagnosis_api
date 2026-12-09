@@ -541,3 +541,7 @@ def test_p251_final_closings_carry_no_coach_wish():
     assert I.FINAL_CLOSINGS["Ella"] == "오랜 시간 함께해 주셔서 고마워요. 오늘 들려주신 이야기는 결과 리포트로 정리해 드릴게요. '진단 완료 및 결과 보기'를 누르시면 바로 보실 수 있어요."
     assert "곁에 머물러" not in I.final_closing_message("Ella") and "조용히 남아" not in I.final_closing_message("Olivia")
     assert I.final_closing_message("없는 코치") == I._FINAL_DEFAULT
+    # (P25-1 판정) Jessica 의 끝 문장(전망을 단정하는 꼴)도 뺐다 — 모든 종료 문구가 리포트 안내 문장으로 끝난다
+    assert I.FINAL_CLOSINGS["Jessica"] == "긴 시간 감사합니다. 오늘 대화는 결과 리포트로 정리됩니다. '진단 완료 및 결과 보기'에서 확인하실 수 있습니다."
+    for name, text in rows.items():
+        assert "진단 완료 및 결과 보기" in V.split_sentences(text)[-1], (name, text)
