@@ -267,7 +267,16 @@ def _bridge_finish(o: dict, issues: list[str], meta: dict) -> str:
     meta["eojeol"] = len(text.split())
     meta["lead"] = bridge_lead(text) if bridge else ""
     meta["closing"] = 1 if closing else 0
+    meta["question"] = q      # (P24-5 2) 이 턴의 질문 문장 — 호출자가 사례에 적어 두고, 같은 답 안내 턴이 이 문장만 다시 붙인다
     return text
+
+
+def question_only(coach_text: str | None, open_q: str | None) -> str | None:
+    """(P24-5 2) 넘어가는 턴에서 질문 문장만 — coach_text 가 그 턴을 쓸 때 적어 둔 질문 문장(open_q)으로 끝나면 open_q, 아니면 None.
+    잇는 말이 구절이면 질문과 한 문장으로 이어져, 마지막 질문 문장을 문장 단위로 뽑으면 잇는 말까지 딸려 온다."""
+    norm = lambda x: re.sub(r"\s+", " ", x or "").strip()      # noqa: E731
+    q = norm(open_q)
+    return q if (q and is_question(q) and norm(coach_text).endswith(q)) else None
 
 
 # ── 영역 시작 ─────────────────────────────────────────────────────────────────────────────────────────────

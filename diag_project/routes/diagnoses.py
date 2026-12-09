@@ -1064,6 +1064,15 @@ async def _submit_message_phase3a(
             _skip_an = (_anomaly.kind in ("repeat_any", "ack_reask", "repeat_prev", "clarify", "unreadable", "asked_back") and (_ac_n >= 2 or _q_seen_an >= 2)
                         and chapter and _tgt_an != "-")
             _in_case_an = bool(chapter and _ep_an is not None and _ep_an.get("status") == "open" and _tgt_an != "-")
+
+            def _reask_q_an(q_full: str) -> str:
+                """(P24-5 2) 같은 답 안내 턴에 다시 붙일 질문 — 직전 코치 턴이 넘어가는 턴(잇는 말과 질문이 한 문장으로 이어진 꼴)이면
+                그 턴을 쓸 때 사례에 적어 둔 질문 문장(open_q)만, 아니면 직전 코치 턴의 마지막 질문 문장 그대로."""
+                from diag_project.services import coach_s1 as _cs1_an
+                _only = _cs1_an.question_only(_prev_coach_text, (_ep_an or {}).get("open_q"))
+                if _only and _only != q_full:
+                    _tm["reask_q_only"] = 1
+                return _only or q_full
             if _skip_an:
                 state["bei_anomaly_repeat"] = _anomaly.kind
                 _tm["anomaly"] = f"{_anomaly.kind}#{_ac_n}→bei"
@@ -1100,12 +1109,13 @@ async def _submit_message_phase3a(
                 # (2026-11-15 P13-5) 같은 답이 다시 들어오면 짧은 안내 1문장 + 방금 한 질문을 그대로 다시 — '다른 장면'을 청하지 않는다
                 #   (11/14 운영 Lucas: "같은 답을 한 번 더 주셨습니다. 그 일 말고 다른 장면이 있으면…" — 묻던 것과 다른 것을 청했다).
                 #   '그 일 말고' 는 닫힌 사례를 다시 말한 답(같은 장면 판정)에서만 쓴다.
+                # (2026-12-09 P24-5 2) 직전 코치 턴이 넘어가는 턴이면 그 턴의 질문 문장만 다시 붙인다 — 한마디·잇는 말은 다시 붙이지 않는다(_reask_q_an)
                 from diag_project.services.intro_messages import repeat_notice_line as _rnl_an
-                _anomaly_override_text = f"{_rnl_an(_pn_a)} {_q_a}".strip(); instruction_used = "INPUT_REPEATED"
+                _anomaly_override_text = f"{_rnl_an(_pn_a)} {_reask_q_an(_q_a)}".strip(); instruction_used = "INPUT_REPEATED"
                 _tm["dup_notice"] = _dup_n
             elif _anomaly.kind == "repeat_any":
                 from diag_project.services.intro_messages import repeat_notice_line as _rnl_an2      # (P13-5) 앞 답과 같은 답도 같은 안내 + 방금 한 질문
-                _anomaly_override_text = f"{_rnl_an2(_pn_a)} {_q_a}".strip(); instruction_used = "INPUT_DUPLICATE"
+                _anomaly_override_text = f"{_rnl_an2(_pn_a)} {_reask_q_an(_q_a)}".strip(); instruction_used = "INPUT_DUPLICATE"
             elif _anomaly.kind == "returned_q":
                 _anomaly_override_text = f"{_pl_an(_pn_a, 'question_returned')} {_q_a}"; instruction_used = "QUESTION_RETURNED"
             elif _anomaly.kind == "asked_back":
@@ -1303,7 +1313,10 @@ async def _submit_message_phase3a(
         _m_s: dict = {}
         _d_s: list = []
         _t0_s = _time.perf_counter()
+        # (2026-12-09 P24-5 1) 이 영역에서 코치가 한 말을 넘긴다 — 받는 말 이력(직전 끝맺음·이미 쓴 표현의 '쓰지 않을 꼴')과 되풀이 검사가 이 경로에도 걸린다.
+        #   p244 Lucas: 이 호출로 쓴 14턴에는 이력이 넘어가지 않아 14턴 모두 같은 끝맺음으로 끝났다(_v2_render 는 넘기고 있었다).
         _o_s = await _cv2.render_s(llm, mode="mid", chapter=chapter, sub_name=ep_s.get("opener_sub"), case=tr_s,
+                                   coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
                                    persona_name=(state.get("coach_persona") or {}).get("name"), trace=_d_s, meta=_m_s,
                                    asked=list(ep_s.get("v2_asked") or []), can_close=_cv2.can_close(ep_s))
         return _o_s[0], _o_s[1], _m_s, _d_s, round(_time.perf_counter() - _t0_s, 2)
@@ -2467,6 +2480,12 @@ async def _submit_message_phase3a(
                         prior_leads=[_cs1.bridge_lead(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")
                                      and getattr(m, "instruction_used", None) in ("EPISODE_OPEN", "SWEEP_ANCHOR")])
                     _tm["s1"] = f"bridge:{_how_s1}"
+                    if _s1_text and _meta_s1.get("question"):
+                        # (P24-5 2) 이 턴의 질문 문장을 사례에 적어 둔다 — 같은 답 안내 턴이 잇는 말 없이 이 문장만 다시 붙인다
+                        from sqlalchemy.orm.attributes import flag_modified as _fm_oq
+                        _bei_ep["open_q"] = str(_meta_s1["question"])
+                        session.self_assessment_data = _bei.update_episode(dict(session.self_assessment_data or {}), chapter, _bei_ep)
+                        _fm_oq(session, "self_assessment_data")
                 _tm["s1_meta"] = _meta_s1
                 _tm["s1_s"] = round(_time.perf_counter() - _t0_s1, 2)
             llm_output = {"reply": str(_pre_recv_text or "")}
