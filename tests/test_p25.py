@@ -501,3 +501,43 @@ def test_p25_lucas_final_closing_without_one_scene_line():
     assert "오늘 짚은 장면 하나면 충분합니다" not in I.FINAL_CLOSINGS["Lucas"]
     assert I.FINAL_CLOSINGS["Lucas"] == "긴 시간 감사합니다. 오늘 내용은 결과 리포트로 정리됩니다. '진단 완료 및 결과 보기'에서 확인하시면 됩니다."
     assert not any("장면 하나면 충분" in (x if isinstance(x, str) else " ".join(x)) for x in I.FINAL_CLOSINGS.values())
+
+
+# ── (2026-12-09 P25-1) 종료 문구의 바람 문장 삭제 · 팀 밖 질문 판별에 두 꼴 추가 ─────────────────────────
+# p25 확인 시뮬 전문에서 옮긴 두 턴(코치의 말)과 그 답 — Lucas 성과관리 사례 1, Ella 조직관리 사례 2
+P251_LUCAS_Q = "점검을 그대로 맡기고 표를 함께 쓰고 계시는군요. 그 표를 쓰는 방식은 이기획 팀원 외에 팀 안팎의 다른 분들과도 함께 쓰고 계십니까?"
+P251_LUCAS_A = "지금은 팀원 넷 모두 분기마다 늦은 건을 표로 적어 두고 면담 때 같이 보고 있습니다. 다만 팀 밖으로는 이어지지 않아서, 이 표는 우리 팀 안에서만 쓰고 있습니다."
+P251_ELLA_Q = "실적이 낮아 보일 수 있다는 걱정을 안고 가셨네요. 이 교재를 쓰는 대상이나 범위가 팀 안으로 한정됐는지, 확인해 볼 수 있을까요?"
+P251_ELLA_A = "교재에 넣을 사례는 제가 직접 검토해 골랐지만, 이 교재를 팀 밖에도 쓰도록 하지는 않았습니다. 팀 밖으로는 가지 않았고, 지금도 과정별 담당이 분기마다 교재에 넣을 것을 같이 고르는 방식으로 팀 안에서만 쓰이고 있습니다."
+
+
+def test_p251_beyond_catches_the_two_p25_turns():
+    assert V.asks_beyond(P251_LUCAS_Q) and V.asks_beyond(P251_ELLA_Q)
+    assert "beyond" in V.asked_kinds(P251_LUCAS_Q) and "beyond" in V.asked_kinds(P251_ELLA_Q)      # 그 사례에서 이미 물은 것으로 세어진다
+    # 같은 꼴의 다른 말씨
+    assert V.asks_beyond("그 양식은 팀 안에만 한정해서 쓰고 계십니까?") and V.asks_beyond("그 기준이 팀 안팎에서 같이 쓰이고 있나요?")
+    # 팀 안의 일을 묻는 말은 걸리지 않는다
+    for q in ("그 표를 팀 안에서는 어떻게 쓰고 계십니까?", "팀원들과는 그 기준을 어떻게 나누셨습니까?", "그 자리에서 팀원들은 어떻게 반응했어요?"):
+        assert not V.asks_beyond(q), q
+    # 평서문에 든 말은 질문이 아니라 걸리지 않는다
+    assert not V.asks_beyond("팀 안팎으로 두루 쓰이고 있다는 말씀이시군요. 그때 가장 먼저 하신 일은 무엇입니까?")
+
+
+def test_p251_those_answers_are_recorded_as_spread_notes():
+    for ch, q, a in (("performance_management", P251_LUCAS_Q, P251_LUCAS_A), ("organization_management", P251_ELLA_Q, P251_ELLA_A)):
+        case = [("model", "최근에 그런 일이 있으셨습니까?"), ("user", "네, 작년 평가 때 그런 일이 있었습니다."), ("model", q), ("user", a)]
+        n = V.spread_note(ch, "1", 13, case)
+        assert n and n["a"] == a and n["chapter"] == ch, (ch, n)
+
+
+def test_p251_final_closings_carry_no_coach_wish():
+    import re
+    wish = re.compile(r"바랍니다|바라요|바랄게요|좋겠어요|좋겠습니다|기원")
+    rows = dict(I.FINAL_CLOSINGS, _default=I._FINAL_DEFAULT)
+    for name, text in rows.items():
+        text = text if isinstance(text, str) else " ".join(text)
+        assert not wish.search(text), (name, text)
+        assert "진단 완료 및 결과 보기" in text, name                      # 안내는 그대로
+    assert I.FINAL_CLOSINGS["Ella"] == "오랜 시간 함께해 주셔서 고마워요. 오늘 들려주신 이야기는 결과 리포트로 정리해 드릴게요. '진단 완료 및 결과 보기'를 누르시면 바로 보실 수 있어요."
+    assert "곁에 머물러" not in I.final_closing_message("Ella") and "조용히 남아" not in I.final_closing_message("Olivia")
+    assert I.final_closing_message("없는 코치") == I._FINAL_DEFAULT
