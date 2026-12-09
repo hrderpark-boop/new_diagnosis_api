@@ -76,13 +76,14 @@ def test_p24f_spec_call_passes_coach_said_wiring():
 
 
 def test_p24f_route_spec_call_gets_history_and_repeat_check(client: TestClient, seed_data, monkeypatch, capsys):
-    """스텁 라우트에서 선행 호출만 진짜 render_s + 가짜 LLM 으로 돌린다 — 가짜 LLM 은 처음에는 늘 '-겠습니다'로 맺는 받는 말을 쓰고,
-    다시 쓰라는 지시가 오면 다른 끝맺음으로 쓴다. 이력이 넘어가면 입력에 '쓰지 않을 꼴'이 들어가고, 같은 끝맺음이 되풀이 검사에 걸려 다시 쓴다."""
+    """스텁 라우트에서 선행 호출만 진짜 render_s + 가짜 LLM 으로 돌린다 — 가짜 LLM 은 처음에는 늘 같은 꼴의 받는 말을 쓰고,
+    다시 쓰라는 지시가 오면 다른 끝맺음으로 쓴다. 이력이 넘어가면 (P25 A-4) 바로 앞 두 번이 같은 꼴일 때 입력에 '쓰지 않을 꼴'이 들어가고,
+    세 번 연달아 같은 꼴이 되풀이 검사에 걸려 다시 쓴다."""
     QS = ["그때 리더님이 가장 먼저 하신 일은 무엇입니까?", "그 뒤에 리더님은 무엇을 하셨습니까?", "그 일의 결과는 어떻게 나왔습니까?",
           "그 과정에서 리더님이 직접 정하신 것은 무엇입니까?", "그 일을 지나며 무엇을 배우셨습니까?", "그때 리더님이 따로 챙기신 것은 무엇입니까?",
           "그 자리에서 리더님이 꺼내신 말은 무엇이었습니까?", "그 주에 리더님이 손수 고치신 것은 무엇입니까?"]
-    ALT = ["그날의 무게가 느껴집니다.", "긴 한 주였을 듯합니다.", "숨 돌릴 틈이 없었을 법합니다.", "그 장면이 그려집니다.", "먼 길이었을 것입니다.",
-           "쉬운 걸음은 아니었습니다.", "마음이 바빴을 듯합니다.", "긴 밤이었을 법합니다."]
+    FIRST = "그 일을 먼저 하기로 정해 두셨군요."      # 답의 한 가지를 받는 꼴 — 어려움을 말하지 않은 답에서도 걸리지 않는다
+    ALT = ["거기서부터 손을 대셨네요.", "그 순서를 따르신 것이네요.", "그쪽을 먼저 보신 것이네요.", "그렇게 나누어 맡기셨네요."]
     spec: list[dict] = []
 
     class _Fake:
@@ -91,7 +92,7 @@ def test_p24f_route_spec_call_gets_history_and_repeat_check(client: TestClient, 
 
         async def _generate_with_retry(self, **kw):
             self.prompts.append(kw["prompt"])
-            recv = ALT[self.n % len(ALT)] if "[다시 쓰기]" in kw["prompt"] else "그 자리가 가볍지 않으셨겠습니다."
+            recv = ALT[self.n % len(ALT)] if "[다시 쓰기]" in kw["prompt"] else FIRST
             return f"{recv} {QS[self.n % len(QS)]}"
 
     real = V.render_s
@@ -112,17 +113,20 @@ def test_p24f_route_spec_call_gets_history_and_repeat_check(client: TestClient, 
     monkeypatch.setattr(V, "render_s", _render_s)
     sid, turns = _drive(client, monkeypatch, "6")
     assert len(spec) >= 3, f"선행 호출 {len(spec)}회"
-    # 이력이 넘어간다 — 호출마다 이 영역에서 코치가 한 말이 들어 있고, 앞의 받는 말이 있으면 처음 입력에 '쓰지 않을 꼴' 토막이 들어간다
+    # 이력이 넘어간다 — 호출마다 이 영역에서 코치가 한 말이 들어 있고, 바로 앞 두 번의 받는 말이 같은 꼴이면 처음 입력에 '쓰지 않을 꼴' 토막이 들어간다
     assert all(c["coach_said"] for c in spec)
-    with_hist = [c for c in spec if V.prior_recvs(c["coach_said"])]
-    assert len(with_hist) >= 2
-    for c in with_hist:
+    with_hist = [c for c in spec if V.recv_avoid_block(V.prior_recvs(c["coach_said"]))]
+    assert with_hist, [V.prior_recvs(c["coach_said"])[-2:] for c in spec]
+    for c in spec:
         block = V.recv_avoid_block(V.prior_recvs(c["coach_said"]))
-        assert block.startswith("[이번 받는 말에 쓰지 않을 꼴") and block in c["prompts"][0], c["prompts"][0][-400:]
-    # 되풀이 검사가 걸린다 — 바로 앞 받는 말과 같은 끝맺음(또는 이미 두 번 쓴 표현)으로 쓴 턴은 다시 쓴다
-    rew = [c for c in spec if any(x in (c["meta"].get("rewrite") or "") for x in ("recv_same_end", "recv_repeat"))]
+        if block:
+            assert block.startswith("[이번 받는 말에 쓰지 않을 꼴") and block in c["prompts"][0], c["prompts"][0][-400:]
+        else:
+            assert "[이번 받는 말에 쓰지 않을 꼴" not in c["prompts"][0]
+    # 되풀이 검사가 걸린다 — 바로 앞 두 번과 같은 꼴로 쓴 턴(세 번 연달아)은 다시 쓴다
+    rew = [c for c in spec if "recv_run" in (c["meta"].get("rewrite") or "")]
     assert rew, [c["meta"].get("rewrite") for c in spec]
-    assert all(len(c["prompts"]) == 2 and c["out"][1] == "llm_retry" and "겠습니다." not in c["out"][0] for c in rew)
+    assert all(len(c["prompts"]) == 2 and c["out"][1] == "llm_retry" and "정해 두셨" not in c["out"][0] for c in rew)
     # 다시 쓴 글이 그대로 코치 턴으로 나갔다
     coach_texts = [t for _, t, _ in turns]
     assert any(c["out"][0] in coach_texts for c in rew)
@@ -146,13 +150,18 @@ def test_p24f_render_s_history_check_unit(monkeypatch):
             self.calls.append(kw)
             return self.outs.pop(0)
 
-    case = [("model", "최근에 창고 배치를 바꾸신 일이 있으셨습니까?"), ("user", "지난 분기에 선반 순서를 출고 빈도대로 다시 놓았습니다. 제가 동선을 직접 그렸습니다.")]
+    case = [("model", "최근에 창고 배치를 바꾸신 일이 있으셨습니까?"),
+            ("user", "지난 분기에 출고가 자꾸 밀려서 선반 순서를 출고 빈도대로 다시 놓았습니다. 제가 동선을 직접 그렸습니다.")]
     Q = "동선을 그리실 때 무엇을 먼저 보셨습니까?"
-    first, second = f"혼자 그리기에 품이 많이 드셨겠습니다. {Q}", f"그 도면 앞의 저녁이 그려집니다. {Q}"
-    said = ["말씀하신 관점도 함께 두고 듣겠습니다. 최근에 창고 배치를 바꾸신 일이 있으셨습니까?", "일을 벌이기까지 망설임도 있으셨겠습니다. 그때 무엇을 하셨습니까?"]
+    first, second = f"혼자 그리기에 품이 많이 드셨겠습니다. {Q}", f"혼자 그리기에 품이 많이 드셨을 듯합니다. {Q}"
+    # (P25 A-4) 바로 앞 두 번이 모두 '-겠습니다'로 맺었다 — 세 번째도 같은 끝맺음이면 다시 쓴다
+    said = ["말씀하신 관점도 함께 두고 듣겠습니다. 최근에 창고 배치를 바꾸신 일이 있으셨습니까?", "일을 벌이기까지 망설임도 있으셨겠습니다. 그때 무엇을 하셨습니까?",
+            "손이 모자라 애를 먹으셨겠습니다. 그다음에는 무엇을 하셨습니까?"]
     kw = dict(mode="mid", chapter="work_management", sub_name="업무계획 및 조직력", case=case, persona_name="Jessica")
     llm, meta = _LLM([first, second]), {}
-    assert asyncio.run(V.render_s(llm, coach_said=said, meta=meta, **kw)) == (second, "llm_retry") and meta["rewrite"] == "recv_same_end"
+    assert asyncio.run(V.render_s(llm, coach_said=said, meta=meta, **kw)) == (second, "llm_retry") and meta["rewrite"] == "recv_run"
+    llm1, meta1 = _LLM([first]), {}                                                                         # 바로 앞 한 번만 같은 끝맺음이면 그대로 낸다
+    assert asyncio.run(V.render_s(llm1, coach_said=said[:2], meta=meta1, **kw)) == (first, "llm") and "rewrite" not in meta1
     assert "- 끝맺음: …겠습니다" in llm.calls[0]["prompt"]
     llm2, meta2 = _LLM([first]), {}
     assert asyncio.run(V.render_s(llm2, meta=meta2, **kw)) == (first, "llm") and "rewrite" not in meta2      # 이력이 없으면 걸 것이 없다

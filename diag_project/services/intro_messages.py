@@ -138,6 +138,17 @@ def chapter_scope_line(chapter: str | None, persona_name: str | None = None) -> 
     return CHAPTER_SCOPE_LINES.get(chapter or "", "")
 
 
+# (2026-12-09 P25 B-다) 쉬었다가 다시 들어와 이어 가는 턴의 잇는 말 한 문장(휴식 안내 뒤 바로 '계속'을 고른 턴은 코치별 continue_ack 를 쓴다)
+RESUME_BACK_LINE = {"formal": "다시 오셨으니 하던 이야기를 이어 가겠습니다.", "polite": "다시 오셨으니 하던 이야기를 이어 갈게요."}
+
+
+def resume_lead(persona_name: str | None, *, after_break: bool = False) -> str:
+    """다시 나가는 질문 앞에 붙이는 잇는 말 — after_break: '다음에 하기'로 멈췄다가 돌아온 턴."""
+    if after_break:
+        return RESUME_BACK_LINE[line_register(persona_name)]
+    return persona_line(persona_name, "continue_ack")
+
+
 def pause_suggestion_text(elapsed_min: int, persona_name: str | None = None) -> str:
     """(2026-10-22 P1-1) 일시정지 제안 안내 — 질문 없음. 선택은 프론트 버튼('계속 진행하기'/'다음에 하기')이 받는다."""
     _lead = (persona_line(persona_name, "pause_lead", min=int(elapsed_min)) if int(elapsed_min) >= 5
@@ -469,14 +480,36 @@ RAPPORT_SHORT_RECEIVE: dict[str, list[str]] = {
     "Lucas": ["네.", "알겠습니다.", "그런 날도 있습니다."],
 }
 _FLAT_MOOD_RE = re.compile(r"그냥|그럭저럭|그저\s*그|별로|나른|피곤|힘들|정신없|바쁘|바빠|쏘쏘|무난|똑같")
+# (2026-12-09 P25 A-7) 긍정적인 한두 마디 답 — '네.'로만 받지 않고 밝게 받는다(12/9 실세션 Lucas: '즐겁게' → '네. 점심은 드셨습니까?').
+#   코치별 2종 — 바로 앞 코치 턴이 첫째로 시작했으면 둘째. 코치 자신의 감각·감정을 말하는 꼴은 쓰지 않는다(P25 A-1).
+RAPPORT_BRIGHT_RECEIVE: dict[str, list[str]] = {
+    "Ella": ["좋네요.", "반가운 말씀이에요."],
+    "Jessica": ["좋습니다.", "반가운 말씀입니다."],
+    "Olivia": ["좋아요.", "반가운 이야기네요."],
+    "Daniel": ["좋습니다.", "반가운 말씀입니다."],
+    "Michael": ["좋네요.", "반가운 이야기예요."],
+    "Lucas": ["좋습니다.", "반가운 말씀입니다."],
+}
+_GOOD_MOOD_RE = re.compile(r"즐겁|즐거|좋(?:아|았|습|네|은|지|음|다)|행복|신나|신났|상쾌|개운|맛있|편안|편하게|여유|잘\s*(?:보내|지내|먹|쉬|잤)|최고|굿|만족|든든|활기|설레|뿌듯|재밌|재미있")
+_NOT_GOOD_RE = re.compile(r"안\s*좋|좋지\s*(?:않|못)|못\s*(?:쉬|먹|보내|잤)|없|아니|글쎄|모르")
+
+
+def is_bright_answer(answer: str | None) -> bool:
+    """한두 마디 답이 긍정적인 뜻인가 — 밋밋하다·바쁘다는 답, 부정이 붙은 답은 아니다."""
+    a = answer or ""
+    return bool(_GOOD_MOOD_RE.search(a)) and not _FLAT_MOOD_RE.search(a) and not _NOT_GOOD_RE.search(a)
 
 
 def rapport_short_receive(persona_name: str | None, answer: str | None, prev_coach_text: str | None = None) -> str:
-    """한두 마디 답에 붙이는 고정 받는 말 — 답이 밋밋하다·바쁘다는 뜻이면 그런 날도 있다는 말, 아니면 짧은 받기(바로 앞 코치 턴이 같은 말로 시작했으면 다른 것)."""
+    """한두 마디 답에 붙이는 고정 받는 말 — 답이 밋밋하다·바쁘다는 뜻이면 그런 날도 있다는 말, 긍정적인 답이면 밝게 받는 말(P25 A-7),
+    아니면 짧은 받기(바로 앞 코치 턴이 같은 말로 시작했으면 다른 것)."""
     pool = RAPPORT_SHORT_RECEIVE.get(persona_key(persona_name)) or RAPPORT_SHORT_RECEIVE["Ella"]
     prev = (prev_coach_text or "").lstrip()
     if _FLAT_MOOD_RE.search(answer or "") and not prev.startswith(pool[2]):
         return pool[2]
+    if is_bright_answer(answer):
+        bright = RAPPORT_BRIGHT_RECEIVE.get(persona_key(persona_name)) or RAPPORT_BRIGHT_RECEIVE["Ella"]
+        return bright[1] if prev.startswith(bright[0]) else bright[0]
     return pool[1] if prev.startswith(pool[0]) else pool[0]
 
 
@@ -877,8 +910,8 @@ FINAL_CLOSINGS = {
                "'진단 완료 및 결과 보기'에서 확인하실 수 있어요. 오늘 다른 각도로 비춰 본 장면들이 조용히 남아 있기를 바라요."),
     "Michael": ("긴 시간 함께 달려 주셔서 고마워요. 오늘 이야기는 결과 리포트로 정리해 드릴게요. "
                 "'진단 완료 및 결과 보기'를 누르시면 바로 확인하실 수 있어요. 오늘 떠올린 장면에서 다음 한 걸음이 나오길 바라요."),      # (P23-A2) 해요체로
-    "Lucas": ("긴 시간 감사합니다. 오늘 내용은 결과 리포트로 정리됩니다. '진단 완료 및 결과 보기'에서 확인하시면 됩니다. "
-              "오늘 짚은 장면 하나면 충분합니다."),
+    # (2026-12-09 P25 A-7) 끝의 '오늘 짚은 장면 하나면 충분합니다.'를 뺐다 — 150분을 이야기한 리더에게 맞지 않는 말이었다
+    "Lucas": "긴 시간 감사합니다. 오늘 내용은 결과 리포트로 정리됩니다. '진단 완료 및 결과 보기'에서 확인하시면 됩니다.",
 }
 _FINAL_DEFAULT = ("긴 시간 함께해 주셔서 감사합니다. 오늘 나눈 이야기는 결과 리포트로 정리해 드리겠습니다. "
                   "'진단 완료 및 결과 보기'를 누르시면 확인하실 수 있습니다. 오늘 떠올리신 장면들이 다음 걸음에 작은 기준이 되기를 바랍니다.")

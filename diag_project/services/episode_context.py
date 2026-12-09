@@ -43,6 +43,19 @@ def _chapter_name(ch: str | None) -> str:
     return (COMPETENCY_FRAMEWORK.get(ch or "", {}) or {}).get("name") or (ch or "")
 
 
+def _spread_text(store: dict | None, entry: dict | None, chapter: str | None) -> str:
+    """(P25 A-6) 사례 원장 항목이 가리키는(spread_ref) 팀 밖 답 — 세션 기록(store['spread_notes'])에서 찾는다. 없으면 빈 문자열."""
+    ref = (entry or {}).get("spread_ref") if isinstance(entry, dict) else None
+    if not isinstance(ref, dict) or not isinstance(store, dict):
+        return ""
+    note = next((n for n in (store.get("spread_notes") or []) if isinstance(n, dict)
+                 and n.get("chapter") == ref.get("chapter") and str(n.get("tag")) == str(ref.get("tag"))), None)
+    a = str((note or {}).get("a") or "").strip()
+    if not a:
+        return ""
+    return a if ref.get("chapter") == chapter else f"({_chapter_name(ref.get('chapter'))} 대화에서) {a}"
+
+
 def build_episode_index(messages: Iterable[Any], events: Iterable[Any], store: dict | None = None) -> list[dict]:
     """[{id, chapter, label, leader_texts, text, mapped, kind}] — Event 순서. 리더 발화는 event_id 태깅 메시지(없으면 슬롯 인용)."""
     msgs = list(messages or [])
@@ -91,11 +104,16 @@ def build_episode_index(messages: Iterable[Any], events: Iterable[Any], store: d
         leader_texts = [t for t in by_event.get(eid, []) if t.strip()]
         if not leader_texts:
             leader_texts = [t for t in (_attr(e, "situation"), _attr(e, "action"), _attr(e, "result")) if t]
+        _le = _entry(chapter, eid)
+        # (2026-12-09 P25 A-6) 같은 일에 대해 앞선 대화에서 들은 팀 밖 답 — 이 사례에서는 다시 묻지 않았으므로 그 답을 이 사례의 근거로 잇는다
+        #   (다른 영역의 답이면 '(조직관리 대화에서) ' 표기를 붙인다 — 근거 인용의 다른 영역 표기와 같은 꼴)
+        _sp = _spread_text(store, _le, chapter)
+        if _sp and _sp not in leader_texts:
+            leader_texts = leader_texts + [_sp]
         text = " ".join(leader_texts).strip()
         if len(text) > EPISODE_TEXT_MAX_CHARS:
             text = text[:EPISODE_TEXT_MAX_CHARS].rsplit(" ", 1)[0] + "…"
         mapped = [s.strip() for s in str(_attr(e, "mapped_subcompetency") or "").split(",") if s.strip()]
-        _le = _entry(chapter, eid)
         out.append({"id": eid, "chapter": chapter, "kind": kind, "label": f"{_chapter_name(chapter)} {head}".strip(),
                     "leader_texts": leader_texts, "text": text, "mapped": mapped, "opener_sub": _opener(chapter, eid),
                     # (2026-12-02 P22 B-4) 사례 원장의 이름표와 '앞에서 말한 일을 다시 꺼낸 사례'의 원래 사례 이름표(대화 중 판정 — 없으면 None)

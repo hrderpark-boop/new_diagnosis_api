@@ -103,7 +103,8 @@ BEI_INSTRUCTIONS = frozenset({"EPISODE_OPEN", "EPISODE_PROBE", "NO_CASE_REFRAME"
 # 이 instruction 의 코치 턴 뒤 리더 답은 BEI 리더 턴이다(ALIGN 앵커 답 포함)
 BEI_ANSWER_AFTER = BEI_INSTRUCTIONS | {"COMPETENCY_ALIGN"}
 LEDGER_KEYS = ("chapter_state", "bei_turns", "episodes", "covered", "weak", "sweep_asked", "unconfirmed",
-               "no_case_subs", "asked_subs", "anchored_subs", "repeat_subs")
+               "no_case_subs", "asked_subs", "anchored_subs", "repeat_subs",
+               "spread_notes")      # (P25 A-6) 팀 밖 확산 답의 세션 기록(coach_v2.SPREAD_NOTE_KEY)
 
 _NO_CASE_RE = re.compile(r"(없(어요|습니다|는데요|네요|었어요|었습니다|는 것 같|을 것 같)|기억(이|은)?\s*(안|잘 안|나지 않)|떠오르(지|는 게) 않|딱히|별로 없|생각(이|은) 안 나)")
 

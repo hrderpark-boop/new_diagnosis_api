@@ -974,7 +974,7 @@ def test_p12e_3_4_reframe_is_assembled_and_same_scene_is_judged_by_slot_judge():
         if _stub is not None:
             _os.environ["FM_LLM_STUB"] = _stub
     src = inspect.getsource(D._submit_message_phase3a)
-    assert "closed_cases=(_cands_r or None)" in src and '_sa_r = _jd.get("same_as")' in src and '"same_judge": _tm.get("same_judge")' in src
+    assert "closed_cases=({**_cands_r, **_xc_r} or None)" in src and '_sa_r = _jd.get("same_as")' in src and '"same_judge": _tm.get("same_judge")' in src
     assert "def _reframe_question(sub" in src and '_anomaly_override_text = _rq_fix; _tm["reframe_fixed"] = 1' in src
     assert "_alt_rp = _reframe_question(_ep.get(\"opener_sub\"))" in src
 

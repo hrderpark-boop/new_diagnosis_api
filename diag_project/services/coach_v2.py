@@ -183,6 +183,8 @@ MID_OWN_LINE = ("- 리더의 답에 이 방식이 팀 밖에서도 쓰인다는 
                 "그 확산에서 리더 본인이 직접 한 일 하나다. 넓힌 뒤에 맡은 일은 그 물음에 함께 묶지 않는다.\n")
 SPREAD_NONE_LINE = "- 리더는 이 일의 방식이 팀 밖에서 쓰인다고 말하지 않았다. 팀 밖(다른 부서·전사)으로 이어졌는지, 누가 넓혔는지는 묻지 않는다.\n"
 SPREAD_DONE_LINE = "- 이 방식이 팀 밖으로 이어진 일은 누가 넓혔는지와 넓힌 뒤에 맡은 일까지 이미 들었다. 팀 밖에 관해서는 다시 묻지 않는다.\n"
+# (2026-12-09 P25 A-6) 같은 일에 대해 이 세션의 앞선 대화에서 팀 밖을 이미 묻고 답을 들었다 — 다시 묻지 않는다(12/9 실세션: 같은 기준에 영역마다 다시 물었다)
+SPREAD_PRIOR_LINE = "- 이 일의 방식이 팀 밖으로 이어졌는지는 앞선 대화에서 이미 물어 답을 들었다. 팀 밖(다른 부서·전사)에 관해서는 다시 묻지 않는다.\n"
 SPREAD_FREE_LINE = ("- 리더는 이 일의 방식이 팀 밖에서 쓰인다고 말하지 않았다. 다른 것을 이미 다 들었을 때에만 그 방식이 팀 밖으로 이어졌는지를 물을 수 있다. "
                     "누가 넓혔는지나 그 뒤에 맡은 일은 그 물음에 묶지 않는다.\n")
 # (P22-A1 · 사용자 결정 2) 확산이 어울리지 않는 하위역량(범위 내 최선형 — data/half_levels.py) — 확산을 묻지 않고, 가장 높은 단계의 서술에 해당하는 본인의 행동이 드러나게
@@ -240,7 +242,7 @@ def _plan_line(plan: str, kind: str, single_tail: bool = False) -> str:
         return SHORT_TAIL_SPREAD_LINE if single_tail else SPREAD_OWN_LINE if kind == "wrap" else MID_OWN_LINE
     if plan == "ops":
         return SHORT_TAIL_OPS_LINE if single_tail else WRAP_OPS_LINE if kind == "wrap" else MID_OPS_LINE
-    return {"done": SPREAD_DONE_LINE, "free": SPREAD_FREE_LINE, "none": SPREAD_NONE_LINE}.get(plan, "")
+    return {"done": SPREAD_DONE_LINE, "free": SPREAD_FREE_LINE, "none": SPREAD_NONE_LINE, "prior": SPREAD_PRIOR_LINE}.get(plan, "")
 
 
 _FIRST_PERSON_RE = re.compile(r"제가|저는|저도|저만|제\s")
@@ -679,6 +681,75 @@ def pick_notice(persona_name: str | None, coach_said: list[str] | None) -> str:
 def asks_beyond(text: str | None) -> bool:
     """(P16-1d) 이 코치 말의 질문이 팀 밖(다른 부서·다른 팀·전사·외부)으로 이어졌는지를 묻는가."""
     return any(_BEYOND_RE.search(x) for x in split_sentences(text or "") if x.strip() and is_question(x))
+
+
+# ── (2026-12-09 P25 A-6) 팀 밖 확산 답의 세션 기록 ──────────────────────────────────────────────────────────────
+#   12/9 실세션(Lucas): 같은 일(이수율 기준을 정하고 단계적으로 넓힌 일)이 세 영역에서 다시 나왔고, 영역마다 '팀 밖으로 이어졌는지'를 다시 물어
+#   같은 답을 세 번 들었다(영역당 횟수 제한은 영역 안에서만 센다). 팀 밖을 물은 질문의 답을 세션 수준으로 적어 두고, 다른 영역에서 여는 답이
+#   그 일과 같은 일로 판별되면(슬롯 판정 호출의 same_as — 후보에 이 기록을 넣는다) 그 사례에서는 팀 밖을 다시 묻지 않고 앞의 답을 근거로 잇는다.
+#   낱말 겹침만으로는 정하지 않는다 — 실세션에서 같은 일(겹침 0.39~0.57)과 같은 과제의 다른 일(0.41~0.62)이 갈리지 않았다.
+SPREAD_NOTE_KEY = "spread_notes"
+SPREAD_NOTE_MAX = 12          # 세션에 남기는 기록 수
+SPREAD_CAND_MAX = 2           # 판정 호출에 넘기는 다른 영역 후보 수
+_SPREAD_TAG_RE = re.compile(r"^x(\d+)$")
+
+
+def case_tag(ep: dict | None) -> str | None:
+    """사례 원장의 사례 이름표 — 깊은 사례는 순번('1'), 훑는 사례는 'sweep1'(repeat_of 에 적는 값과 같은 꼴)."""
+    if not ep or ep.get("idx") is None:
+        return None
+    return str(ep["idx"]) if ep.get("kind", "episode") == "episode" else f"sweep{ep['idx']}"
+
+
+def spread_note(chapter: str | None, tag, turn, case: list[tuple[str, str]] | None) -> dict | None:
+    """이 사례의 대화에서 바로 앞 코치 턴이 팀 밖으로 이어졌는지를 물었고 리더가 방금 답했으면 기록 한 건, 아니면 None.
+    about — 그 답 앞까지 이 사례에서 리더가 한 말(같은 일 판별의 후보 글), a — 팀 밖 질문의 답."""
+    case = list(case or [])
+    if len(case) < 2 or case[-1][0] != "user" or case[-2][0] != "model" or not asks_beyond(case[-2][1]):
+        return None
+    a = re.sub(r"\s+", " ", case[-1][1] or "").strip()
+    if not a or tag is None:
+        return None
+    about = re.sub(r"\s+", " ", " ".join(t for r, t in case[:-1] if r == "user")).strip()
+    return {"chapter": chapter, "tag": str(tag), "turn": turn, "a": a[:400], "about": about[:600]}
+
+
+def add_spread_note(notes: list | None, note: dict | None) -> list:
+    """기록을 덧붙인 새 목록 — 같은 사례의 기록은 뒤의 것으로 바꾼다."""
+    out = [n for n in (notes or []) if isinstance(n, dict)]
+    if not note:
+        return out
+    out = [n for n in out if not (n.get("chapter") == note.get("chapter") and str(n.get("tag")) == str(note.get("tag")))]
+    return (out + [note])[-SPREAD_NOTE_MAX:]
+
+
+def spread_candidates(answer: str | None, notes: list | None, chapter: str | None) -> dict:
+    """다른 영역의 기록 가운데 이번 여는 답과 낱말이 겹치는 것 — {'x<기록 순번>': 그 일에서 리더가 한 말}. 판정 호출의 same_as 후보로 넘긴다.
+    거름은 같은 영역의 후보와 같다(turn_checks.incident_candidates — 답의 내용 낱말 30% 이상). 최종 판정은 판정 호출이 한다."""
+    from diag_project.services.turn_checks import incident_candidates
+    texts = {f"x{i}": f"{n.get('about') or ''} {n.get('a') or ''}".strip() for i, n in enumerate(notes or [])
+             if isinstance(n, dict) and n.get("chapter") != chapter and (n.get("a") or "").strip()}
+    keep = incident_candidates(answer, texts)[:SPREAD_CAND_MAX]
+    return {k: (notes[int(k[1:])].get("about") or notes[int(k[1:])].get("a") or "") for k in keep}
+
+
+def spread_note_by_key(notes: list | None, key) -> dict | None:
+    """판정 호출이 고른 후보 표지('x<순번>')의 기록."""
+    m = _SPREAD_TAG_RE.match(str(key or ""))
+    if not m:
+        return None
+    i = int(m.group(1))
+    return notes[i] if (isinstance(notes, list) and i < len(notes) and isinstance(notes[i], dict)) else None
+
+
+def spread_note_for(notes: list | None, chapter: str | None, tag) -> dict | None:
+    """그 영역 그 사례에서 들은 팀 밖 답의 기록."""
+    return next((n for n in (notes or []) if isinstance(n, dict) and n.get("chapter") == chapter and str(n.get("tag")) == str(tag)), None)
+
+
+def spread_ref(note: dict | None) -> dict | None:
+    """사례 원장에 적는 가리킴 — 어느 영역 어느 사례의 답인가."""
+    return {"chapter": note.get("chapter"), "tag": str(note.get("tag")), "turn": note.get("turn")} if note else None
 
 
 def can_close(ep: dict | None) -> bool:
@@ -1151,20 +1222,41 @@ S_COMMON = (
 S_CLOSE_LINE = "- 이 일에 대해 충분히 들었으면 질문 대신 [닫음] 이라고 쓰고 이유를 한 줄로 적는다.\n"
 # (2026-12-07 P24-3 A) 1차 샘플 방식 — 사례 안 턴은 [받는 말 한 문장] + [질문]. 받는 말은 리더가 방금 말한 상황의 무게·어려움에 반응한다.
 #   예시 문장은 넣지 않는다(베낀다) — 원칙만. 종전의 '반응이 있었으면 이번에는 질문만'·앞 절 여섯 어절 다시 쓰기는 이 경로에서 뺐다.
-S1_RECV_LINES = (
-    "- 받는 말: 리더가 방금 말한 상황의 무게나 어려움, 그때의 마음에 반응하는 한 문장. 열다섯 어절 이하.\n"
-    "  · 리더가 쓴 낱말을 옮기지 않는다(리더의 내용 낱말은 많아야 셋). 들은 내용을 간추리지 않고, 뜻을 풀이하지 않고, 값을 매기지 않는다.\n"
-    # (2026-12-09 P24-4 3) 리더의 마음이나 솜씨를 단정하는 꼴 — 값 매김 검사(receive_eval)에 더한 것과 같은 원칙
-    "  · 리더의 마음을 사실처럼 단정해 맺지 않는다 — 그랬겠다고 헤아리는 말로 쓴다. 리더가 한 일의 솜씨나 빠르기를 두고 어떠했다고 말하지 않는다.\n"
-    "  · 리더가 아닌 사람(팀원·상대)의 속마음을 단정하지 않는다. 리더 본인이 겪은 상황에만 반응한다.\n"
-    # (P24-4 3) 되풀이는 다시 쓰기에 맡기지 않고 처음 지시에 넘긴다 — 입력의 [이번 받는 말에 쓰지 않을 꼴](recv_avoid_block)
-    "  · 입력에 [이번 받는 말에 쓰지 않을 꼴]이 있으면 거기 적힌 끝맺음과 표현으로 쓰지 않는다. 다른 끝맺음, 다른 표현으로 쓴다.\n"
+# (2026-12-09 P25 A-1·3·5) 12/9 실세션 — 사용자가 받는 말에서 짚은 것: 문맥과 맞지 않는 내용 · AI 가 쓰기에 어색한 표현 · 영역마다 되풀이되는 멘트.
+#   ① 공감하는 말은 리더가 그 답에서 실제로 말한 어려움에만 붙인다 — 답에 그런 대목이 있는지는 코드가 보고(hardship_said), 지시문을 둘 중 하나로 조립한다
+#      (어려움이 있는 답: 그 어려움에 반응 · 없는 답: 답의 한 가지를 말하듯 받는 말). 없는 답에 공감 지시를 주면 없는 어려움을 지어 붙였다
+#      (평가 항목을 제안했다는 답에 '조심스러우셨겠습니다').
+#   ② 코치 자신의 감각·감정·기억을 말하는 꼴은 쓰지 않는다(self_sense). 종전 지시문의 '헤아리는 말로 쓴다'는 그 낱말이 그대로 나와('헤아려집니다') 뺐다.
+#   ③ 받는 말과 질문은 다른 문장.
+_RECV_COMMON_LINES = (
+    "  · 코치 자신의 감각이나 감정, 기억을 말하지 않는다 — 코치에게 무엇이 들렸다, 보인다, 그려진다, 남는다, 전해졌다, 느껴진다, 마음이 쓰인다, "
+    "기억하겠다는 뜻의 말은 쓰지 않는다. 리더가 한 일이나 겪은 상황만 말한다.\n"
+    "  · 리더가 아닌 사람(팀원·상대)의 속마음을 단정하지 않는다. 리더 본인이 한 일, 겪은 상황에만 반응한다.\n"
+    "  · 받는 말은 마침표로 맺은 한 문장이다. 질문 앞에 절로 이어 붙이지 않는다.\n"
+    # (P24-4 3 → P25 A-4) 되풀이는 '세 번 연달아 같은 꼴'만 막는다 — 입력의 [이번 받는 말에 쓰지 않을 꼴](recv_avoid_block)
+    "  · 입력에 [이번 받는 말에 쓰지 않을 꼴]이 있으면 그 끝맺음으로 쓰지 않는다.\n"
 )
+RECV_HARD_LINES = (
+    "- 받는 말: 리더가 방금 답에서 직접 말한 어려움(반대·압박·실패·부담 같은 것)에 반응하는 한 문장. 열다섯 어절 이하.\n"
+    "  · 리더가 말한 그 어려움에만 반응한다. 리더가 말하지 않은 어려움이나 마음을 보태지 않는다.\n"
+    "  · 리더가 쓴 낱말을 옮기지 않는다(리더의 내용 낱말은 많아야 셋). 들은 내용을 간추리지 않고, 뜻을 풀이하지 않고, 값을 매기지 않는다.\n"
+    "  · 리더의 마음을 사실처럼 단정해 맺지 않는다 — 그랬겠다는 짐작의 끝맺음으로 쓴다. 리더가 한 일의 솜씨나 빠르기를 두고 어떠했다고 말하지 않는다.\n"
+    + _RECV_COMMON_LINES
+)
+RECV_PLAIN_LINES = (
+    "- 받는 말: 리더가 방금 답에서 한 일 가운데 한 가지를 집어, 말하듯 짧게 받는 한 문장. 열 어절 이하.\n"
+    "  · 리더의 방금 답에는 어려움·반대·압박·실패를 말한 대목이 없다. 어려웠겠다거나 부담됐겠다는 식으로, 답에 없는 어려움이나 마음을 지어 붙이지 않는다.\n"
+    "  · 리더가 그 한 가지를 했다는 것을 알아차렸다는 끝맺음(-셨군요, -시네요)으로 맺는다. 그 한 가지를 가리키는 데 필요한 낱말만 쓴다"
+    "(리더의 내용 낱말은 많아야 셋). 간추리거나 뜻을 풀이하거나 값을 매기지 않는다.\n"
+    + _RECV_COMMON_LINES
+)
+S1_RECV_LINES = RECV_HARD_LINES      # 종전 이름 — 어려움을 말한 답의 받는 말 지시
+_RECV_SLOT = "{recv_lines}"
 S_KIND = {
     "mid": (
         "[이번 턴 — 지금 다루는 일의 중간]\n"
         "- 마주 앉은 사람의 말을 듣고 있다는 것이 드러나게, 두 토막을 쓴다: 받는 말 한 문장, 이어서 질문 한 문장.\n"
-        + S1_RECV_LINES
+        + _RECV_SLOT
         + "- 질문은 리더가 방금 한 답의 구체적인 대목 하나를 짚어 이야기를 청한다.\n"
         + ONE_ASK_LINE
         + "- 그다음에 물을 것: 리더의 판단, 사람(팀원·상대)과의 과정, 결과의 크기, 그 방식이 팀에 남았는지 — "
@@ -1174,7 +1266,7 @@ S_KIND = {
     "wrap": (
         "[이번 턴 — 지금 다루는 일의 마무리]\n"
         "- 두 토막을 쓴다: 받는 말 한 문장, 이어서 확인 질문 한 문장.\n"
-        + S1_RECV_LINES
+        + _RECV_SLOT
         + "- 질문은 아직 확인되지 않은 것 하나를 짧게 묻는다. 물음은 하나다.\n"
         "- 묻지 않는 것: 리더가 없다거나 하지 않았다고 답한 것 · 기억나지 않는다거나 모른다고 답한 것 · 이 일에서 이미 물은 것(바로 앞 질문과 같은 것 포함) · "
         "일어나지 않은 일을 가정한 것.\n"
@@ -1217,6 +1309,14 @@ RETRY_NOTES.update({
     "recv_other": "앞서 쓴 받는 말은 리더가 아닌 사람의 속마음을 단정했다. 리더 본인이 겪은 상황에만 반응한다.",
     "recv_repeat": "앞서 쓴 받는 말의 표현은 이 영역에서 이미 두 번 썼다. 다른 표현으로 쓴다.",
     "recv_same_end": "앞서 쓴 받는 말은 바로 앞 받는 말과 끝맺음이 같았다. 다른 끝맺음으로 쓴다.",
+    # (2026-12-09 P25 A)
+    "recv_run": "앞서 쓴 받는 말은 바로 앞 두 번의 받는 말과 같은 꼴로 끝났다. 이번에는 다른 끝맺음으로 쓴다.",
+    "recv_self": "앞서 쓴 말은 코치 자신의 감각이나 감정, 기억을 말했다. 코치에게 무엇이 들렸거나 보이거나 남았다는 말 없이, 리더가 한 일이나 겪은 상황만 말한다.",
+    "recv_invent": "앞서 쓴 받는 말은 리더의 답에 없는 어려움이나 마음을 지어 붙였다. 리더가 방금 답에서 한 일 한 가지를 그대로 짧게 받는 말로 쓴다.",
+    "recv_glued": "앞서 쓴 것은 받는 말이 질문 앞에 절로 붙어 한 문장이 됐다. 받는 말은 마침표로 맺고, 질문은 따로 한 문장으로 쓴다.",
+    "recv_neg": "앞서 쓴 받는 말은 부정이 겹쳐 뜻이 뒤집혔다. 부정을 겹치지 않고 쉬운 말로 쓴다.",
+    "long_sent": "앞서 쓴 것에는 한 문장이 지나치게 길었다. 받는 말 한 문장과 질문 한 문장으로 짧게 나눠 쓴다.",
+    "self": "앞서 쓴 말은 코치 자신의 감각이나 감정, 기억을 말했다. 그런 말 없이 가볍게 받는 말만 쓴다.",
 })
 
 
@@ -1319,6 +1419,144 @@ _OTHER_GUESS = r"(?:(?<![셨시])겠(?:습니다|어요|네요|군요|지요|죠
 _RECV_OTHER_RE = re.compile(_OTHER_SUBJ + r"[^.?!]{0,24}?" + _OTHER_FEEL + r"[^.?!]{0,10}?" + _OTHER_GUESS)
 
 
+# ── (2026-12-09 P25 A-1) AI 가 쓰기에 어색한 표현 — 코치 자신의 감각·감정·기억을 말하는 꼴 ─────────────────────────────────────
+#   12/9 실세션(Lucas 5영역): '귀에 남습니다', '눈에 선합니다', '눈에 그려집니다', '마음이 쓰입니다', '또렷하게 남았습니다', '기억에 남습니다',
+#   '헤아려집니다' 같은 말이 받는 말·넘어가는 턴에 거듭 나왔다. 코치의 모든 말에서 본다(self_sense). 걸리면 한 번 다시 쓰고, 남으면 그 문장을 뗀다.
+#   높임 '-시-'가 붙어 리더의 마음을 말한 꼴('마음이 쓰이셨겠습니다')과 리더가 남에게 한 일('사정을 헤아려 주셨군요')은 아니다.
+_SELF_SENSE_RE = re.compile(
+    # '기억에 남는 장면이 있습니까'처럼 리더에게 묻는 말은 아니다 — 코치에게 남았다고 맺거나 잇는 꼴만
+    r"(?:귀|기억|인상|마음|가슴|머리)(?:에|속에)\s*(?:오래\s*|깊이\s*|또렷이\s*|또렷하게\s*)?남(?:습니다|아요|네요|는군요|았습니다|았어요|을\s|겠|는데|아서)"
+    r"|귀에\s*(?:들어왔|들어옵|들어와요|들어오네|박히|박혔|쏙|맴돌|꽂)|눈에\s*(?:선합|선해요|선하네|선했|그려집|그려져|그려졌|그려지네|밟힙|밟혀)"
+    r"|눈앞에\s*(?:그려집|그려져|그려졌|선합|선해)"
+    r"|마음이\s*쓰(?:입니다|여요|이네요|이는군요|였습니다|였어요)|마음에\s*(?:와\s?닿|걸립|걸려요|새겨)|가슴(?:에|이|을|속)(?=\s|$)"
+    r"|기억해\s*두겠|기억하겠|여운이\s*(?:남|깁)|또렷(?:하게|이|히)\s*(?:남았|남습|남아|들렸|들립|전해졌|전해집|그려집|그려졌)"
+    r"|새겨\s*(?:두겠|듣겠|놓겠|둘게|들을게)|헤아려\s*(?:집니다|져요|지네요|졌습니다|졌어요|봅니다|봐요|보게|보면|볼\s)|헤아리게\s*됩"
+    r"|와\s?닿(?:습니다|아요|네요|았습니다|았어요)|뭉클|찡하|찡합")
+# 받는 말 자리(사례 안 받는 말 · 넘어가는 턴의 한마디 · 마지막 답을 받는 말)에서만 보는 끝맺음 — 코치에게 무엇이 남았다·전해졌다·들렸다·느껴진다·그려진다
+#   ('…대목이 남습니다', '잘 전해졌습니다', '분명하게 들렸습니다', '크게 느껴집니다'). 영역 마무리의 '잘 들었습니다'는 아니다.
+_SELF_PERCEIVE_END_RE = re.compile(
+    r"(?:남습니다|남아요|남네요|남는군요|남았습니다|남았어요|전해졌습니다|전해집니다|전해져요|전해졌어요|전해\s*들었습니다|전해\s*들었어요"
+    r"|들렸습니다|들립니다|들려요|들렸어요|들어왔습니다|들어왔어요|느껴집니다|느껴져요|느껴졌습니다|느껴졌어요|그려집니다|그려져요|그려졌습니다|그려졌어요)[.!…~]*$")
+
+
+def self_sense(text: str | None, *, recv: bool = False) -> bool:
+    """코치 자신의 감각·감정·기억을 말하는 꼴이 있는가. recv — 받는 말 자리: 평서문이 '…남습니다/전해졌습니다/들렸습니다/느껴집니다' 로 끝나는 꼴도 본다."""
+    for x in split_sentences((text or "").replace("\n", " ")):
+        x = x.strip()
+        if not x:
+            continue
+        if _SELF_SENSE_RE.search(x) or (recv and not is_question(x) and _SELF_PERCEIVE_END_RE.search(x)):
+            return True
+    return False
+
+
+def drop_self_sense(text: str | None, *, recv: bool = False) -> tuple[str, int]:
+    """그 꼴이 든 평서문을 뗀다(질문 문장은 건드리지 않는다). (결과, 뗀 문장 수)."""
+    out, n = [], 0
+    for x in split_sentences((text or "").replace("\n", " ")):
+        x = x.strip()
+        if not x:
+            continue
+        if not is_question(x) and self_sense(x, recv=recv):
+            n += 1
+            continue
+        out.append(x)
+    return " ".join(out).strip(), n
+
+
+# ── (P25 A-3) 문맥에 맞는 받는 말 — 공감하는 말은 리더가 그 답에서 실제로 말한 어려움·반대·압박·실패·부담에만 ───────────────────────────
+#   리더의 방금 답에 그런 대목이 있는지를 낱말로 본다(hardship_said). 없으면 지시문이 '답의 한 가지를 받는 말'로 바뀌고,
+#   그래도 받는 말이 어려움·마음을 짐작하면(recv_invent) 한 번 다시 쓰고, 남으면 받는 말을 뗀다.
+_HARD_SAID_RE = re.compile(
+    r"어려(?:웠|움|워)|어렵(?:다|게|고|습)|힘들|힘든|힘겨|버거|벅찼|벅차|부담|압박|압력|재촉|독촉"
+    r"|반대|반발|이의|우려|걱정|불만|항의|거절|거부|갈등|마찰|충돌|엇갈|부딪|맞서|대립|반론|되물|문제를?\s*제기"
+    r"|(?:의견|생각|목표|입장|방식)(?:이|가|도)?\s*(?:크게\s*)?(?:달랐|달라|갈렸|갈리|갈려|나뉘|제각각)|원활하지\s*않"
+    r"|실패|무산|좌절|못\s*미치|미치지\s*못|미달|차질|틀어|어긋|꼬이|꼬였|막히|막혔|지연(?:됐|되|될|이\s*생)|늦어|밀리|밀렸|밀릴|밀려|촉박|빠듯|급박|급하게|갑자기|갑작"
+    r"|부족|모자라|모자랐|낮아|낮았|저조|떨어졌|떨어져|떨어진|삭감|깎이|깎였"
+    r"|낯설|불편|서툴|혼란|혼선|난감|곤란|막막|당황|답답|속상|서운|억울|불안|긴장|초조|조급|아쉬워|아쉬움|꺼리|꺼려|주저|망설|고민"
+    r"|피로|피곤|지치|지쳤|지친|소진|스트레스|번아웃|의욕이|가라앉|침체|무기력"
+    r"|받아들이기\s*어려|수긍하지|납득하지|인정받지\s*못|공정하지"
+    r"|문제(?:가\s*(?:생|있|됐|발생)|였|를\s*제기)|위기|비상|사고|장애|고장|오류|실수|누락|민원|불신|거리가\s*있|의견을\s*(?:잘\s*)?내지\s*않|말이\s*없"
+    r"|겹쳐|겹쳤|겹친|몰려|몰렸|몰린|몰리|한꺼번에|쉽지\s*않|만만치|되돌아가|포기|그만두")
+_RECV_FEEL_RE = re.compile(
+    r"부담|쉽지\s*(?:는\s*|만은\s*)?않|어려(?:우|웠|움|운)|어렵|힘드|힘들|만만치|만만하지|가볍지|무거|무겁|조심스러|신경|마음|막막|답답|난감|곤란"
+    r"|긴장|걱정|고민|망설|조급|초조|불안|편치|애를|애쓰|애먹|고생|수고|손이\s*많이|품이|진땀|고단|속이|한시름|뿌듯|보람|기쁘|기뻤|든든|후련|안도"
+    r"|아쉬|서운|속상|버거|벅차|지치|피로|낯선|낯설|당황|압박|책임이")
+# 짐작으로 맺는 꼴 — '-겠-' 은 앞 글자가 높임·과거·있다/없다/않다일 때만('쉽지 않으셨겠습니다', '많았겠습니다'). '알겠습니다', '듣겠습니다'(뜻을 밝히는 말)는 아니다.
+_RECV_GUESS_RE = re.compile(
+    r"법합니다|법해요|법도\s*합니다|듯합니다|듯해요|듯싶|것\s*같(?:습니다|아요|네요)"
+    r"|[을ㄹ]\s*(?:것입니다|겁니다|거예요)|텐데|으리라|(?<=[가-힣])리라(?=\s|$)|모양입니다|모양이에요")
+_GET_RE = re.compile(r"(?P<c>[가-힣])겠(?:습니다|어요|네요|군요|지요|죠|다는|다고)")
+
+
+def _guess_get(text: str | None) -> bool:
+    """짐작의 '-겠-' 이 있는가 — '겠' 앞 글자가 '시·있·없·않' 이거나 ㅆ 받침(셨·았·었·였·했·컸 …)일 때."""
+    for m in _GET_RE.finditer(text or ""):
+        c = m.group("c")
+        if c in "시있없않" or (ord(c) - 0xAC00) % 28 == 20:
+            return True
+    return False
+
+
+def hardship_said(answer: str | None) -> bool:
+    """리더의 답에 어려움·반대·압박·실패·부담을 말한 대목이 있는가(낱말 기준)."""
+    return bool(_HARD_SAID_RE.search(answer or ""))
+
+
+def recv_invent(recv: str | None, answer: str | None, *, strict: bool = False) -> bool:
+    """받는 말이 리더의 답에 없는 어려움이나 마음을 지어 붙였는가 — 답에 어려움을 말한 대목이 없는데 받는 말이 짐작으로 맺거나 어려움·마음을 말한다.
+    받는 말의 그 낱말이 리더의 답에 그대로 있으면(리더가 한 말을 받은 것) 지어 붙인 것으로 보지 않는다.
+    strict — 넘어가는 턴의 한마디: 리더가 어려움을 말한 답이어도 짐작하는 말은 붙이지 않는다(답의 한 가지를 받는 꼴만)."""
+    r = (recv or "").strip()
+    if not r or (hardship_said(answer) and not strict):
+        return False
+    if _RECV_GUESS_RE.search(r) or _guess_get(r):
+        return True
+    return any(m.group(0) not in (answer or "") for m in _RECV_FEEL_RE.finditer(r))
+
+
+# ── (P25 A-5) 깨진 받는 말 — 받는 말이 질문 앞 절로 붙은 한 문장 · 마흔 어절을 넘는 문장 · 부정이 겹친 꼴 ───────────────────────────────
+#   12/9 실세션: '…쉽지 않으셨을 텐데, … 부담도 있으셨을 것 같습니다만 일대일 자리에서 … 어떻게 말씀하셨습니까?'(한 문장 39어절) ·
+#   '…마음이 편치만은 않았을 것 같지 않습니다.'
+SENT_MAX_EOJEOL = 40
+_GLUE_RE = re.compile(r"(?:텐데|니다만|겠지만|같은데|겠는데|테지만|법한데|듯한데)[,，]?\s+")
+_DOUBLE_NEG_RE = re.compile(r"(?:않|못)[가-힣]{0,5}(?:\s*것)?\s*같지\s*(?:는|도|만은)?\s*않|않지\s*(?:는|도|만은)?\s*않|않[가-힣]{0,4}지\s*(?:는|만은)\s*않"
+                            r"|없지\s*(?:는|도|만은)?\s*않[가-힣]{0,6}\s*(?:것\s*)?같지\s*않")
+
+
+def double_negative(sentence: str | None) -> bool:
+    """부정이 겹쳐 뜻이 뒤집힌 꼴인가('않았을 것 같지 않습니다')."""
+    return bool(_DOUBLE_NEG_RE.search(sentence or ""))
+
+
+def long_sentence(text: str | None, max_eojeol: int = SENT_MAX_EOJEOL) -> bool:
+    return any(len(x.split()) > max_eojeol for x in split_sentences((text or "").replace("\n", " ")) if x.strip())
+
+
+def recv_glued(text: str | None) -> bool:
+    """받는 말이 따로 맺히지 않고 질문 앞에 절로 붙었는가 — 질문 앞에 평서문이 없고, 질문 문장 안에 짐작·양보로 잇는 말('…텐데,', '…습니다만')이 있다."""
+    if recv_of(text):
+        return False
+    q = next((x.strip() for x in split_sentences((text or "").replace("\n", " ")) if x.strip() and is_question(x)), "")
+    m = list(_GLUE_RE.finditer(q))
+    return bool(m) and bool(_RECV_FEEL_RE.search(q[:m[-1].end()]) or _RECV_GUESS_RE.search(q[:m[-1].end()]) or _guess_get(q[:m[-1].end()]))
+
+
+def unglue(text: str | None) -> str | None:
+    """질문 앞에 붙은 받는 말 절을 뗀다 — 마지막 잇는 말 뒤의 질문만 남긴다. 남는 질문이 네 어절에 못 미치면 None(그대로 둔다)."""
+    sents = [x.strip() for x in split_sentences((text or "").replace("\n", " ")) if x.strip()]
+    i = next((k for k, x in enumerate(sents) if is_question(x)), None)
+    if i is None:
+        return None
+    m = list(_GLUE_RE.finditer(sents[i]))
+    if not m:
+        return None
+    rest = sents[i][m[-1].end():].strip()
+    if len(rest.split()) < 4:
+        return None
+    return " ".join(sents[:i] + [rest] + sents[i + 1:]).strip()
+
+
 def _chunks(text: str | None) -> set[str]:
     from diag_project.services.output_guard import _content_chunks
     return {c for c in _content_chunks(text or "") if len(c) >= 2}
@@ -1337,12 +1575,25 @@ def recv_of(text: str | None) -> list[str]:
     return out
 
 
+_END_FORMS: tuple[tuple[str, str], ...] = (          # (P25 A-4) 끝맺음의 꼴 — 짐작 꼴은 _RECV_GUESS_END_RE 가 먼저 본다
+    ("군요", r"군요$"), ("네요", r"네요$"), ("듯", r"듯(?:합니다|해요|싶습니다|싶어요)$"), ("법", r"법(?:합니다|해요)$"),
+    ("같", r"같(?:습니다|아요)$"), ("것", r"(?:것입니다|겁니다|거예요)$"),
+)
+
+
+_WILL_END_RE = re.compile(r"(?:듣|알|보|하|가|여쭙|묻|드리|두|짚|살피)겠(?:습니다|어요)$")
+
+
 def recv_end_key(recv: str | None) -> str:
-    """받는 말의 끝맺음 갈래 — 짐작 꼴('-겠습니다/-겠어요')은 '겠', '…남습니다'·'…그려집니다'는 그 이름, 그 밖은 마지막 어절."""
+    """받는 말의 끝맺음 갈래 — 짐작 꼴('-겠습니다/-겠어요')은 '겠', '…남습니다'·'…그려집니다'는 그 이름,
+    (P25) 알아차린 꼴('-군요', '-네요')과 그 밖의 짐작 꼴('듯', '법', '같', '것')도 갈래로 묶는다. 그 밖은 마지막 어절."""
     t = re.sub(r"[.!?…~\s]+$", "", recv or "")
-    if _RECV_GUESS_END_RE.search(t):
+    if _RECV_GUESS_END_RE.search(t) and not _WILL_END_RE.search(t):      # (P25) '두고 듣겠습니다'·'알겠습니다'는 뜻을 밝히는 말 — 짐작 꼴로 세지 않는다
         return "겠"
     for name, pat in _RECV_FAMILY[3:]:
+        if re.search(pat, t):
+            return name
+    for name, pat in _END_FORMS:
         if re.search(pat, t):
             return name
     w = t.split()
@@ -1359,6 +1610,24 @@ def recv_keys(recv: str | None) -> set[str]:
     return keys
 
 
+def recv_forms(recv: str | None) -> set[str]:
+    """(P25 A-4) '같은 꼴'을 가리는 열쇠 — 끝맺음 갈래(recv_end_key)와 표현 갈래(쉽지 않…, 가볍지 않…, 만만치 않…)."""
+    t = re.sub(r"[.!?…~\s]+$", "", recv or "")
+    out = {name for name, pat in _RECV_FAMILY[:3] if re.search(pat, t)}
+    k = recv_end_key(t)
+    if k:
+        out.add("끝:" + k)
+    return out
+
+
+def recv_run(recv: str | None, prior: list[str] | None) -> set[str]:
+    """(P25 A-4) 이 받는 말이 바로 앞 두 번의 받는 말과 같은 꼴인가 — 셋에 공통인 꼴의 집합(없으면 빈 집합). 앞의 받는 말이 둘에 못 미치면 빈 집합."""
+    prev = [x for x in (prior or []) if x]
+    if len(prev) < 2:
+        return set()
+    return recv_forms(recv) & recv_forms(prev[-1]) & recv_forms(prev[-2])
+
+
 def prior_recvs(coach_said: list[str] | None) -> list[str]:
     """이 영역에서 코치가 한 말들에서 받는 말(질문 앞 첫 평서문)만 — 질문만 있는 턴은 건너뛴다. 오래된 것부터."""
     out: list[str] = []
@@ -1369,8 +1638,10 @@ def prior_recvs(coach_said: list[str] | None) -> list[str]:
     return out
 
 
-RECV_AVOID_ENDS = 3                # (P24-4 3) 처음 지시에 넘기는 끝맺음은 이 영역의 직전 받는 말 이 수만큼
+RECV_AVOID_ENDS = 3                # (P24-4 3) 종전 값 — P25 부터는 쓰지 않는다(세 번 연달아만 막는다)
 _FAMILY_LABEL = {"쉽지않": "쉽지 않…", "가볍지않": "가볍지 않…", "만만치않": "만만치 않…", "남": "…남습니다", "그려": "…그려집니다"}
+_FORM_LABEL = {"끝:겠": "…겠습니다 / …겠어요(짐작으로 맺는 끝)", "끝:군요": "…군요", "끝:네요": "…네요", "끝:듯": "…듯합니다 / …듯해요",
+               "끝:법": "…법합니다", "끝:같": "…것 같습니다 / …것 같아요", "끝:것": "…것입니다 / …겁니다"}
 
 
 def recv_end_label(recv: str | None) -> str:
@@ -1384,23 +1655,24 @@ def recv_end_label(recv: str | None) -> str:
 
 
 def recv_avoid(prior: list[str] | None) -> tuple[list[str], list[str]]:
-    """(P24-4 3) 이번 받는 말에 쓰지 않을 꼴 — (이 영역 직전 세 번의 받는 말 끝맺음, 이 영역에서 이미 두 번 쓴 표현). 검사(recv_list_issues)와 같은 열쇠로 센다."""
+    """(P24-4 3 → P25 A-4) 이번 받는 말에 쓰지 않을 꼴 — 바로 앞 두 번의 받는 말이 같은 꼴이었을 때만 그 꼴(끝맺음, 표현).
+    종전에는 직전 세 번의 끝맺음과 영역에서 두 번 쓴 표현을 모두 넘겼다 — 12/9 실세션: 쓸 수 있는 말이 줄어 낯선 동의어('헤아려집니다', '않았을 것 같지 않습니다')가 나왔다.
+    자연스러운 말이 조금 겹치는 것은 둔다. 검사(recv_run)와 같은 열쇠로 본다."""
     prev = [x for x in (prior or []) if x]
-    ends = list(dict.fromkeys(x for x in (recv_end_label(r) for r in prev[-RECV_AVOID_ENDS:]) if x))
-    count: dict[str, int] = {}
-    for r in prev:
-        for k in recv_keys(r):
-            count[k] = count.get(k, 0) + 1
-    used = [(_FAMILY_LABEL.get(k) or ("…" + k[2:])) for k, n in count.items() if n >= RECV_AREA_MAX and (k in _FAMILY_LABEL or k.startswith("끝:"))]
-    return ends, sorted(x for x in dict.fromkeys(used) if x not in ends)
+    if len(prev) < 2:
+        return [], []
+    both = recv_forms(prev[-1]) & recv_forms(prev[-2])
+    ends = [(_FORM_LABEL.get(k) or ("…" + k[2:])) for k in sorted(both) if k.startswith("끝:")]
+    used = [_FAMILY_LABEL[k] for k in sorted(both) if k in _FAMILY_LABEL]
+    return ends, used
 
 
 def recv_avoid_block(prior: list[str] | None) -> str:
-    """입력에 넣는 [이번 받는 말에 쓰지 않을 꼴] — 앞의 받는 말이 없으면 빈 문자열(지시도 함께 빠진다)."""
+    """입력에 넣는 [이번 받는 말에 쓰지 않을 꼴] — 바로 앞 두 번이 같은 꼴이 아니면 빈 문자열(지시도 함께 빠진다)."""
     ends, used = recv_avoid(prior)
     if not ends and not used:
         return ""
-    return ("[이번 받는 말에 쓰지 않을 꼴 — 이 영역에서 이미 쓴 것]\n"
+    return ("[이번 받는 말에 쓰지 않을 꼴 — 바로 앞 두 번 연달아 쓴 것]\n"
             + (f"- 끝맺음: {', '.join(ends)}\n" if ends else "")
             + (f"- 표현: {', '.join(used)}\n" if used else "") + "\n")
 
@@ -1411,16 +1683,21 @@ def recv_other_mind(recv: str | None) -> bool:
 
 
 def recv_issues(text: str | None, last_answer: str | None, prior: list[str] | None = None) -> list[str]:
-    """받는 말에서 한 번 다시 쓰게 할 것 — no_recv · recv_many · recv_long · recv_copy · recv_eval · recv_other · recv_repeat · recv_same_end.
-    리더의 답에 받을 내용이 없으면(내용 낱말 하나 이하) 받는 말이 없어도 걸지 않는다."""
+    """받는 말에서 한 번 다시 쓰게 할 것 — no_recv · recv_glued · recv_many · recv_long · recv_copy · recv_eval · recv_other · recv_self · recv_invent ·
+    recv_neg · recv_run. 리더의 답에 받을 내용이 없으면(내용 낱말 하나 이하) 받는 말이 없어도 걸지 않는다."""
     rs = recv_of(text)
     if not rs:
+        if recv_glued(text):
+            return ["recv_glued"]      # (P25 A-5) 받는 말이 질문 앞 절로 붙었다
         return ["no_recv"] if len(_chunks(last_answer)) >= 2 else []
     return recv_list_issues(rs, last_answer, prior)
 
 
-def recv_list_issues(rs: list[str], last_answer: str | None, prior: list[str] | None = None, *, max_eojeol: int = RECV_MAX_EOJEOL) -> list[str]:
-    """받는 말 문장들(rs)의 결함 — recv_issues 의 몸통. 넘어가는 턴의 한마디(coach_s1)도 이 검사를 쓴다."""
+def recv_list_issues(rs: list[str], last_answer: str | None, prior: list[str] | None = None, *, max_eojeol: int = RECV_MAX_EOJEOL,
+                     invent: bool = True) -> list[str]:
+    """받는 말 문장들(rs)의 결함 — recv_issues 의 몸통. 넘어가는 턴의 한마디(coach_s1)도 이 검사를 쓴다.
+    (P25) 같은 표현 영역당 두 번(recv_repeat)·바로 앞과 같은 끝맺음(recv_same_end)은 없앴다 — 세 번 연달아 같은 꼴(recv_run)만 본다.
+    코치 자신의 감각·감정·기억(recv_self) · 답에 없는 어려움을 지어 붙임(recv_invent) · 부정이 겹친 꼴(recv_neg)을 더했다."""
     out: list[str] = []
     if not rs:
         return out
@@ -1435,11 +1712,14 @@ def recv_list_issues(rs: list[str], last_answer: str | None, prior: list[str] | 
         out.append("recv_eval")
     if recv_other_mind(body):
         out.append("recv_other")
-    prev = [x for x in (prior or []) if x]
-    if any(sum(1 for x in prev if k in recv_keys(x)) >= RECV_AREA_MAX for k in recv_keys(rs[0])):
-        out.append("recv_repeat")
-    elif prev and recv_end_key(rs[0]) == recv_end_key(prev[-1]):
-        out.append("recv_same_end")
+    if self_sense(body, recv=True):
+        out.append("recv_self")
+    if invent and recv_invent(body, last_answer):
+        out.append("recv_invent")
+    if double_negative(body):
+        out.append("recv_neg")
+    if recv_run(rs[0], prior):
+        out.append("recv_run")
     return out
 
 
@@ -1464,6 +1744,9 @@ def _sonnet_model() -> str:
 
 # (2026-12-02 P22-A5) 합쇼체 코치 — 반응·받는 말도 합쇼체로 맺는다(종전에는 받는 말의 '-군요'·'-네요'를 허용했다 — p21h: Jessica 5회)
 FORMAL_RECV_LINE = "- 반응이나 받는 말도 합쇼체로 맺는다. -군요, -네요 같은 끝맺음은 쓰지 않는다.\n"
+# (2026-12-09 P25 A-3) 합쇼체 코치 — 리더의 답에 어려움을 말한 대목이 없어 '답의 한 가지를 받는 말'을 쓰는 턴에는 알아차린 끝맺음(-셨군요, -시네요)을 연다.
+#   합쇼체로 맺으면 리더가 한 말을 단정으로 되돌려 주는 문장이 된다(12/9 실세션: '다른 부서에도 결과를 전해 두셨습니다.' — P23-3 의 라포·영역 정의와 같은 까닭).
+FORMAL_PLAIN_RECV_LINE = "- 받는 말은 이 한 문장에 한해 알아차렸다는 끝맺음(-셨군요, -시네요)으로 맺는다. 질문은 합쇼체 그대로 쓴다.\n"
 
 
 def _formal_line(persona_name: str | None) -> bool:
@@ -1480,15 +1763,18 @@ def formal_alias(persona_name: str | None) -> str | None:
 
 
 def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False, prior: bool = False,
-                   tail_levels: bool = False, spread: bool = False, tail_spread: bool = False, spread_ops: str = "", plan: str | None = None) -> str:
+                   tail_levels: bool = False, spread: bool = False, tail_spread: bool = False, spread_ops: str = "", plan: str | None = None,
+                   hard: bool = True) -> str:
     """plan — (P22-A1) 이 턴에서 팀 밖(확산)을 어떻게 다룰지(spread_plan 의 결과). 넘기지 않으면 종전 표지(spread · tail_spread · spread_ops)에서 옮긴다.
+    hard — (P25 A-3) 리더의 방금 답에 어려움·반대·압박·실패를 말한 대목이 있는가(hardship_said). 있으면 그 어려움에 반응하는 받는 말,
+      없으면 답의 한 가지를 말하듯 받는 말로 지시한다(사례 중간·마무리 턴).
     P16-3 실험의 지시문 — kind 'mid' | 'wrap' | 'rapport' | 'align'. 닫음 표지를 쓰는 길은 사례 중간 턴에서 can_close 일 때만 열어 준다(P16-2 조건 그대로)."""
     from diag_project.services.persona_register import register_hint, register_of
     persona_name = formal_alias(persona_name)      # (P24-3 A-5) Lucas 도 합쇼체 기준으로
     if plan is None:
         plan = _legacy_plan(kind, single_tail, spread, tail_spread, spread_ops)
     tail = kind == "mid" and single_tail
-    body = (S_KIND[kind] + (S_CLOSE_LINE if (kind == "mid" and can_close) else "")
+    body = (S_KIND[kind].replace(_RECV_SLOT, RECV_HARD_LINES if hard else RECV_PLAIN_LINES) + (S_CLOSE_LINE if (kind == "mid" and can_close) else "")
             # (P19-1 · 판정 2) 짧은 사례의 꼬리 질문 — 확산을 물어야 하는 턴과 범위 내 최선형에는 Lv.2·Lv.3 서술 줄 대신 그 줄
             + (SINGLE_TAIL_LINE + SHORT_TAIL_LINE + (TAIL_LEVELS_LINE if (tail_levels and plan not in ("own", "ops", "best")) else "") if tail else "")
             + (PRIOR_LINE if (kind == "mid" and prior) else "")
@@ -1496,7 +1782,7 @@ def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = Fal
             + (_plan_line(plan, kind, tail) if kind in ("mid", "wrap") else "")
             # (P23-3) 받는 말 두 자리(라포·영역 정의)는 합쇼체 줄의 세 코치에게 '-시군요' 꼴을 열어 준다. 사례 턴은 종전대로 합쇼체로 맺는다
             + (RECV_SOFT_LINE if (kind in ("rapport", "align") and _formal_line(persona_name))
-               else FORMAL_RECV_LINE if (kind in ("mid", "wrap") and register_of(persona_name) == "formal") else ""))
+               else (FORMAL_RECV_LINE if hard else FORMAL_PLAIN_RECV_LINE) if (kind in ("mid", "wrap") and register_of(persona_name) == "formal") else ""))
     return S_COMMON + body + f"\n[말투] {register_hint(persona_name)} 리더를 부를 때는 '리더님'이라고만 한다."
 
 
@@ -1594,14 +1880,17 @@ def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer
         out.append("reaction")      # (P19-1) 짧은 사례의 꼬리 질문이 팀원·상대의 반응을 물었다 — 한 번 다시 쓴다(그래도 그러면 그대로 쓴다)
     if "저희" in (text or ""):
         out.append("jeohui")
+    if long_sentence(text) and "recv_glued" not in out:
+        out.append("long_sent")      # (P25 A-5) 한 문장 마흔 어절 초과
     return out
 
 
 async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: list[tuple[str, str]], persona_name: str | None = None,
                    coach_said: list[str] | None = None, trace: list | None = None, meta: dict | None = None,
                    asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False,
-                   prior: str | None = None, beyond_n: int | None = None) -> tuple[str | None, str]:
-    """(P16-4) Sonnet 이 쓰는 사례 중간 턴·마무리 턴 — (코치 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'close' | 'stub' | 'miss:<사유>').
+                   prior: str | None = None, beyond_n: int | None = None, spread_heard: bool = False) -> tuple[str | None, str]:
+    """spread_heard — (P25 A-6) 같은 일에 대해 이 세션의 앞선 대화에서 팀 밖을 이미 묻고 답을 들었다(호출자가 판별해 넘긴다) — 이 턴에서는 묻지 않는다.
+    (P16-4) Sonnet 이 쓰는 사례 중간 턴·마무리 턴 — (코치 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'close' | 'stub' | 'miss:<사유>').
     확인(빈 턴·질문 없음·말투·누설·쓸 수 없는 닫음 표지)에서 떨어지거나 다시 쓸 것(turn_issues_s)이 있으면 사유를 넘겨 한 번만 다시 부른다.
     다시 쓴 뒤: 이미 물은 것을 다시 묻는 마무리 턴은 내지 않는다('miss:again') · 여전히 긴 이해 확인은 빼고 [고정 문구 + 질문]만 · 그 밖은 그대로 쓴다(meta['left']).
     닫음 표지: 사례 중간 턴은 can_close 일 때만 받아 'close'(받아들이는 것은 호출자), 마무리 턴은 물을 것이 없다는 뜻으로 'close'(호출자가 마무리 턴 없이 넘긴다).
@@ -1621,6 +1910,9 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
     #   말하지 않은 사례는 깊은 사례의 마무리 턴에서 영역당 한 번만 '이어졌는지'를 물을 수 있고(free — beyond_n 은 호출자가 원장에서 읽어 넘긴다),
     #   그 밖에는 팀 밖을 쓸 수 없는 물음으로 둔다(asked 에 넣는다 — 물으면 한 번 다시 쓰고, 마무리 턴은 그래도 물으면 내지 않는다).
     plan = spread_plan(leader_texts, sub_name, mode=mode, beyond_n=beyond_n)
+    if spread_heard and plan != "best":
+        plan = "prior"      # (P25 A-6) 앞선 대화에서 이미 들은 답을 그 일의 근거로 잇는다 — 팀 밖은 이 턴에서 고를 수 있는 물음이 아니다
+        meta["spread_prior"] = 1
     meta["plan"] = plan
     tail_spread = single_tail and plan == "own"      # (P19 판정 2) 짧은 사례의 하나뿐인 꼬리 질문 — 그 확산에서 리더가 한 일
     if tail_spread:
@@ -1634,10 +1926,12 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
         asked = asked - {"beyond"}      # 이 사례에서 팀 밖을 이미 물었어도 이 물음은 낼 수 있다
     elif plan not in ("own", "ops", "free"):
         asked = asked | {"beyond"}
-    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), tail_levels=bool(levels), plan=plan)
+    last_answer = leader_texts[-1] if leader_texts else ""
+    hard = hardship_said(last_answer)      # (P25 A-3) 리더의 방금 답에 어려움을 말한 대목이 있는가 — 받는 말 지시가 갈린다
+    meta["hard"] = 1 if hard else 0
+    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), tail_levels=bool(levels), plan=plan, hard=hard)
     notice = None      # (P24-3) 마무리 턴은 [받는 말] + [확인 질문] — 고정 알림 문구를 끼우지 않는다
     recvs = prior_recvs(coach_said)
-    last_answer = leader_texts[-1] if leader_texts else ""
     why, note, first = "empty", None, None
     for attempt in (0, 1):
         user = build_user_s(mode, chapter=chapter, sub_name=sub_name, case=case, note=note, prior=prior, tail_levels=levels, recvs=recvs)
@@ -1663,7 +1957,8 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
         text, info = tidy_s(_src, mode=mode, notice=notice)
         if _n_il:
             info["instr_leak"] = _n_il
-        text = fit_register(persona_name, text)      # (P22-A5)
+        if hard:
+            text = fit_register(persona_name, text)      # (P22-A5) 합쇼체 코치 — 공감하는 받는 말은 합쇼체로. (P25) 답의 한 가지를 받는 말은 '-군요/-네요' 그대로
         ok, why = check(text, mode=mode, persona_name=persona_name, leader_texts=leader_texts)
         if not ok:
             note = RETRY_NOTES.get(why)
@@ -1693,10 +1988,20 @@ def _finish_s(text: str, info: dict, issues: list[str], how: str, meta: dict, mo
         meta["again_dropped"] = "again"
         return None, "miss:again"
     # (P24-3) 다시 쓴 뒤에도 남은 받는 말의 결함 — 값 매김·남의 속마음 단정·지시문 조각은 받는 말을 떼고 질문만, 두 문장 이상이면 첫 문장만 둔다
-    if any(x in left for x in ("recv_eval", "recv_other", "instr_leak")) and has_question(text):
+    # (P25 A-1·3·5) 코치 자신의 감각·감정·기억 · 답에 없는 어려움 · 부정이 겹친 꼴 · 마흔 어절을 넘는 받는 말도 뗀다. 질문 앞 절로 붙은 받는 말은 그 절을 뗀다.
+    _DROP = ("recv_eval", "recv_other", "instr_leak", "recv_self", "recv_invent", "recv_neg")
+    if "recv_glued" in left or ("long_sent" in left and not recv_of(text)):
+        _cut = unglue(text)
+        if _cut:
+            text = _cut
+            meta["recv_unglue"] = 1
+            left = [x for x in left if x not in ("recv_glued", "long_sent", "no_recv")]
+    if "long_sent" in left and any(len(x.split()) > SENT_MAX_EOJEOL for x in recv_of(text)) and has_question(text):
+        left.append("recv_long40")
+    if any(x in left for x in _DROP + ("recv_long40",)) and has_question(text):
         text = drop_recv(text)
-        meta["recv_drop"] = "+".join(x for x in left if x in ("recv_eval", "recv_other", "instr_leak"))
-        left = [x for x in left if not x.startswith("recv_") and x != "instr_leak"]
+        meta["recv_drop"] = "+".join(x for x in left if x in _DROP + ("recv_long40",))
+        left = [x for x in left if not x.startswith("recv_") and x not in ("instr_leak", "long_sent")]
     elif "recv_many" in left:
         text = drop_recv(text, keep_first=True)
         meta["recv_cut"] = 1
@@ -1766,6 +2071,8 @@ def _receive_check_s(sentence: str, persona_name: str | None, leader_texts: list
         return "leak"
     if receive_eval(sentence):
         return "eval"
+    if self_sense(sentence, recv=True):
+        return "self"      # (P25 A-1) 코치 자신의 감각·감정·기억
     return "jeohui" if "저희" in sentence else "ok"
 
 

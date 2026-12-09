@@ -990,6 +990,7 @@ async def _submit_message_phase3a(
     _v2_on = _cv2.enabled()
     _v2_text = None         # 새 방식이 쓴 이 턴의 코치 말(사례 중간 턴·마무리 턴) — 있으면 끝에서 그대로 놓는다
     _s1_text = None         # (2026-12-07 P24-3 A) 1차 샘플 방식이 쓴 이 턴의 코치 말(넘어가는 턴·영역 시작·영역 마무리) — 있으면 맨 끝에서 그대로 놓는다
+    _v2_spread_new: dict = {"on": False}      # (P25 A-6) 이번 턴의 판정에서 '앞 영역에서 팀 밖 답을 들은 일과 같은 일'로 정해졌다 — 판정 전에 시작한 호출은 버린다
     _v2_prior: dict = {"text": None}      # (P18) 리더가 앞에서 말한 일을 다시 꺼냈을 때 — 그 사례에서 리더가 한 말(이번 턴의 꼬리 질문 호출에 넘긴다)
     _v2_spec: dict = {"task": None, "used": False}      # (P16-4) 슬롯 판정과 동시에 시작한 사례 중간 턴 호출(Sonnet) — 판정 결과 중간 턴이 아니면 버린다
     _call_drops: list = []  # (2026-11-18 P14d-4) 전용 호출(받는 말·첫 꼬리·구체화)에서 탈락한 문장 [[호출, 사유, 문장], …] — 턴 기록에 남긴다
@@ -1290,7 +1291,9 @@ async def _submit_message_phase3a(
                 persona_name=(state.get("coach_persona") or {}).get("name"), trace=_call_drops, meta=_meta_v2,
                 asked=list(ep_v2.get("v2_asked") or []), can_close=can_close, single_tail=_single_v2, prior=_prior_v2,
                 # (2026-12-01 P19-2) 이 영역에서 팀 밖을 물은 마무리 질문 수 — 확산에서 리더가 한 일을 묻는 줄은 영역당 횟수 안에서만 넣는다
-                beyond_n=sum(1 for _e_v2 in _bei.episodes(session.self_assessment_data or {}, chapter) if _e_v2.get("wrap_beyond")))
+                beyond_n=sum(1 for _e_v2 in _bei.episodes(session.self_assessment_data or {}, chapter) if _e_v2.get("wrap_beyond")),
+                # (2026-12-09 P25 A-6) 같은 일에 대해 앞선 대화에서 팀 밖 답을 이미 들었다 — 다시 묻지 않는다
+                spread_heard=bool(ep_v2.get("spread_ref")))
             _tm["v2_meta"] = {**_meta_v2, "how": _out_s[1]}
             return _out_s
         _out_v2 = await _cv2.render(
@@ -1318,7 +1321,8 @@ async def _submit_message_phase3a(
         _o_s = await _cv2.render_s(llm, mode="mid", chapter=chapter, sub_name=ep_s.get("opener_sub"), case=tr_s,
                                    coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
                                    persona_name=(state.get("coach_persona") or {}).get("name"), trace=_d_s, meta=_m_s,
-                                   asked=list(ep_s.get("v2_asked") or []), can_close=_cv2.can_close(ep_s))
+                                   asked=list(ep_s.get("v2_asked") or []), can_close=_cv2.can_close(ep_s),
+                                   spread_heard=bool(ep_s.get("spread_ref")))      # (P25 A-6)
         return _o_s[0], _o_s[1], _m_s, _d_s, round(_time.perf_counter() - _t0_s, 2)
 
     if chapter and instruction_used in ("COMPETENCY_ALIGN", "EPISODE_PROBE"):
@@ -1522,8 +1526,9 @@ async def _submit_message_phase3a(
             길을 열어 준다(_cv2.can_close) — 조건이 안 되면 지시문에 그 길이 없어 모델은 한 번 더 묻는다. 영역 예산·사례 최대 턴은 그대로다."""
             nonlocal _store, _v2_text
             _t0_m = _time.perf_counter()
-            if _v2_prior["text"] is not None:
+            if _v2_prior["text"] is not None or _v2_spread_new["on"]:
                 # (P18) 같은 일을 다시 꺼낸 답 — 판정 전에 시작한 호출은 그것을 모르고 썼다. 버리고, 앞에서 들은 말을 넘겨 한 번 부른다(닫기 제안은 받지 않는다)
+                #   (P25 A-6) 앞 영역에서 팀 밖 답을 들은 일과 같은 일로 정해진 턴도 같다(여는 답의 턴이라 닫기 제안은 어차피 없다)
                 if _v2_spec["task"] is not None and not _v2_spec["used"]:
                     _v2_spec["used"] = True
                     _tm["v2_spec"] = "discarded"
@@ -1575,6 +1580,12 @@ async def _submit_message_phase3a(
             else:
                 _store, _ep = _bei.record_leader_turn(_store, chapter, _ep, turn_index=_turn_index_b)
                 _tr = _ep_transcript(_ep)
+                # (2026-12-09 P25 A-6) 바로 앞 코치 턴이 팀 밖으로 이어졌는지를 물었으면 이 답을 세션 기록에 남긴다 — 다른 영역에서 같은 일이 다시 나오면
+                #   팀 밖을 다시 묻지 않고 이 답을 그 사례의 근거로 잇는다(12/9 실세션: 같은 70% 기준에 영역마다 다시 물었다)
+                _note_sp = _cv2.spread_note(chapter, _cv2.case_tag(_ep), _turn_index_b, _tr) if _v2_on else None
+                if _note_sp:
+                    _store[_cv2.SPREAD_NOTE_KEY] = _cv2.add_spread_note(_store.get(_cv2.SPREAD_NOTE_KEY), _note_sp)
+                    _tm["spread_note"] = _note_sp["tag"]
                 _filled_before = len(_bei.filled_slots(_ep))
                 # (2026-11-14 P12e-4) '같은 사건' 판정 — 낱말 겹침(30% 이상)은 예비 거름으로만 쓰고, 최종 판정은 이 턴의 슬롯 판정 호출에 항목 하나로 넘긴다(추가 호출 없음).
                 #   여는 답(재질문 답 포함)일 때만 본다. 후보가 없으면 판정 호출은 종전과 같다.
@@ -1582,6 +1593,7 @@ async def _submit_message_phase3a(
                 _closed_r: dict = {}
                 _closed_first_r: dict = {}          # (P23-4) 닫힌 이야기를 처음 꺼낸 답 — 같은 일 판별의 '상황' 규칙이 본다
                 _cands_r: dict = {}
+                _xc_r: dict = {}                    # (P25 A-6) 다른 영역의 팀 밖 기록 후보
                 _all_eps_r = _bei.episodes(_store, chapter)
                 if int(_ep.get("leader_turns") or 0) <= 1 + int(_ep.get("retry") or 0):
                     for _i_r, _e_r in enumerate(_all_eps_r):
@@ -1594,6 +1606,9 @@ async def _submit_message_phase3a(
                         _closed_r[_tag_r] = " ".join(_users_r)
                         _closed_first_r[_tag_r] = _users_r[0] if _users_r else ""
                     _cands_r = {str(t): _closed_r[t] for t in _inc_cands(_bei_user_text, _closed_r)[:3]}
+                    # (P25 A-6) 다른 영역에서 팀 밖 답을 들은 일 가운데 이번 답과 낱말이 겹치는 것 — 같은 판정 호출의 후보로 넘긴다(추가 호출 없음, 표지 'x<순번>')
+                    if _v2_on:
+                        _xc_r = _cv2.spread_candidates(_bei_user_text, _store.get(_cv2.SPREAD_NOTE_KEY), chapter)
                 # (2026-11-16 P14-1 → 2026-11-18 P15-1) 받는 말은 이 자리에서 부르지 않는다 — 사례 안 꼬리 질문 턴에는 받는 말이 없다.
                 #   사례를 닫는 전환 턴의 받는 말은 _close_and_map 이 매핑과 함께(조건이 맞을 때만) 부른다.
                 if _v2_on and _cv2.sonnet() and _cv2.spec_ok(_ep, _store, chapter, _all_subs_b):
@@ -1604,7 +1619,7 @@ async def _submit_message_phase3a(
                     _v2_spec["task"] = _aio_sp.create_task(_v2_spec_mid(dict(_ep), list(_tr)))
                     _v2_spec["task"].add_done_callback(lambda _t_sp: _t_sp.cancelled() or _t_sp.exception())
                 _t0_r = _time.perf_counter()
-                _jd = await _judge_slots(llm, transcript=_tr, prev_slots=_ep.get("slots"), closed_cases=(_cands_r or None))
+                _jd = await _judge_slots(llm, transcript=_tr, prev_slots=_ep.get("slots"), closed_cases=({**_cands_r, **_xc_r} or None))
                 _tm["judge_par_s"] = round(_time.perf_counter() - _t0_r, 2)
                 _tm["specific"] = _jd.get("specific")
                 # (2026-11-16 P14b-3) 구체화 질문 뒤 답의 구체 표지 — 이 턴에 사례가 닫히더라도 원장에 남게 판정 직후 사례에 적는다
@@ -1714,6 +1729,26 @@ async def _submit_message_phase3a(
                         _last_model_r = max((i for i, m in enumerate(_ch_msgs_b) if (m.role == MessageRole.MODEL or m.role == "model")), default=None)
                         if _last_model_r is not None:
                             _ep["opened_at"] = _last_model_r
+                # (2026-12-09 P25 A-6) 이 일에 대해 팀 밖 답을 이미 들었는가 — ① 이번 영역의 앞 사례를 다시 꺼낸 것이면 그 사례의 기록(또는 그 사례가 가리킨 기록)
+                #   ② 판정 호출이 다른 영역의 기록 후보를 같은 일로 골랐으면 그 기록(스텁·판정 실패 때는 같은 영역과 같은 낱말 기준). 사례 원장에 가리킴만 적는다.
+                if _v2_on and _opening_turn and not _no_case and not _repeat_ask_now:
+                    from diag_project.services.turn_checks import same_incident as _same_inc_sp
+                    _notes_sp = _store.get(_cv2.SPREAD_NOTE_KEY)
+                    _ref_sp, _via_sp = None, ""
+                    if _ep.get("repeat_of") is not None:
+                        _orig_sp = next((e for e in _all_eps_r if _cv2.case_tag(e) == str(_ep.get("repeat_of"))), None)
+                        _ref_sp = (_orig_sp or {}).get("spread_ref") or _cv2.spread_ref(_cv2.spread_note_for(_notes_sp, chapter, _ep.get("repeat_of")))
+                        _via_sp = "repeat"
+                    if _ref_sp is None and _xc_r:
+                        _sa_x = _same_inc_sp(_bei_user_text, _xc_r) if (_jd.get("stub") or _jd.get("error")) else _jd.get("same_as")
+                        _ref_sp = _cv2.spread_ref(_cv2.spread_note_by_key(_notes_sp, _sa_x))
+                        _via_sp = "judge"
+                    if _xc_r:
+                        _tm["spread_judge"] = {"cands": list(_xc_r), "same_as": (str(_jd.get("same_as")) if _jd.get("same_as") else None)}
+                    if _ref_sp:
+                        _ep["spread_ref"] = _ref_sp
+                        _v2_spread_new["on"] = True
+                        _tm["spread_same"] = {**_ref_sp, "via": _via_sp}
                 state["bei_last_no_case"] = _no_case
                 _tm["incident"] = _jd.get("incident")
                 if not (_no_case and _opening_turn) and not (_v2_on and _repeat_ask_now):
@@ -2464,7 +2499,8 @@ async def _submit_message_phase3a(
                         _heard_s1 += [("model" if (m.role == MessageRole.MODEL or m.role == "model") else "user", m.content or "") for m in _ch_msgs_b[_a_h:_b_h]]
                     _s1_text, _how_s1 = await _cs1.render_final_ask(
                         llm, chapter=chapter, sub_name=current_target_sub, convo=_conv_s1, fallback_q=str(_bei_anchor_text), asked_qs=_asked_s1,
-                        sub_names=list(state.get("all_subcompetencies") or []), persona_name=_pn_s1, trace=_call_drops, meta=_meta_s1, heard=_heard_s1)
+                        sub_names=list(state.get("all_subcompetencies") or []), persona_name=_pn_s1, trace=_call_drops, meta=_meta_s1, heard=_heard_s1,
+                        last=not _get_next_chapter(chapter))      # (P25 A-4) 마지막 영역에는 '넘어가기 전에' 문구를 쓰지 않는다
                     _tm["s1"] = f"final_ask:{_how_s1}"
                 else:
                     _case_s1 = _ep_transcript(_bei_closed[-1]) if _bei_closed else []
@@ -3040,7 +3076,7 @@ async def _submit_message_phase3a(
                     _conv_c1.append(("user", request.content or ""))
                 _meta_c1: dict = {}
                 _s1_recv, _how_c1 = await _cs1_c.render_area_close(llm, convo=_conv_c1, persona_name=_pn_c1, last=not _next_ch,
-                                                                  trace=_call_drops, meta=_meta_c1)
+                                                                  trace=_call_drops, meta=_meta_c1, chapter=chapter)
                 _tm["s1"] = f"area_close:{_how_c1}"
                 _tm["s1_meta"] = _meta_c1
         _n_eps_c = len(_eps_c)
@@ -4014,13 +4050,16 @@ async def _submit_message_phase3a(
         _tm["finish_choice"] = 1
         logger.info("⏸️ 중단 요청 안내(선택 대기): chapter=%s question=%r", chapter, (_lqo_f(_prev_coach_text) or "")[:40])
 
-    if needs_user_decision and _backend_pause_suggested and clean_reply:
+    if needs_user_decision and _backend_pause_suggested:
+        # (2026-12-09 P25 B-가) 받는 말이 비어도 안내는 나간다 — 종전 조건(and clean_reply)은 새 방식(V2 + Sonnet)에서 늘 거짓이었다: 사례를 닫고 다음 사례를
+        #   여는 턴은 본 호출 없이 받는 말만 두는데 Sonnet 경로는 그 받는 말을 부르지 않는다. 그래서 휴식 제안 턴마다 코치 말이 빈 문자열로 나가고
+        #   (화면: 빈 말풍선 + 선택 막대), 보류(pending)와 원장 되돌리기도 건너뛰어 '계속' 뒤에 여는 질문이 잇는 말 없이 나갔다(12/4·12/9 실세션).
         # (2026-10-22 P1-1) 제안 턴은 '되받기 한 문장 + 안내'만 — 질문은 삼키되 버리지 않는다:
         #   이 턴의 instruction·타겟·리더 답변을 pending 으로 저장하고, 원장(asked/turns/target)은 스텝 이전으로 되돌린다.
         #   리더가 '계속'이면 다음 턴 decider 가 pending 을 그대로 실행(같은 타겟·같은 탐침), '다음에'면 paused.
         from diag_project.services.intro_messages import pause_suggestion_text
         from diag_project.services.output_guard import receive_sentence as _recv_pause
-        _recv_only = _recv_pause(clean_reply, fallback="")
+        _recv_only = _recv_pause(clean_reply, fallback="") if (clean_reply or "").strip() else ""
         clean_reply = f"{_recv_only}\n\n{pause_suggestion_text(_sit_elapsed, (state.get('coach_persona') or {}).get('name'))}".strip()
         _pst = dict(session.self_assessment_data or {})
         if _ledger_snapshot is not None:
@@ -4433,6 +4472,20 @@ async def _submit_message_phase3a(
         # (2026-12-07 P24-3 A) 1차 샘플 방식이 쓴 턴(넘어가는 턴·영역 시작·영역 마무리)은 그대로 나간다 — 말투·누설 확인은 호출 쪽(coach_s1)에서 했다
         clean_reply = _s1_text
         _tm["s1_out"] = 1
+
+    # (2026-12-09 P25 B-다) 휴식 안내 뒤 '계속'을 고른 턴 · 쉬었다가 다시 들어와 이어 가는 턴 — 다시 나가는 질문 앞에 잇는 말 한 문장을 붙인다.
+    #   12/9 실세션: '계속 진행하기' 뒤에 여는 질문이 앞말 없이 나갔다. 선택 대기·오류·시스템 문구 턴, 다시 멈추는 턴에는 붙이지 않는다.
+    if (state.get("resume_pending") and instruction_used != "USER_REQUESTS_PAUSE" and system_override_text is None and not _llm_error
+            and not needs_user_decision and (clean_reply or "").strip()):
+        from diag_project.services.intro_messages import resume_lead as _resume_lead
+        _prev_model_rl = next((m for m in reversed(history_messages) if (m.role == MessageRole.MODEL or m.role == "model")), None)
+        _lead_rl = _resume_lead((state.get("coach_persona") or {}).get("name"),
+                                after_break=(getattr(_prev_model_rl, "instruction_used", None) == "USER_REQUESTS_PAUSE"))
+        if _lead_rl and not clean_reply.lstrip().startswith(_lead_rl):
+            # 그 턴이 짧은 넘김말('네, 알겠습니다.')로 시작하면 그 말 대신 잇는 말을 놓는다 — '네, 이어가겠습니다. 네, 알겠습니다.'로 겹치지 않게
+            _body_rl = re.sub(r"^\s*네[,.]?\s*(?:알겠습니다|알겠어요)?\s*[.]\s*(?=\S)", "", clean_reply, count=1)
+            clean_reply = f"{_lead_rl} {_body_rl.lstrip()}"
+            _tm["resume_lead"] = 1
 
     # 9. 사례 행(Event) 저장 + AI 메시지 저장
     #   (2026-11-04 BEI) 탐침 종류는 instruction 으로만: 여는 턴·SWEEP 앵커·ALIGN = INCIDENT, 사례 탐침 = SPECIFICATION, META = META.

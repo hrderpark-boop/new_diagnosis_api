@@ -264,4 +264,4 @@ def test_p18_one_ask_repeat_accept_and_wrap_rules(monkeypatch):
     assert '_v2_prior["text"] = _closed_r.get(_rep_tag) or ""' in src and "if not _v2_on and not _ep.get(\"repeat_asked\"):" in src
     # (P23-4 B안) 훑기 질문에서는 한 번 다른 사례를 청한 뒤(없다·같은 일) 받아들인 사례도 질문 하나 뒤에 닫는다
     assert '_ep.get("repeat_of") is not None and (not _ep.get("repeat_asked") or _ep.get("repeat_alt") in ("same", "none"))' in src
-    assert src.count("prior=_prior_v2") == 2 and 'if _v2_prior["text"] is not None:' in src
+    assert src.count("prior=_prior_v2") == 2 and 'if _v2_prior["text"] is not None or _v2_spread_new["on"]:' in src

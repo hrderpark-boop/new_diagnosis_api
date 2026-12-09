@@ -83,29 +83,31 @@ PRIOR = ["자리를 옮기는 결정이 가볍지 않으셨겠습니다.", "혼�
 
 
 def test_p24e_recv_avoid_from_prior():
-    ends, used = V.recv_avoid(PRIOR)
-    assert ends == ["…같습니다", "…그려집니다"]              # 직전 세 번의 끝맺음(겹치면 한 번만)
-    assert used == []                                        # '…같습니다'는 세 번 썼지만 끝맺음 줄에 이미 있다 — 표현 줄에 다시 적지 않는다
-    ends2, used2 = V.recv_avoid(["밤샘이 쉽지 않으셨겠습니다.", "다시 꺼내기 쉽지 않은 말이었습니다.", "그 선택이 남습니다.", "긴 하루였습니다.", "먼 길이었군요.", "빈 자리가 컸습니다."])
-    assert ends2 == ["…하루였습니다", "…길이었군요", "…컸습니다"] and used2 == ["쉽지 않…"]      # 두 번 쓴 표현은 직전 셋 밖이어도 넘긴다
-    assert V.recv_avoid([]) == ([], []) and V.recv_avoid_block([]) == "" and V.recv_avoid_block(None) == ""
-    block = V.recv_avoid_block(PRIOR)
-    assert block.startswith("[이번 받는 말에 쓰지 않을 꼴") and "- 끝맺음: …같습니다, …그려집니다" in block and "- 표현" not in block
+    # (P25 A-4) 바로 앞 두 번의 받는 말이 같은 꼴이었을 때만 그 꼴을 넘긴다 — 종전(직전 세 번의 끝맺음 + 두 번 쓴 표현)은 낯선 동의어를 만들었다
+    assert V.recv_avoid(PRIOR) == ([], [])                   # 바로 앞 두 번('…것 같습니다', '…그려집니다')의 꼴이 다르다
+    ends, used = V.recv_avoid(PRIOR[:4])                     # 바로 앞 두 번이 모두 '…것 같습니다'
+    assert ends == ["…것 같습니다 / …것 같아요"] and used == []
+    ends2, used2 = V.recv_avoid(["긴 하루였습니다.", "밤샘이 쉽지 않으셨겠습니다.", "다시 꺼내기 쉽지 않은 말이었습니다."])
+    assert ends2 == [] and used2 == ["쉽지 않…"]             # 끝맺음은 달라도 같은 표현을 두 번 연달아 썼다
+    assert V.recv_avoid(["밤샘이 쉽지 않으셨겠습니다.", "긴 하루였습니다.", "다시 꺼내기 쉽지 않은 말이었습니다."]) == ([], [])      # 사이에 다른 꼴이 끼면 넘기지 않는다
+    assert V.recv_avoid([]) == ([], []) and V.recv_avoid_block([]) == "" and V.recv_avoid_block(None) == "" and V.recv_avoid_block(PRIOR) == ""
+    block = V.recv_avoid_block(PRIOR[:4])
+    assert block.startswith("[이번 받는 말에 쓰지 않을 꼴") and "- 끝맺음: …것 같습니다" in block and "- 표현" not in block
     assert V.recv_end_label("부담이 크셨겠습니다.") == "…겠습니다" and V.recv_end_label("그 장면이 남아요.") == "…남아요"
 
 
 def test_p24e_first_prompt_carries_avoid_block(sonnet):
     case = [("model", "최근에 일정이 한꺼번에 몰린 때가 있으셨습니까?"), ("user", "지난달 납품 두 건이 같은 주에 겹쳤습니다. 제가 순서를 다시 짰습니다.")]
-    said = [f"{r} 그때 무엇부터 하셨습니까?" for r in PRIOR]
-    llm = _LLM(["두 건이 한 주에 몰린 무게가 느껴집니다. 순서를 다시 짜실 때 무엇을 먼저 보셨습니까?"])
+    said = [f"{r} 그때 무엇부터 하셨습니까?" for r in PRIOR[:4]]      # 바로 앞 두 번이 같은 끝맺음
+    llm = _LLM(["두 건이 한 주에 겹쳐 순서를 잡기가 만만치 않으셨겠습니다. 순서를 다시 짜실 때 무엇을 먼저 보셨습니까?"])
     text, how = asyncio.run(V.render_s(llm, mode="mid", chapter="work_management", sub_name="업무계획 및 조직력", case=case, persona_name="Jessica", coach_said=said))
     assert how == "llm" and len(llm.calls) == 1
     p = llm.calls[0]["prompt"]
-    assert "[이번 받는 말에 쓰지 않을 꼴 — 이 영역에서 이미 쓴 것]\n- 끝맺음: …같습니다, …그려집니다\n" in p
+    assert "[이번 받는 말에 쓰지 않을 꼴 — 바로 앞 두 번 연달아 쓴 것]\n- 끝맺음: …것 같습니다 / …것 같아요\n" in p
     assert all(r not in p for r in PRIOR)                    # 앞의 받는 말을 문장째 넣지 않는다
     assert "쓰지 않을 꼴]이 있으면" in llm.calls[0]["system_instruction"] and "단정해 맺지 않는다" in llm.calls[0]["system_instruction"]
     # 앞의 받는 말이 없으면 그 토막도 없다(조건부 조립)
-    llm2 = _LLM(["두 건이 한 주에 몰린 무게가 느껴집니다. 순서를 다시 짜실 때 무엇을 먼저 보셨습니까?"])
+    llm2 = _LLM(["두 건이 한 주에 겹쳐 순서를 잡기가 만만치 않으셨겠습니다. 순서를 다시 짜실 때 무엇을 먼저 보셨습니까?"])
     asyncio.run(V.render_s(llm2, mode="mid", chapter="work_management", sub_name="업무계획 및 조직력", case=case, persona_name="Jessica", coach_said=[]))
     assert "쓰지 않을 꼴 —" not in llm2.calls[0]["prompt"]
 
@@ -131,8 +133,8 @@ def test_p24e_verdict_rewritten_then_dropped(sonnet):
     case = [("model", "최근에 일정이 한꺼번에 몰린 때가 있으셨습니까?"), ("user", "지난달 납품 두 건이 같은 주에 겹쳤습니다. 제가 순서를 다시 짰습니다.")]
     kw = dict(mode="mid", chapter="work_management", sub_name="업무계획 및 조직력", case=case, persona_name="Jessica")
     Q = "순서를 다시 짜실 때 무엇을 먼저 보셨습니까?"
-    llm, meta = _LLM([f"그 주에 결정이 빠르셨습니다. {Q}", f"두 건이 한 주에 몰린 무게가 느껴집니다. {Q}"]), {}
-    assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (f"두 건이 한 주에 몰린 무게가 느껴집니다. {Q}", "llm_retry") and meta["rewrite"] == "recv_eval"
+    llm, meta = _LLM([f"그 주에 결정이 빠르셨습니다. {Q}", f"두 건이 한 주에 겹쳐 마음이 급하셨겠습니다. {Q}"]), {}
+    assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (f"두 건이 한 주에 겹쳐 마음이 급하셨겠습니다. {Q}", "llm_retry") and meta["rewrite"] == "recv_eval"
     assert "단정" in llm.calls[1]["prompt"]
     llm, meta = _LLM([f"그 주에 결정이 빠르셨습니다. {Q}", f"그 주에 부담이 크셨습니다. {Q}"]), {}      # 다시 써도 단정 꼴이면 받는 말을 뗀다
     assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (Q, "llm_retry") and meta["recv_drop"] == "recv_eval"
@@ -148,9 +150,12 @@ def test_p24e_final_ask_prompt_and_reask_check(sonnet):
     bad = good.replace("같은 오류가 다시 나지 않게 따로 해 두신 것이 있었습니까?", "아까 말씀하신 출고 건에서 원인을 찾으신 과정을 조금 더 들려주시겠습니까?")
     kw = dict(chapter="performance_management", sub_name="문제해결", convo=CONVO, fallback_q="겉으로 보이는 것과 실제 원인이 달랐던 문제를 풀어 보신 적, 근래에 있으십니까?",
               asked_qs=[CONVO[0][1]], sub_names=["문제해결", "실행력"], persona_name="Jessica", heard=CONVO[:2])
+    # (P25 A-4) 첫 문장과 '하나만 더' 문구는 영역 순서로 정해 둔 것 — 모델이 쓴 thanks 는 쓰지 않는다(성과관리 = 둘째 영역)
+    TH, NT = S.final_thanks("performance_management", "Jessica"), S.final_notice("performance_management", "Jessica")
+    assert TH == "성과관리에서 겪으신 일들을 두루 들었습니다." and NT == "넘어가기 전에 한 가지만 더 여쭙겠습니다."
     llm, meta = _LLM([good]), {}
     text, how = asyncio.run(S.render_final_ask(llm, meta=meta, **kw))
-    assert how == "llm" and text.endswith("하나만 가볍게 더 여쭙겠습니다. 같은 오류가 다시 나지 않게 따로 해 두신 것이 있었습니까?")
+    assert how == "llm" and text.endswith(f"{NT} 같은 오류가 다시 나지 않게 따로 해 두신 것이 있었습니까?")
     p = llm.calls[0]["prompt"]
     assert "확인할 행동: 원인을 어떻게 찾았는지, 같은 일이 다시 생기지 않게 무엇을 했는지" in p                  # 4의 단서
     assert "가리켜 물어도 된다" not in p and "아직 드러나지 않은 리더 본인의 행동" in p and "되묻지 않는다" in p
@@ -162,8 +167,8 @@ def test_p24e_final_ask_prompt_and_reask_check(sonnet):
     # 다시 써도 되물으면 사전의 다른 질문으로 — 잘 들었다는 말과 방향 문장은 쓴다
     llm, meta = _LLM([bad, bad]), {}
     text, how = asyncio.run(S.render_final_ask(llm, meta=meta, **kw))
-    assert how == "fallback:question:reask" and text.endswith(f"하나만 가볍게 더 여쭙겠습니다. {kw['fallback_q']}") and "아까" not in text
-    assert text.startswith("성과관리 이야기를 잘 들었습니다. 기록을 먼저 펼쳐 놓고")
+    assert how == "fallback:question:reask" and text.endswith(f"{NT} {kw['fallback_q']}") and "아까" not in text
+    assert text.startswith(f"{TH} 기록을 먼저 펼쳐 놓고")
     # heard 가 없으면 그 토막도 없다
     llm = _LLM([good])
     asyncio.run(S.render_final_ask(llm, **{**kw, "heard": None}))
@@ -175,26 +180,28 @@ def test_p24e_final_ask_prompt_and_reask_check(sonnet):
 
 # ── 1. 질문 없이 닫는 마무리 ───────────────────────────────────────────────────────────────────────
 def test_p24e_area_close_three_pieces(sonnet):
-    out = '{"thanks": "성과관리 이야기를 잘 들었습니다.", "direction": "기록을 먼저 펼쳐 놓고 풀어 가시는 방식이 이어집니다."}'
+    out = '{"direction": "기록을 먼저 펼쳐 놓고 풀어 가시는 방식이 이어집니다."}'
+    PM = "performance_management"
+    TH = S.final_thanks(PM, "Jessica")                       # (P25 A-4) 첫 문장은 영역 순서로 정해 둔 문장
     llm, meta = _LLM([out]), {}
-    head, how = asyncio.run(S.render_area_close(llm, convo=CONVO, persona_name="Jessica", meta=meta))
-    assert (head, how) == ("성과관리 이야기를 잘 들었습니다. 기록을 먼저 펼쳐 놓고 풀어 가시는 방식이 이어집니다.", "llm") and llm.calls[0]["call_type"] == "coach_s1_close"
+    head, how = asyncio.run(S.render_area_close(llm, convo=CONVO, persona_name="Jessica", meta=meta, chapter=PM))
+    assert (head, how) == (f"{TH} 기록을 먼저 펼쳐 놓고 풀어 가시는 방식이 이어집니다.", "llm") and llm.calls[0]["call_type"] == "coach_s1_close"
     assert f"{head} {S.next_area_line('사람관리', 'Jessica')}".endswith("이어서 '사람관리'로 넘어가겠습니다.")
     p = llm.calls[0]["prompt"]
     assert "question" not in p and "하나만" not in p and "감사 인사는 쓰지 않는다" not in p
     # 방향 문장이 떨어지면(값 매김·길이) 한 번 다시 쓰고, 남으면 방향 문장만 뺀다
     long_d = out.replace("기록을 먼저 펼쳐 놓고 풀어 가시는 방식이 이어집니다.", "기록을 꼼꼼하셨고 훌륭하게 풀어 가셨습니다.")
     llm = _LLM([long_d, long_d])
-    head, how = asyncio.run(S.render_area_close(llm, convo=CONVO, persona_name="Jessica"))
-    assert head == "성과관리 이야기를 잘 들었습니다." and how.startswith("fallback:direction:")
+    head, how = asyncio.run(S.render_area_close(llm, convo=CONVO, persona_name="Jessica", chapter=PM))
+    assert head == TH and how.startswith("fallback:direction:")
     # 마지막 영역 — 감사 인사를 쓰지 않는다(뒤에 감사 인사로 시작하는 종료 문구가 붙는다)
-    thx = out.replace("성과관리 이야기를 잘 들었습니다.", "긴 이야기 들려주셔서 감사합니다.")
+    thx = '{"direction": "기록을 펼쳐 놓고 풀어 가신 이야기를 들려주셔서 감사합니다."}'
     llm = _LLM([thx, out])
-    head, how = asyncio.run(S.render_area_close(llm, convo=CONVO, persona_name="Jessica", last=True))
+    head, how = asyncio.run(S.render_area_close(llm, convo=CONVO, persona_name="Jessica", last=True, chapter=PM))
     assert how == "llm_retry" and "감사" not in head and "감사 인사는 쓰지 않는다" in llm.calls[0]["prompt"] and "감사 인사가 들어 있었다" in llm.calls[1]["prompt"]
     llm = _LLM([thx, thx])
-    head, how = asyncio.run(S.render_area_close(llm, convo=CONVO, persona_name="Jessica", last=True))
-    assert head.startswith("이 영역의 이야기, 잘 들었습니다.") and "감사" not in head
+    head, how = asyncio.run(S.render_area_close(llm, convo=CONVO, persona_name="Jessica", last=True, chapter=PM))
+    assert head == TH and "감사" not in head
     llm = _LLM([thx])                                        # 마지막 영역이 아니면 감사 인사도 그대로 쓴다
     assert asyncio.run(S.render_area_close(llm, convo=CONVO, persona_name="Jessica"))[1] == "llm"
 
@@ -217,11 +224,11 @@ def test_p24e_bridge_phrase_comma_and_leads(sonnet):
     assert S._join_mark("창고 쪽으로 눈을 돌려서,") == "창고 쪽으로 눈을 돌려서," and S._join_mark("창고 쪽으로 눈을 돌려서") == "창고 쪽으로 눈을 돌려서,"
     assert S._join_mark("이제 창고 이야기로 가 보겠습니다") == "이제 창고 이야기로 가 보겠습니다." and S._join_mark("창고 일도 궁금해서요.") == "창고 일도 궁금해서요."
     case = [("model", "그때 무엇을 하셨습니까?"), ("user", "인계표에 품번 칸을 넣고 야간조와 같이 맞춰 봤습니다.")]
-    out = '{"closing": "야간조와 마주 앉던 밤이 그려집니다.", "bridge": "창고 쪽으로 눈을 돌려서,", "question": "늘 하던 방식이 답답해 새로 해 보신 일이 있으셨습니까?"}'
+    out = '{"closing": "야간조와 같이 맞춰 보셨군요.", "bridge": "창고 쪽으로 눈을 돌려서,", "question": "늘 하던 방식이 답답해 새로 해 보신 일이 있으셨습니까?"}'
     llm, meta = _LLM([out]), {}
     text, how = asyncio.run(S.render_bridge(llm, case=case, next_q="늘 하던 방식이 답답해서 새로 시도해 보신 일, 최근에 있으셨습니까?", persona_name="Jessica",
                                             coach_said=[], prior_leads=["이번에는", "이번에는", "이제"], meta=meta))
-    assert how == "llm" and text == "야간조와 마주 앉던 밤이 그려집니다. 창고 쪽으로 눈을 돌려서, 늘 하던 방식이 답답해 새로 해 보신 일이 있으셨습니까?"
+    assert how == "llm" and text == "야간조와 같이 맞춰 보셨군요. 창고 쪽으로 눈을 돌려서, 늘 하던 방식이 답답해 새로 해 보신 일이 있으셨습니까?"
     assert ",." not in text and meta["lead"] == "창고"
     p = llm.calls[0]["prompt"]
     assert "[앞의 넘어가는 턴이 bridge 를 시작한 말 — 이번에는 다른 말로 시작한다] 이번에는, 이제" in p
@@ -296,8 +303,8 @@ def _run_area(client: TestClient, monkeypatch, coach_key: str, *, budget: int | 
     return client.portal.call(_q)
 
 
-@pytest.mark.parametrize("coach_key, thanks, nxt", [("6", "이 영역의 이야기, 잘 들었습니다.", "이어서 '성과관리'로 넘어가겠습니다."),
-                                                     ("1", "이 영역의 이야기, 잘 들었어요.", "이어서 '성과관리'로 넘어갈게요.")])
+@pytest.mark.parametrize("coach_key, thanks, nxt", [("6", "조직관리 이야기, 잘 들었습니다.", "이어서 '성과관리'로 넘어가겠습니다."),
+                                                     ("1", "조직관리 이야기, 잘 들었어요.", "이어서 '성과관리'로 넘어갈게요.")])
 def test_p24e_route_budget_spent_closes_without_final_ask(client: TestClient, seed_data, monkeypatch, coach_key, thanks, nxt, capsys):
     """예산 소진으로 닫히는 경로 — '하나만 더' 질문도 종전의 긴 요약도 없이 [잘 들었다는 말] + (방향 문장 — 스텁에는 없다) + [다음 영역 안내]."""
     from diag_project.services import bei_engine as B
@@ -318,7 +325,7 @@ def test_p24e_route_final_ask_then_receive(client: TestClient, seed_data, monkey
     coach = [(ins, txt) for role, ins, ch, txt in rows if role == "model"]
     assert coach[-1][0] == "CHAPTER_READY_TO_END" and coach[-1][1] == "말씀 잘 들었습니다. 이어서 '성과관리'로 넘어가겠습니다.", coach[-1]
     ask = coach[-2][1]
-    assert ask.startswith("이 영역의 이야기, 잘 들었습니다.\n\n하나만 가볍게 더 여쭙겠습니다. ") and ask.rstrip().endswith("?")
+    assert ask.startswith("조직관리 이야기, 잘 들었습니다.\n\n하나만 가볍게 더 여쭙겠습니다. ") and ask.rstrip().endswith("?")
     assert B.final_asked(store, CH) and B.bei_turns(store, CH) <= B.chapter_budget(CH) + 1
     fin = [e for e in B.episodes(store, CH) if e.get("final_ask")]
     # 스텁 리더는 이 질문에 앞에서 한 답(첫 사례의 일)을 다시 낸다 — 없다는 답이 아니므로 사례 없음이 아니라 그 하위역량의 근거로 적힌다
@@ -337,7 +344,7 @@ def test_p24e_route_decider_closes_area_itself(client: TestClient, seed_data, mo
     monkeypatch.setitem(ID.MAX_TURNS, CH, 5)
     store, rows = _run_area(client, monkeypatch, "6", budget=None)
     coach = [(ins, txt) for role, ins, ch, txt in rows if role == "model"]
-    assert coach[-1] == ("CHAPTER_READY_TO_END", "이 영역의 이야기, 잘 들었습니다. 이어서 '성과관리'로 넘어가겠습니다."), coach[-1]
+    assert coach[-1] == ("CHAPTER_READY_TO_END", "조직관리 이야기, 잘 들었습니다. 이어서 '성과관리'로 넘어가겠습니다."), coach[-1]
     assert not B.final_asked(store, CH) and not any("하나만 가볍게 더" in txt for _, txt in coach)
     with capsys.disabled():
         print(f"\n[P24-4 1 · 결정기가 스스로 닫는 경로] 리더 답 {B.bei_turns(store, CH)} — 닫는 턴: {coach[-1][1]}")

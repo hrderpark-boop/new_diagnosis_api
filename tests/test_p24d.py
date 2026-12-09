@@ -74,23 +74,31 @@ def test_p24d_recv_other_mind_true_and_false_positives():
 
 
 def test_p24d_recv_repeat_and_same_end():
+    """(P25 A-4) '같은 표현 영역당 두 번'·'바로 앞과 같은 끝맺음' 제한을 '세 번 연달아 같은 꼴 금지'로 풀었다."""
     a, b = "말을 꺼내기 쉽지 않으셨겠습니다.", "그 자리가 쉽지 않은 자리였습니다."
     c = "돌려 말하기도 쉽지 않은 때였을 법합니다."
     assert V.recv_issues(f"{c} {Q}", ANS, [a]) == []                                                       # 같은 표현 두 번째 — 된다
-    assert V.recv_issues(f"{c} {Q}", ANS, [a, b]) == ["recv_repeat"]                                       # 세 번째 — 다시 쓴다
-    assert V.recv_issues(f"마음이 급하셨겠습니다. {Q}", ANS, [b, a]) == ["recv_same_end"]                   # 바로 앞과 같은 끝맺음(짐작 꼴)
-    assert V.recv_issues(f"마음이 급하셨겠습니다. {Q}", ANS, [a, b]) == []                                  # 한 턴 건너면 된다
-    assert V.recv_issues(f"그 장면이 그려집니다. {Q}", ANS, ["그 순간이 그려집니다."]) == ["recv_same_end"]
+    assert V.recv_issues(f"{c} {Q}", ANS, [a, b]) == ["recv_run"]                                          # 세 번 연달아 같은 표현 — 다시 쓴다
+    assert V.recv_issues(f"마음이 급하셨겠습니다. {Q}", ANS, [b, a]) == []                                  # 바로 앞과 같은 끝맺음 — 두 번째는 된다
+    assert V.recv_issues(f"마음이 급하셨겠습니다. {Q}", ANS, [a, "손이 많이 가셨겠습니다."]) == ["recv_run"]   # 세 번 연달아 같은 끝맺음
+    assert V.recv_issues(f"마음이 급하셨겠습니다. {Q}", ANS, [a, b]) == []                                  # 사이에 다른 꼴이 끼면 된다
+    assert V.recv_issues(f"그 장면이 그려집니다. {Q}", ANS, []) == ["recv_self"]                            # (P25 A-1) 코치 자신의 감각을 말하는 꼴
 
 
 def test_p24d_first_sample_shapes_pass():
-    """1차 샘플(p24_sample_org_perf.md)에 나온 꼴 — 한 문장씩 놓고 보면 걸리지 않는다."""
+    """1차 샘플(p24_sample_org_perf.md)에 나온 꼴 — 리더가 어려움을 말한 답에서는 한 문장씩 놓고 보면 걸리지 않는다.
+    (P25) 답에 어려움이 없으면 공감하는 말은 지어 붙인 것(recv_invent), 코치 자신의 감각을 말하는 꼴은 어느 답에서나 걸린다(recv_self)."""
+    hard_ans, plain_ans = "네, 그랬습니다. 반대가 있어서 기준을 팀원들과 다시 정했습니다.", "네, 그랬습니다. 기준을 팀원들과 정했습니다."
     for r in ("반대가 나올 만한 자리에서 결정을 내리기까지 조율이 쉽지 않으셨겠습니다.",
-              "숫자가 나온 뒤에도 조심스럽게 넓히자고 말씀하셨던 순간이 그려집니다.",
-              "미리 멈출 선까지 정해 두셨다는 점이 남습니다.",
               "기준선 하나를 정하는 자리는 늘 조심스러웠을 것 같습니다.",
               "공유해 두신 것만으로도 일단 한 걸음은 떼신 셈입니다."):
-        assert V.recv_issues(f"{r} {Q}", "네, 그랬습니다. 기준을 팀원들과 정했습니다.") == [], r
+        assert V.recv_issues(f"{r} {Q}", hard_ans) == [], r
+    for r in ("반대가 나올 만한 자리에서 결정을 내리기까지 조율이 쉽지 않으셨겠습니다.",
+              "기준선 하나를 정하는 자리는 늘 조심스러웠을 것 같습니다."):
+        assert V.recv_issues(f"{r} {Q}", plain_ans) == ["recv_invent"], r
+    assert V.recv_issues(f"공유해 두신 것만으로도 일단 한 걸음은 떼신 셈입니다. {Q}", plain_ans) == []
+    for r in ("숫자가 나온 뒤에도 조심스럽게 넓히자고 말씀하셨던 순간이 그려집니다.", "미리 멈출 선까지 정해 두셨다는 점이 남습니다."):
+        assert "recv_self" in V.recv_issues(f"{r} {Q}", hard_ans), r
 
 
 def test_p24d_drop_recv():
@@ -114,10 +122,12 @@ def test_p24d_render_s_mid_recv_rewrite_and_drop():
     many = f"급하게 정하시느라 마음이 바쁘셨겠습니다. 손이 많이 가는 일이었습니다. {Q}"
     llm, meta = _LLM([many, many]), {}                                                                      # 받는 말이 두 문장이면 첫 문장만
     assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (ok, "llm_retry") and meta["recv_cut"] == 1
-    said = ["말을 꺼내기 쉽지 않으셨겠습니다. 그때 무엇부터 하셨습니까?"]
-    llm, meta = _LLM([ok, f"손이 많이 가는 며칠이었을 법합니다. {Q}"]), {}                                   # 바로 앞 턴과 같은 끝맺음
-    assert asyncio.run(V.render_s(llm, meta=meta, coach_said=said, **kw))[1] == "llm_retry" and meta["rewrite"] == "recv_same_end"
-    # (P24-4 3) 앞의 받는 말은 문장째 넣지 않고 '쓰지 않을 꼴'(직전 끝맺음)로 처음 지시에 넘긴다
+    said = ["말을 꺼내기 쉽지 않으셨겠습니다. 그때 무엇부터 하셨습니까?", "손이 많이 가셨겠습니다. 그다음에는 누구와 이야기하셨습니까?"]
+    llm, meta = _LLM([ok, f"손이 많이 가는 며칠이었을 법합니다. {Q}"]), {}                                   # (P25 A-4) 바로 앞 두 번과 같은 끝맺음 — 세 번 연달아
+    assert asyncio.run(V.render_s(llm, meta=meta, coach_said=said, **kw))[1] == "llm_retry" and meta["rewrite"] == "recv_run"
+    llm1, meta1 = _LLM([ok]), {}                                                                            # 바로 앞 한 번과 같은 끝맺음은 그대로 낸다
+    assert asyncio.run(V.render_s(llm1, meta=meta1, coach_said=said[:1], **kw)) == (ok, "llm") and "[이번 받는 말에 쓰지 않을 꼴" not in llm1.calls[0]["prompt"]
+    # (P24-4 3 → P25 A-4) 앞의 받는 말은 문장째 넣지 않고 '쓰지 않을 꼴'(바로 앞 두 번이 같은 꼴일 때만)로 처음 지시에 넘긴다
     assert "[이번 받는 말에 쓰지 않을 꼴" in llm.calls[0]["prompt"] and "- 끝맺음: …겠습니다" in llm.calls[0]["prompt"]
     assert "앞의 받는 말들" not in llm.calls[0]["prompt"] and "말을 꺼내기 쉽지 않으셨겠습니다." not in llm.calls[0]["prompt"]
 
@@ -166,7 +176,7 @@ def _bridge(outs, **kw):
 
 
 def test_p24d_bridge_ok_and_call():
-    good = {"closing": "급하게 다시 짠 며칠이 길게 느껴지셨을 법합니다.", "bridge": "이번에는 숫자 이야기로 가 보겠습니다.",
+    good = {"closing": "교대표를 반장과 새로 짜셨군요.", "bridge": "이번에는 숫자 이야기로 가 보겠습니다.",
             "question": "자료나 숫자를 보고 팀의 계획을 바꾸신 일이 근래에 있었습니까?"}
     (text, how), meta, llm = _bridge([good])
     assert how == "llm" and text == " ".join(good.values()) and meta["eojeol"] <= S.BRIDGE_MAX_EOJEOL and meta["closing"] == 1
@@ -176,7 +186,7 @@ def test_p24d_bridge_ok_and_call():
 
 
 def test_p24d_bridge_fixed_phrase_and_link_and_sub_name():
-    good = {"closing": "급하게 다시 짠 며칠이 길게 느껴지셨을 법합니다.", "bridge": "이번에는 숫자 이야기로 가 보겠습니다.",
+    good = {"closing": "교대표를 반장과 새로 짜셨군요.", "bridge": "이번에는 숫자 이야기로 가 보겠습니다.",
             "question": "자료나 숫자를 보고 팀의 계획을 바꾸신 일이 근래에 있었습니까?"}
     fixed = dict(good, closing="네, 잘 들었습니다.")
     (text, how), meta, llm = _bridge([fixed, good])
@@ -198,11 +208,11 @@ def test_p24d_bridge_fixed_phrase_and_link_and_sub_name():
 
 
 def test_p24d_bridge_closing_checks_and_long():
-    good = {"closing": "급하게 다시 짠 며칠이 길게 느껴지셨을 법합니다.", "bridge": "이번에는 숫자 이야기로 가 보겠습니다.",
+    good = {"closing": "교대표를 반장과 새로 짜셨군요.", "bridge": "이번에는 숫자 이야기로 가 보겠습니다.",
             "question": "자료나 숫자를 보고 팀의 계획을 바꾸신 일이 근래에 있었습니까?"}
     other = dict(good, closing="갑자기 바뀐 표를 받고 반장은 당황했겠습니다.")
     (text, how), meta, _ = _bridge([other, other])
-    assert how == "llm_retry" and meta["closing_drop"] == "recv_other" and text == f"{good['bridge']} {good['question']}" and meta["closing"] == 0
+    assert how == "llm_retry" and meta["closing_drop"].startswith("recv_other") and text == f"{good['bridge']} {good['question']}" and meta["closing"] == 0
     long_o = dict(good, bridge="이번에는 결정을 내릴 때 무엇을 근거로 삼으시는지, 그 가운데서도 숫자와 자료를 어떻게 보시는지, 평소에 어디까지 챙겨 보시는지, "
                                "그리고 그 과정에서 팀과 무엇을 나누시는지, 또 그렇게 나눈 것이 다음 일에 어떻게 쓰이는지 그쪽 이야기를 하나씩 차례로 여쭙겠습니다.")
     (text, how), meta, _ = _bridge([long_o, good])
@@ -231,31 +241,37 @@ def _open(outs, persona="Jessica", **kw):
 
 def test_p24d_area_open_structure():
     from diag_project.services.align_render import definition_sentence
-    o = {"receive": "말씀하신 '한 방향을 보게 하는 일'은 저희가 보는 조직관리와 맥이 같습니다.", "bridge": "이제 실제로 겪으신 일을 듣겠습니다."}
+    o = {"receive": "말씀하신 '한 방향을 보게 하는 일'은 저희가 보는 조직관리와 맥이 같습니다."}
     (text, how), meta, llm = _open([o], persona="Lucas")
     parts = text.split("\n\n")
     assert how == "llm" and len(parts) == 3 and parts[0] == o["receive"]
     assert parts[1].split("\n") == [definition_sentence("organization_management", "Lucas")] + [f"· {s}" for s in SUBS]      # 정의 한 문장 + 하위역량 목록
     assert parts[1].startswith("저희는 조직관리를 '") and "으로 봅니다." in parts[1]
-    assert parts[2] == f"{o['bridge']} {ANCHOR}"                                                            # 첫 질문은 사전 문안 그대로
+    assert parts[2] == f"{S.area_bridge('organization_management', 'Lucas')} {ANCHOR}"                       # (P25 A-4) 이음말은 영역마다 정해 둔 문장 · 첫 질문은 사전 문안 그대로
+    assert meta["frame"] == 0 and S.area_recv_frame("organization_management", "Lucas") in llm.calls[0]["prompt"]
     c = llm.calls[0]
     assert c["call_type"] == "coach_s1_open" and DEF_ANS in c["prompt"] and "고쳐 주지 않는다" in c["prompt"] and ANCHOR not in c["prompt"]
 
 
 def test_p24d_area_open_fallbacks(monkeypatch):
-    good = {"receive": "말씀하신 '한 방향을 보게 하는 일'은 저희가 보는 조직관리와 맥이 같습니다.", "bridge": "이제 실제로 겪으신 일을 듣겠습니다."}
-    fix = dict(good, receive="방향을 잡는 일로 보셨지만 저희는 그보다는 넓게 봅니다.")                          # 고쳐 주는 말
+    good = {"receive": "말씀하신 '한 방향을 보게 하는 일'은 저희가 보는 조직관리와 맥이 같습니다."}
+    fix = dict(good, receive="말씀하신 방향 잡기는 다만 일부이지만 그 일은 저희가 보는 조직관리와 맥이 같습니다.")      # 고쳐 주는 말
     (text, how), meta, llm = _open([fix, good])
     assert how == "llm_retry" and text.startswith(good["receive"]) and S.NOTES["correct"] in llm.calls[1]["prompt"]
     (text, how), meta, _ = _open([fix, fix])
-    assert how.startswith("fallback:correct") and text.startswith(S.AREA_RECV_FALLBACK["formal"]) and meta.get("bridge") == "llm"      # 떨어진 토막만 고정 문장
-    askq = dict(good, bridge="실제로 겪으신 일을 들어 봐도 되겠습니까?")                                        # 이음말에 질문
-    (text, how), meta, _ = _open([askq, askq])
-    assert S.AREA_BRIDGE_FALLBACK["formal"] in text and text.startswith(good["receive"])
+    assert how.startswith("fallback:correct") and text.startswith(S.AREA_RECV_FALLBACK["formal"])            # 떨어진 호응만 고정 문장
+    assert S.area_bridge("organization_management", "Jessica") in text
+    off = dict(good, receive="한 방향을 보게 하는 일이라고 하신 대목이 저희 생각과 같습니다.")                    # (P25 A-4) 이 영역의 문형을 따르지 않았다
+    (text, how), meta, llm = _open([off, off])
+    assert how == "fallback:frame" and S.NOTES["frame"] in llm.calls[1]["prompt"] and text.startswith(S.AREA_RECV_FALLBACK["formal"])
+    (text, how), meta, llm = _open([{"receive": ""}])                                                       # 닿는 대목이 없다 — 억지로 잇지 않는다
+    assert how == "fallback:no_touch" and len(llm.calls) == 1 and text.startswith(S.AREA_RECV_FALLBACK["formal"])
+    two_q = dict(good, receive="말씀하신 '한 방향을 보게 하는 일'과 '방향을 다시 잡는 일'은 저희가 보는 조직관리와 맥이 같습니다.")
+    (text, how), meta, _ = _open([two_q])                                                                   # 따옴표 인용은 한 군데까지 — 둘째는 따옴표만 뗀다
+    assert how == "llm" and meta["quotes_cut"] == 1 and text.startswith("말씀하신 '한 방향을 보게 하는 일'과 방향을 다시 잡는 일은 저희가")
     (text, how), meta, llm = _open([], answer="")                                                           # 정의 답이 비었으면 부르지 않는다
     assert how == "fallback" and text.startswith(S.AREA_RECV_FALLBACK["formal"]) and not llm.calls
-    (text, how), meta, _ = _open([{"receive": "말씀하신 '한 방향을 보게 하는 일'은 저희가 보는 조직관리와 맥이 같아요.", "bridge": "이제 실제로 겪으신 일을 들어 볼게요."}],
-                                 persona="Ella")
+    (text, how), meta, _ = _open([{"receive": "말씀하신 '한 방향을 보게 하는 일'은 저희가 보는 조직관리와 맥이 같아요."}], persona="Ella")
     assert how == "llm" and text.split("\n\n")[0].endswith("같아요.")
     monkeypatch.setenv("FM_LLM_STUB", "1")
     text, how = asyncio.run(S.render_area_open(None, chapter="organization_management", ask_text=ASK, answer=DEF_ANS, anchor=ANCHOR, sub_names=SUBS,
@@ -277,26 +293,28 @@ def _final(outs, persona="Jessica", **kw):
 
 
 def test_p24d_final_ask_structure_and_fallbacks(monkeypatch):
-    o = {"thanks": "일관리 이야기, 잘 들었습니다.", "direction": "들려주신 일마다 먼저 판을 다시 짜고 움직이셨습니다.",
+    o = {"direction": "들려주신 일마다 먼저 판을 다시 짜고 움직이셨습니다.",
          "question": "사람이나 시간이 모자랄 때 누구의 일을 덜어 줄지는 어떻게 정하셨습니까?"}
+    TH, NT = S.final_thanks("work_management", "Jessica"), S.final_notice("work_management", "Jessica")
+    assert TH == "일관리에 관한 경험을 여러 가지 들었습니다." and NT == "마무리하기 전에 하나만 여쭙겠습니다."      # 넷째 영역의 문장
     (text, how), meta, llm = _final([o])
-    assert how == "llm" and text == f"{o['thanks']} {o['direction']}\n\n{S.FINAL_NOTICE['formal']} {o['question']}"
+    assert how == "llm" and text == f"{TH} {o['direction']}\n\n{NT} {o['question']}" and meta["notice"] == NT
     c = llm.calls[0]
     assert c["call_type"] == "coach_s1_final" and "Lv.2" in c["prompt"] and "Lv.3" in c["prompt"] and CASE[0][1] in c["prompt"]
     assert "하나씩 다시 늘어놓지 않는다" in c["prompt"]
     named = dict(o, question="자원 및 시간관리 쪽에서 사람을 다시 나누신 일이 있었습니까?")                    # 하위역량 이름을 말한 질문 → 사전의 다른 질문으로
     (text, how), meta, _ = _final([named, named])
-    assert how == "fallback:question:sub_name" and text.endswith(f"{S.FINAL_NOTICE['formal']} {FB_Q}") and text.startswith(o["thanks"])
+    assert how == "fallback:question:sub_name" and text.endswith(f"{NT} {FB_Q}") and text.startswith(TH)
     long_d = dict(o, direction="출고가 밀린 일에서도 교대표를 새로 짠 일에서도 반장과 나눈 이야기에서도 그리고 다음 달 표를 고정한 일에서도 언제나 먼저 판을 다시 짜고 움직이셨다는 점이 보입니다.")
     (text, how), meta, _ = _final([long_d, long_d])
-    assert "direction" not in meta and text == f"{o['thanks']}\n\n{S.FINAL_NOTICE['formal']} {o['question']}"      # 방향 문장이 떨어지면 뺀다
-    (text, how), meta, _ = _final([{"thanks": "일관리 이야기, 잘 들었어요.", "direction": "들려주신 일마다 먼저 판을 다시 짜고 움직이셨어요.",
+    assert "direction" not in meta and text == f"{TH}\n\n{NT} {o['question']}"      # 방향 문장이 떨어지면 뺀다
+    (text, how), meta, _ = _final([{"direction": "들려주신 일마다 먼저 판을 다시 짜고 움직이셨어요.",
                                     "question": "사람이나 시간이 모자랄 때 누구의 일을 덜어 줄지는 어떻게 정하셨어요?"}], persona="Ella")
-    assert how == "llm" and S.FINAL_NOTICE["polite"] in text
+    assert how == "llm" and S.final_notice("work_management", "Ella") in text and text.startswith(S.final_thanks("work_management", "Ella"))
     monkeypatch.setenv("FM_LLM_STUB", "1")
     text, how = asyncio.run(S.render_final_ask(None, chapter="work_management", sub_name="자원 및 시간관리", convo=CONVO, fallback_q=FB_Q, asked_qs=[],
                                                sub_names=[], persona_name="Jessica"))
-    assert how == "stub" and text == f"{S.FINAL_THANKS_FALLBACK['formal']}\n\n{S.FINAL_NOTICE['formal']} {FB_Q}"
+    assert how == "stub" and text == f"{TH}\n\n{NT} {FB_Q}"
 
 
 def test_p24d_final_receive_and_next_line(monkeypatch):
