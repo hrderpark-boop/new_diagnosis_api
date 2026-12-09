@@ -816,7 +816,7 @@ def test_p12b_3_repeat_answer_asks_once_then_closes_as_repeat():
     src = inspect.getsource(D._submit_message_phase3a)
     assert "_repeat_ask_now = True" in src and 'await _close_and_map(_ep, "repeat")' in src and "'repeat_heard')} 그 일 말고, " in src
     assert '"sub": _ep.get("opener_sub"), "quote": _s_r[:200]' in src                         # 그 답의 문장을 전부, 묻던 칸을 붙여 원래 사례에 남긴다
-    assert '_do_map = status not in ("no_case", "repeat") and bool(_bei.filled_slots(ep))' in src
+    assert '_do_map = status not in ("no_case", "repeat") and (bool(_bei.filled_slots(ep)) or bool(ep.get("final_ask")))' in src      # (P24-4 2) '하나만 더'의 답은 칸이 비어도 매핑
 
 
 def test_p12b_4_wording():

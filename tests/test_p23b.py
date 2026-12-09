@@ -46,8 +46,8 @@ def test_p23_best_in_scope_is_self_management_only(monkeypatch):
         assert "공식 제도·절차로 정해져 여러 부서로 퍼짐" in H.LEVEL4_CRITERIA[s], s
         assert ("넓힌 뒤에도" in H.HALF_LEVEL_CRITERIA[s][3] or "넓혔고" in H.HALF_LEVEL_CRITERIA[s][3]) and "계속" in H.HALF_LEVEL_CRITERIA[s][3], s
         assert s in H.PROVISIONAL_SUBS                                   # 임시 채택 — 사용자 검토 전
-    assert set(H.NEEDS_REVIEW_SUBS) == {"전략적 사고", "디지털 활용 능력", "비전 제시 및 공유"}       # 확인 필요는 그대로 셋
-    assert LG.HALF_PROMPT_VERSION == "2026-12-07.half-v6"      # (P24c) 인재육성 2.5·디지털 3.5 문장
+    assert set(H.NEEDS_REVIEW_SUBS) == {"전략적 사고", "비전 제시 및 공유"}      # (P24-4) 디지털 활용 능력은 2.5 문장까지 정해져 뺐다       # 확인 필요는 그대로 셋
+    assert LG.HALF_PROMPT_VERSION == "2026-12-09.half-v7"      # (P24c) 인재육성 2.5·디지털 3.5 문장
     # 게이트 — 켜진 경로에서 변화관리는 (가): 본문에 [범위 내 최선형]이 실리지 않고, 팀 안의 일로 준 Lv.4 는 Lv.3, 팀 밖 대상이 없는 인용의 Lv.3 + 표시는 버린다
     _on(monkeypatch)
     res4 = [{"idx": 1, "supported_level": 4, "category": "구체행동", "reason": "바꾼 뒤에도 격주로 세어 고치는 방식이 자리 잡음", "upper_partial": False, "upper_quote": ""}]
@@ -221,7 +221,7 @@ def test_p23_2_outside_target_named_by_gate(monkeypatch):
     assert "upper_target" in SC.level_gate_schema(half=True)["properties"]["results"]["items"]["properties"]
     assert "upper_target" not in SC.level_gate_schema()["properties"]["results"]["items"]["properties"]
     items = [{"sub_name": "변화관리(변화지향)", "evidence": ["e"], "claimed_level": 4, "ref": {1: "a", 2: "b", 3: "c", 4: "d"}}]
-    assert "upper_target" in LG._build_gate_body(items) and "upper_target 에 적는다" in LG.gate_system() and LG.HALF_PROMPT_VERSION.endswith("half-v6")
+    assert "upper_target" in LG._build_gate_body(items) and "upper_target 에 적는다" in LG.gate_system() and LG.HALF_PROMPT_VERSION.endswith("half-v7")
     monkeypatch.delenv("FM_HALF_LEVEL")
     assert "upper_target" not in LG._build_gate_body(items) and "upper_target" not in LG.gate_system()
 

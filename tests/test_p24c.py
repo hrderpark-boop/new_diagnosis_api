@@ -211,7 +211,7 @@ def test_p24c_cache_versions_bumped_and_gemini_keys_kept(monkeypatch):
     from diag_project import llm_service as L
     from diag_project.services import level_gate as LG
     assert L._DEEP_PROMPT_VERSION_CLAUDE == "2026-12-07.v7-talent-digital-criteria"
-    assert LG.GATE_PROMPT_VERSION_CLAUDE == "2026-12-07.v4-criteria" and LG.HALF_PROMPT_VERSION == "2026-12-07.half-v6"
+    assert LG.GATE_PROMPT_VERSION_CLAUDE == "2026-12-07.v4-criteria" and LG.HALF_PROMPT_VERSION == "2026-12-09.half-v7"
     assert L._ANALYSIS_PROMPT_VERSION == "2026-08-20.v2-e2a" and LG.GATE_PROMPT_VERSION == "2026-11-06.v4-scope"
     monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
     off = LG._cache_key("people_management", "인재육성", ["e"], 2, "claude")

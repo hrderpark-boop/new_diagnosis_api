@@ -117,7 +117,9 @@ def test_p24d_render_s_mid_recv_rewrite_and_drop():
     said = ["말을 꺼내기 쉽지 않으셨겠습니다. 그때 무엇부터 하셨습니까?"]
     llm, meta = _LLM([ok, f"손이 많이 가는 며칠이었을 법합니다. {Q}"]), {}                                   # 바로 앞 턴과 같은 끝맺음
     assert asyncio.run(V.render_s(llm, meta=meta, coach_said=said, **kw))[1] == "llm_retry" and meta["rewrite"] == "recv_same_end"
-    assert "앞의 받는 말들" in llm.calls[0]["prompt"] and "말을 꺼내기 쉽지 않으셨겠습니다." in llm.calls[0]["prompt"]
+    # (P24-4 3) 앞의 받는 말은 문장째 넣지 않고 '쓰지 않을 꼴'(직전 끝맺음)로 처음 지시에 넘긴다
+    assert "[이번 받는 말에 쓰지 않을 꼴" in llm.calls[0]["prompt"] and "- 끝맺음: …겠습니다" in llm.calls[0]["prompt"]
+    assert "앞의 받는 말들" not in llm.calls[0]["prompt"] and "말을 꺼내기 쉽지 않으셨겠습니다." not in llm.calls[0]["prompt"]
 
 
 def test_p24d_prompt_has_receive_rules_and_no_notice():

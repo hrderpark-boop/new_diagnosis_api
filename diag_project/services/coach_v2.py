@@ -1154,8 +1154,11 @@ S_CLOSE_LINE = "- 이 일에 대해 충분히 들었으면 질문 대신 [닫음
 S1_RECV_LINES = (
     "- 받는 말: 리더가 방금 말한 상황의 무게나 어려움, 그때의 마음에 반응하는 한 문장. 열다섯 어절 이하.\n"
     "  · 리더가 쓴 낱말을 옮기지 않는다(리더의 내용 낱말은 많아야 셋). 들은 내용을 간추리지 않고, 뜻을 풀이하지 않고, 값을 매기지 않는다.\n"
+    # (2026-12-09 P24-4 3) 리더의 마음이나 솜씨를 단정하는 꼴 — 값 매김 검사(receive_eval)에 더한 것과 같은 원칙
+    "  · 리더의 마음을 사실처럼 단정해 맺지 않는다 — 그랬겠다고 헤아리는 말로 쓴다. 리더가 한 일의 솜씨나 빠르기를 두고 어떠했다고 말하지 않는다.\n"
     "  · 리더가 아닌 사람(팀원·상대)의 속마음을 단정하지 않는다. 리더 본인이 겪은 상황에만 반응한다.\n"
-    "  · 앞의 받는 말들과 같은 표현, 같은 끝맺음을 되풀이하지 않는다.\n"
+    # (P24-4 3) 되풀이는 다시 쓰기에 맡기지 않고 처음 지시에 넘긴다 — 입력의 [이번 받는 말에 쓰지 않을 꼴](recv_avoid_block)
+    "  · 입력에 [이번 받는 말에 쓰지 않을 꼴]이 있으면 거기 적힌 끝맺음과 표현으로 쓰지 않는다. 다른 끝맺음, 다른 표현으로 쓴다.\n"
 )
 S_KIND = {
     "mid": (
@@ -1210,7 +1213,7 @@ RETRY_NOTES.update({
     "recv_many": "앞서 쓴 것은 질문 앞의 말이 두 문장 이상이었다. 받는 말은 한 문장만 쓴다.",
     "recv_long": "앞서 쓴 받는 말이 길었다. 열다섯 어절 이하로 쓴다.",
     "recv_copy": "앞서 쓴 받는 말은 리더의 낱말을 여럿 옮겨 들은 내용을 간추렸다. 리더의 낱말을 옮기지 않고 그 상황의 무게에만 반응한다.",
-    "recv_eval": "앞서 쓴 받는 말은 값을 매겼다. 평가하지 않고 그 상황의 어려움에만 반응한다.",
+    "recv_eval": "앞서 쓴 받는 말은 값을 매겼거나 리더의 마음·솜씨를 단정했다. 평가하거나 단정하지 않고 그 상황의 어려움에만 반응한다.",
     "recv_other": "앞서 쓴 받는 말은 리더가 아닌 사람의 속마음을 단정했다. 리더 본인이 겪은 상황에만 반응한다.",
     "recv_repeat": "앞서 쓴 받는 말의 표현은 이 영역에서 이미 두 번 썼다. 다른 표현으로 쓴다.",
     "recv_same_end": "앞서 쓴 받는 말은 바로 앞 받는 말과 끝맺음이 같았다. 다른 끝맺음으로 쓴다.",
@@ -1366,6 +1369,42 @@ def prior_recvs(coach_said: list[str] | None) -> list[str]:
     return out
 
 
+RECV_AVOID_ENDS = 3                # (P24-4 3) 처음 지시에 넘기는 끝맺음은 이 영역의 직전 받는 말 이 수만큼
+_FAMILY_LABEL = {"쉽지않": "쉽지 않…", "가볍지않": "가볍지 않…", "만만치않": "만만치 않…", "남": "…남습니다", "그려": "…그려집니다"}
+
+
+def recv_end_label(recv: str | None) -> str:
+    """받는 말의 끝맺음을 지시문에 넘길 꼴로 — 짐작 꼴은 '…겠습니다'처럼 그 끝만, 그 밖은 마지막 어절('…같습니다')."""
+    t = re.sub(r"[.!?…~\s]+$", "", recv or "")
+    m = _RECV_GUESS_END_RE.search(t)
+    if m:
+        return "…" + m.group(0)
+    w = t.split()
+    return ("…" + w[-1]) if w else ""
+
+
+def recv_avoid(prior: list[str] | None) -> tuple[list[str], list[str]]:
+    """(P24-4 3) 이번 받는 말에 쓰지 않을 꼴 — (이 영역 직전 세 번의 받는 말 끝맺음, 이 영역에서 이미 두 번 쓴 표현). 검사(recv_list_issues)와 같은 열쇠로 센다."""
+    prev = [x for x in (prior or []) if x]
+    ends = list(dict.fromkeys(x for x in (recv_end_label(r) for r in prev[-RECV_AVOID_ENDS:]) if x))
+    count: dict[str, int] = {}
+    for r in prev:
+        for k in recv_keys(r):
+            count[k] = count.get(k, 0) + 1
+    used = [(_FAMILY_LABEL.get(k) or ("…" + k[2:])) for k, n in count.items() if n >= RECV_AREA_MAX and (k in _FAMILY_LABEL or k.startswith("끝:"))]
+    return ends, sorted(x for x in dict.fromkeys(used) if x not in ends)
+
+
+def recv_avoid_block(prior: list[str] | None) -> str:
+    """입력에 넣는 [이번 받는 말에 쓰지 않을 꼴] — 앞의 받는 말이 없으면 빈 문자열(지시도 함께 빠진다)."""
+    ends, used = recv_avoid(prior)
+    if not ends and not used:
+        return ""
+    return ("[이번 받는 말에 쓰지 않을 꼴 — 이 영역에서 이미 쓴 것]\n"
+            + (f"- 끝맺음: {', '.join(ends)}\n" if ends else "")
+            + (f"- 표현: {', '.join(used)}\n" if used else "") + "\n")
+
+
 def recv_other_mind(recv: str | None) -> bool:
     """받는 말이 리더가 아닌 사람(팀원·상대)의 속마음을 짐작해 단정하는가 — 높임 '-시-'가 붙은 짐작(리더 본인의 마음)은 아니다."""
     return bool(_RECV_OTHER_RE.search(recv or ""))
@@ -1465,7 +1504,7 @@ def build_user_s(kind: str, *, chapter: str | None = None, sub_name: str | None 
                  next_q: str | None = None, note: str | None = None, prior: str | None = None, tail_levels: str | None = None,
                  recvs: list[str] | None = None) -> str:
     """입력 — 사례 중간·마무리 턴: 영역 정의 · 하위역량 · 수준 기준 · 지금 다루는 일의 대화. 라포·영역 정의: 지금까지의 대화(라포는 이어질 고정 질문도).
-    recvs — (P24-3) 이 영역에서 앞서 쓴 받는 말들(끝의 넷만 넣는다 — 같은 표현·끝맺음을 되풀이하지 않게)."""
+    recvs — (P24-3 → P24-4 3) 이 영역에서 앞서 쓴 받는 말들 — 문장을 그대로 넣지 않고, 직전 세 번의 끝맺음과 이미 두 번 쓴 표현을 '쓰지 않을 꼴'로 넘긴다."""
     convo = "\n".join(f"{'코치' if r == 'model' else '리더'}: {re.sub(chr(10) + '+', ' ', t or '').strip()}" for r, t in (case or []))
     tail = (f"[다시 쓰기] {note}\n\n" if note else "") + "이제 코치가 할 말을 씁니다."
     if kind in ("mid", "wrap"):
@@ -1478,7 +1517,7 @@ def build_user_s(kind: str, *, chapter: str | None = None, sub_name: str | None 
             + ((tail_levels or "") if kind == "mid" else "")
             + _prior_block(prior if kind == "mid" else None)
             + f"[지금 다루는 일의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n"
-            + ("[앞의 받는 말들 — 같은 표현과 끝맺음을 되풀이하지 않는다]\n" + "\n".join(f"- {x}" for x in list(recvs)[-4:]) + "\n\n" if recvs else "")
+            + recv_avoid_block(recvs)
             + tail
         )
     return (f"[지금까지의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n"
@@ -1691,11 +1730,27 @@ _RECV_EVAL_RE = re.compile(r"(간단명료|간결|명료|명확|명쾌|솔직|�
                            r"|(말씀|답|정리|설명|대답)[^.?!]{0,8}주셔서\s*(좋|반갑)|(좋은|멋진|훌륭한|인상적인)\s*(답|말씀|정리|대답|표현)")
 
 
+# (2026-12-09 P24-4 3) 리더의 마음·성과를 단정하는 꼴 — p243 시뮬의 받는 말 세 건('보람이 크셨습니다', '판단이 빠르셨네요', '그 과정이 꽤 세심했을 것 같아요').
+#   ① 리더가 한 일의 솜씨에 값을 매기는 서술어(짐작 꼴로 맺어도 값 매김이다) ② 마음·크기를 사실로 맺는 꼴(높임 과거 + 평서 끝, 짐작의 '-겠-' 없음).
+#   짐작으로 맺은 공감('부담이 크셨겠습니다', '쉽지 않았을 것 같습니다')과 리더가 한 일을 그대로 받는 말('…하기로 하셨군요')은 걸지 않는다.
+_QUAL = r"(?:세심|꼼꼼|신중|침착|차분|단호|과감|현명|노련|능숙|탁월|철저|치밀|기민|민첩|적절|정확|훌륭|대단)"
+_FEEL_ADJ = (r"(?:크|많으|적으|깊으|무거우|가벼우|힘드|어려우|답답하|막막하|난감하|부담스러우|조심스러우|급하|불안하|속상하|뿌듯하|든든하|기쁘|편하|아프|괴로우|외로우|서운하|아쉬우)")
+_RECV_VERDICT_RE = re.compile(
+    _QUAL + r"(?:했|하셨|하시[었겠네군])"
+    r"|빠르셨|빠르시[네군]|뛰어나[셨시]|뛰어났|남다르[셨시]|남달랐"
+    r"|[가-힣](?:이|가|도|은|는)\s+(?:꽤\s+|많이\s+|참\s+|무척\s+|상당히\s+|정말\s+)?" + _FEEL_ADJ + r"셨(?:습니다|어요|네요|군요|지요|죠)[.!…~]*$")
+
+
+def recv_verdict(sentence: str | None) -> bool:
+    """받는 말이 리더의 마음이나 성과를 단정하는가."""
+    return any(_RECV_VERDICT_RE.search(re.sub(r"\s+$", "", x)) for x in split_sentences(sentence or "") if x.strip())
+
+
 def receive_eval(sentence: str | None) -> bool:
-    """받는 말이 리더의 답을 평가하는가(값 매기는 말)."""
+    """받는 말이 리더의 답을 평가하는가(값 매기는 말) — (P24-4 3) 리더의 마음·성과를 단정하는 꼴도 함께 본다."""
     from diag_project.services.output_guard import find_praise
     t = sentence or ""
-    return bool(_EVAL_RE.search(t) or _RECV_EVAL_RE.search(t) or find_praise(t))
+    return bool(_EVAL_RE.search(t) or _RECV_EVAL_RE.search(t) or find_praise(t) or recv_verdict(t))
 
 
 def _receive_check_s(sentence: str, persona_name: str | None, leader_texts: list[str]) -> str:

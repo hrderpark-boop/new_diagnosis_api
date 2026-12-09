@@ -4,6 +4,8 @@
   영역 시작(render_area_open)  [리더의 정의에 호응하는 한 문장] + [정의 한 문장] + [하위역량 목록] + [이음말] + [첫 질문(사전 문안 그대로)]
   영역 마무리(render_final_ask) [잘 들었다는 말] + [공통된 방향 한 문장] + ['하나만 가볍게 더' 고정 문구 + 가장 약한 하위역량의 질문 하나]
   그 답을 받는 말(render_final_receive) 한 문장 — 뒤에 다음 영역 안내(호출자)가 붙는다.
+  질문 없이 닫는 마무리(render_area_close — 2026-12-09 P24-4 1) [잘 들었다는 말] + [공통된 방향 한 문장] — 뒤에 다음 영역 안내(호출자)가 붙는다.
+    영역이 '하나만 더'를 거치지 않고 닫힐 때(영역 예산과 그 한 턴을 다 썼거나 결정기가 스스로 닫음) 종전의 긴 요약 대신 쓴다.
 
 지시문은 1차 샘플(.fm_work/p24/sample_turns.py)의 것을 옮겼다 — 원칙만 적고 완성 문장 예시는 넣지 않는다(베낀다).
 출력은 JSON 한 개. 확인에서 떨어지면 까닭을 넘겨 한 번만 다시 쓴다. 그래도 쓸 수 없으면: 넘어가는 턴은 None(호출자가 종전의 고정 넘김말 + 사전 질문으로 낸다),
@@ -51,6 +53,9 @@ NOTES = {
     "receive_shape": "receive 는 평서문 한 문장이어야 하고 길지 않아야 한다.",
     "correct": "receive 가 리더의 정의를 고쳐 주거나 모자라다고 했다. 고쳐 주지 않고 닿는 대목에만 호응한다.",
     "eval": "값을 매기는 말이 있었다. 평가하지 않는다.",
+    # (2026-12-09 P24-4)
+    "reask": "question 이 앞에서 들은 일의 같은 대목을 가리켜 더 말해 달라고 되물었다. 앞의 이야기를 가리키지 않고, 아직 듣지 못한 행동을 새로 묻는다.",
+    "thanks_word": "감사 인사가 들어 있었다. 뒤에 정해진 끝 인사가 붙으므로 감사 인사는 쓰지 않는다.",
 }
 
 
@@ -92,9 +97,33 @@ def _one_statement(t: str | None, max_eojeol: int | None = None) -> bool:
     return len(s) == 1 and not is_question(s[0]) and (max_eojeol is None or len(s[0].split()) <= max_eojeol)
 
 
+_SENT_END_RE = re.compile(r"(?:니다|[가-힣]요|지요|죠|군요|네요)$")
+
+
 def _end_mark(t: str | None) -> str:
-    t = (t or "").strip()
+    t = re.sub(r"[\s,，]+$", "", (t or "").strip())      # (P24-4 6) 쉼표로 끝난 토막에 마침표를 붙여 ',.' 가 되지 않게
     return t + "." if t and t[-1] not in ".!?…" else t
+
+
+def _join_mark(t: str | None) -> str:
+    """(P24-4 6) 넘어가는 턴의 잇는 말 — 맺은 문장이면 마침표, 구절(잇는 어미·쉼표로 끝남)이면 쉼표로 끝내 뒤의 질문에 잇는다."""
+    t = re.sub(r"[\s,，]+$", "", (t or "").strip())
+    if not t or t[-1] in ".!?…":
+        return t
+    return t + ("." if _SENT_END_RE.search(t) else ",")
+
+
+_THANKS_WORD_RE = re.compile(r"감사(?:합니다|해요|드립니다|드려요|했습니다|했어요)|고맙습니다|고마워요|고마웠")
+
+
+def bridge_lead(text: str | None) -> str:
+    """(P24-4 6) 넘어가는 턴에서 잇는 말이 시작하는 낱말 — 첫 문장이 평서문(끝난 이야기에 건넨 한마디)이면 둘째 문장의 첫 어절, 아니면 첫 문장의 첫 어절."""
+    ss = _sents(text)
+    if not ss:
+        return ""
+    s = ss[1] if (len(ss) >= 2 and not is_question(ss[0])) else ss[0]
+    w = s.split()
+    return re.sub(r"[,，.]+$", "", w[0]) if w else ""
 
 
 def _text_why(text: str, persona_name: str | None, leader_texts: list[str], *, need_q: bool) -> str | None:
@@ -152,21 +181,26 @@ def bridge_issues(o: dict, *, leader_last: str, prior_recv: list[str], sub_names
 _BRIDGE_HARD = {"parse", "no_question", "two_q", "register", "leak", "fixed", "sub_name", "empty", "closed_tag"}
 
 
-def _bridge_user(case, next_q, prior_opens, prior_recv, note) -> str:
+def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None) -> str:
+    leads = [x for x in (prior_leads or []) if x]
     return (
         f"[방금 끝난 이야기 — 마지막 줄이 리더의 마지막 답]\n{_convo(case)}\n\n"
         "[이번 턴] 한 이야기를 끝내고 다음 화제로 넘어가는 턴. 세 토막을 쓴다.\n"
         "- closing: 방금 끝난 이야기에 건네는 한마디. 한 문장, 열두 어절 이하. 간추리지 않고 값을 매기지 않는다. 잘 들었다는 식의 정해진 인사말로 때우지 않는다. "
         "리더가 아닌 사람의 속마음을 단정하지 않는다. 리더가 그런 일이 없었다고 답했으면 그 답을 그대로 받아들이는 한마디로 쓴다.\n"
         "- bridge: 다음 화제로 잇는 말. 한 문장 또는 한 구절. 다른 일을 묻겠다는 식의 정해진 말로 때우지 않는다 — "
-        "방금 이야기에서 다음 물음으로 넘어가는 까닭이나 결을 한마디로 잇는다.\n"
+        "방금 이야기에서 다음 물음으로 넘어가는 까닭이나 결을 한마디로 잇는다. "
+        # (2026-12-09 P24-4 6) 잇는 말이 한 틀('이번에는 …')로 몰렸다(p243) — 다른 꼴의 뼈대 셋(빈칸 꼴, 시뮬 입력과 겹치지 않게)과 앞에서 쓴 말머리
+        "턴마다 같은 말머리로 시작하지 않는다. 꼴은 여러 가지다 — ‘○○ 이야기가 나온 김에,’ · ‘방향을 조금 틀어 보면,’ · ‘○○와는 결이 다른 일로 가 보면,’ 같은 뼈대를 "
+        "그대로 옮기지 말고 방금 이야기와 다음 물음에 맞는 말로 쓴다.\n"
         "- question: [다음에 물을 것]의 뜻을 지키되 말을 바꿔 쓴다. 물음은 하나. 앞의 여는 질문들과 같은 문장 틀을 되풀이하지 않는다.\n"
         "- 다음 물음은 방금 이야기와 다른 새 일을 묻는다. bridge 와 question 은 방금 이야기 속의 일이 다음 물음의 일로 이어진 것처럼 사실로 잇지 않는다. "
         "question 에는 방금 이야기를 가리키는 말을 넣지 않는다.\n"
         "- 세 토막을 합쳐 마흔다섯 어절을 넘기지 않는다.\n\n"
         f"[다음에 물을 것] {next_q}\n\n"
         + ("[앞의 여는 질문들]\n" + "\n".join(f"- {x}" for x in prior_opens[-4:]) + "\n\n" if prior_opens else "")
-        + ("[앞의 받는 말들 — 같은 표현과 끝맺음을 되풀이하지 않는다]\n" + "\n".join(f"- {x}" for x in prior_recv[-4:]) + "\n\n" if prior_recv else "")
+        + C.recv_avoid_block(prior_recv).replace("[이번 받는 말에 쓰지 않을 꼴", "[closing 에 쓰지 않을 꼴")
+        + (f"[앞의 넘어가는 턴이 bridge 를 시작한 말 — 이번에는 다른 말로 시작한다] {', '.join(dict.fromkeys(leads[-4:]))}\n\n" if leads else "")
         + (f"[다시 쓰기] {note}\n\n" if note else "")
         + '출력: {"closing": "…", "bridge": "…", "question": "…"}'
     )
@@ -174,7 +208,7 @@ def _bridge_user(case, next_q, prior_opens, prior_recv, note) -> str:
 
 async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, persona_name: str | None, coach_said: list[str] | None = None,
                         prior_opens: list[str] | None = None, sub_names: list[str] | None = None, trace: list | None = None,
-                        meta: dict | None = None) -> tuple[str | None, str]:
+                        meta: dict | None = None, prior_leads: list[str] | None = None) -> tuple[str | None, str]:
     """(넘어가는 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'stub' | 'miss:<사유>')."""
     meta = meta if meta is not None else {}
     skip = _usable(llm)
@@ -187,14 +221,15 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
     note, first, why = None, None, "empty"
     for attempt in (0, 1):
         try:
-            o = await _call(llm, system, _bridge_user(case, next_q, list(prior_opens or []), prior_recv, note), "coach_s1_bridge")
+            o = await _call(llm, system, _bridge_user(case, next_q, list(prior_opens or []), prior_recv, note, prior_leads), "coach_s1_bridge")
         except Exception as e:  # noqa: BLE001
             logger.warning("coach s1 bridge failed: %s", e)
             why = "error"
             continue
-        for k in ("closing", "bridge"):
-            if o.get(k):
-                o[k] = C.fit_register(C.formal_alias(persona_name), _end_mark(o[k]))
+        if o.get("closing"):
+            o["closing"] = C.fit_register(C.formal_alias(persona_name), _end_mark(o["closing"]))
+        if o.get("bridge"):
+            o["bridge"] = C.fit_register(C.formal_alias(persona_name), _join_mark(o["bridge"]))      # (P24-4 6) 구절이면 쉼표로 끝낸다
         issues = bridge_issues(o, leader_last=leader_last, prior_recv=prior_recv, sub_names=list(sub_names or []), persona_name=persona_name,
                                leader_texts=leader_texts)
         if issues and trace is not None:
@@ -228,8 +263,9 @@ def _bridge_finish(o: dict, issues: list[str], meta: dict) -> str:
         meta["bridge_drop"] = 1
     if left:
         meta["left"] = "+".join(left)
-    text = " ".join(x for x in (closing, bridge, q) if x).strip()
+    text = re.sub(r"[,，]\s*\.", ".", " ".join(x for x in (closing, bridge, q) if x).strip())      # (P24-4 6) 남은 ',.' 는 마침표 하나로
     meta["eojeol"] = len(text.split())
+    meta["lead"] = bridge_lead(text) if bridge else ""
     meta["closing"] = 1 if closing else 0
     return text
 
@@ -344,9 +380,28 @@ def weak_levels(chapter: str, sub_name: str) -> str:
     return "\n".join(rows)
 
 
+def must_ask_cue(chapter: str, sub_name: str) -> str:
+    """(P24-4 2) 그 하위역량에서 확인할 리더의 행동 — SUBCOMPETENCY_MUST_ASK 의 '행동:' 항목(코치만 보는 자료)."""
+    from diag_project.data.competencies import SUBCOMPETENCY_MUST_ASK, find_sub_key_by_name
+    key = find_sub_key_by_name(chapter, sub_name) if (chapter and sub_name) else None
+    return next((c.split(":", 1)[1].strip() for c in (SUBCOMPETENCY_MUST_ASK.get(key or "") or []) if c.startswith("행동")), "")
+
+
+# (P24-4 2) '하나만 더' 질문이 앞에서 들은 일의 같은 대목을 되묻는 꼴 — 앞 이야기를 가리키는 말, 더 자세히·조금 더 말해 달라는 말
+_FINAL_REASK_RE = re.compile(
+    r"(?:아까|앞서|앞에서|방금|이미)\s*(?:말씀|이야기|얘기|들려|나온|나눈|언급)"
+    r"|(?:말씀하신|말씀해\s*주신|말씀하셨던|들려주신|들려주셨던|이야기하신|얘기하신|언급하신)"
+    r"|(?:조금|좀)\s*더\s*(?:자세히|구체적으로|말씀해|들려주|이야기해|얘기해|풀어\s*주|설명해\s*주)"
+    r"|더\s*(?:자세히|구체적으로)\s*(?:말씀해|들려주|이야기해|얘기해|풀어\s*주|설명해\s*주)"
+    r"|다시\s*(?:한\s*번\s*)?(?:말씀해|들려|이야기해|얘기해|설명해)\s*주")
+
+
 async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tuple[str, str]], fallback_q: str, asked_qs: list[str] | None,
-                           sub_names: list[str], persona_name: str | None, trace: list | None = None, meta: dict | None = None) -> tuple[str, str]:
-    """(영역 마무리 턴, 기록). [잘 들었다는 말] + [공통된 방향 한 문장] + [고정 문구 + 질문]. 떨어진 토막은 고정 문장·사전 질문으로 바꾼다(방향 문장은 뺀다)."""
+                           sub_names: list[str], persona_name: str | None, trace: list | None = None, meta: dict | None = None,
+                           heard: list[tuple[str, str]] | None = None) -> tuple[str, str]:
+    """(영역 마무리 턴, 기록). [잘 들었다는 말] + [공통된 방향 한 문장] + [고정 문구 + 질문]. 떨어진 토막은 고정 문장·사전 질문으로 바꾼다(방향 문장은 뺀다).
+    (P24-4 2) 질문은 그 하위역량 기준에서 아직 드러나지 않은 행동을 묻는다 — 앞에서 이미 물어 답을 들은 것, 앞 이야기의 같은 대목을 되묻는 꼴은 쓰지 않는다.
+    heard = 이 하위역량으로 이미 묻고 답을 들은 대화(있을 때만 입력에 넣는다)."""
     meta = meta if meta is not None else {}
     reg = _reg(persona_name)
     thanks, direction, q, how = FINAL_THANKS_FALLBACK[reg], "", (fallback_q or "").strip(), "fallback"
@@ -355,16 +410,20 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
     if not skip and convo:
         system = _system(persona_name)
         lv = weak_levels(chapter, sub_name)
+        cue = must_ask_cue(chapter, sub_name)
         note = None
         for attempt in (0, 1):
             user = (
                 f"[이 영역에서 지금까지의 대화]\n{_convo(convo)}\n\n[이번 턴] 영역을 마무리하는 턴. 세 토막을 쓴다.\n"
                 "- thanks: 이 영역의 이야기를 잘 들었다는 말 한 문장.\n"
                 "- direction: 들은 이야기들에 공통으로 흐르는 방향을 한 문장으로. 스무 어절 이하. 사례를 하나씩 다시 늘어놓지 않는다. 값을 매기지 않는다.\n"
-                "- question: 하나만 가볍게 더 묻는 질문. [더 확인할 것]에 해당하는 리더 본인의 행동이 나오게 묻는다. 이미 들은 이야기 가운데 하나를 가리켜 물어도 된다. "
-                "물음은 하나. [이미 물은 질문]과 같은 질문을 되풀이하지 않는다.\n"
+                "- question: 하나만 가볍게 더 묻는 질문. [더 확인할 것]에 견주어, 지금까지의 대화에서 아직 드러나지 않은 리더 본인의 행동을 묻는다. 물음은 하나.\n"
+                "  · 앞에서 이미 물어 답을 들은 것은 다시 묻지 않는다. 앞에서 들은 일을 가리키며 그 대목을 더 말해 달라고 되묻지 않는다.\n"
+                "  · 리더가 새로 떠올려 답할 수 있게, 앞의 이야기를 가리키는 말 없이 묻는다.\n"
                 "(이 질문 앞에는 하나만 가볍게 더 묻겠다는 정해진 말이 들어간다 — 쓰지 않는다.)\n\n"
-                f"[더 확인할 것 — 코치만 보는 자료, 이름은 말하지 않는다]\n{lv or sub_name}\n\n"
+                f"[더 확인할 것 — 코치만 보는 자료, 이름은 말하지 않는다]\n"
+                + (f"  확인할 행동: {cue}\n" if cue else "") + f"{lv or sub_name}\n\n"
+                + ("[이 주제로 이미 묻고 답을 들은 대화 — 여기서 물은 것은 다시 묻지 않는다]\n" + _convo(heard) + "\n\n" if heard else "")
                 + ("[이미 물은 질문]\n" + "\n".join(f"- {x}" for x in asked_qs) + "\n\n" if asked_qs else "")
                 + (f"[다시 쓰기] {note}\n\n" if note else "")
                 + '출력: {"thanks": "…", "direction": "…", "question": "…"}'
@@ -411,11 +470,67 @@ def final_question_why(q: str, persona_name: str | None, leader_texts: list[str]
     why = _text_why(q, persona_name, leader_texts, need_q=True)
     if why:
         return why
-    return "sub_name" if any(n and n in q for n in (sub_names or [])) else None
+    if any(n and n in q for n in (sub_names or [])):
+        return "sub_name"
+    return "reask" if _FINAL_REASK_RE.search(q) else None      # (P24-4 2) 앞 이야기의 같은 대목을 되묻는 꼴
 
 
-async def render_final_receive(llm, *, question: str, answer: str, persona_name: str | None, trace: list | None = None) -> tuple[str, str]:
-    """(그 답을 받는 한 문장, 기록) — 떨어지면 고정 문장. 뒤에 다음 영역 안내가 붙는다(호출자)."""
+async def render_area_close(llm, *, convo: list[tuple[str, str]], persona_name: str | None, last: bool = False, trace: list | None = None,
+                            meta: dict | None = None) -> tuple[str, str]:
+    """(2026-12-09 P24-4 1) 질문 없이 닫는 영역 마무리 — ([잘 들었다는 말] + [공통된 방향 한 문장], 기록). 뒤에 다음 영역 안내(마지막 영역은 종료 문구)가 붙는다(호출자).
+    영역이 '하나만 더'를 거치지 않고 닫힐 때 종전의 긴 요약(사례를 하나씩 되짚는 2~3문장) 대신 쓴다. 떨어진 토막: 잘 들었다는 말은 고정 문장, 방향 문장은 뺀다.
+    last — 마지막 영역(뒤에 감사 인사로 시작하는 종료 문구가 붙는다): 감사 인사를 쓰지 않는다."""
+    meta = meta if meta is not None else {}
+    reg = _reg(persona_name)
+    thanks, direction, how = FINAL_THANKS_FALLBACK[reg], "", "fallback"
+    skip = _usable(llm)
+    leader_texts = [t for r, t in (convo or []) if r == "user"]
+    if not skip and convo:
+        system = _system(persona_name)
+        note = None
+        for attempt in (0, 1):
+            user = (
+                f"[이 영역에서 지금까지의 대화]\n{_convo(convo)}\n\n[이번 턴] 영역을 마무리하는 턴. 두 토막을 쓴다.\n"
+                "- thanks: 이 영역의 이야기를 잘 들었다는 말 한 문장."
+                + (" 감사 인사는 쓰지 않는다(뒤에 정해진 끝 인사가 붙는다).\n" if last else "\n")
+                + "- direction: 들은 이야기들에 공통으로 흐르는 방향을 한 문장으로. 스무 어절 이하. 사례를 하나씩 다시 늘어놓지 않는다. 값을 매기지 않는다.\n"
+                "(뒤에는 다음으로 넘어간다는 정해진 안내가 붙는다 — 질문이나 안내는 쓰지 않는다.)\n\n"
+                + (f"[다시 쓰기] {note}\n\n" if note else "")
+                + '출력: {"thanks": "…", "direction": "…"}'
+            )
+            try:
+                o = await _call(llm, system, user, "coach_s1_close", max_tokens=300)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("coach s1 area close failed: %s", e)
+                how = "fallback:error"
+                continue
+            t = C.fit_register(C.formal_alias(persona_name), _end_mark(o.get("thanks", "")))
+            d = C.fit_register(C.formal_alias(persona_name), _end_mark(o.get("direction", "")))
+            bad = {
+                "thanks": area_piece_why(t, persona_name, leader_texts, max_eojeol=SHORT_MAX_EOJEOL, kind="thanks")
+                or ("thanks_word" if (last and _THANKS_WORD_RE.search(t)) else None),
+                "direction": area_piece_why(d, persona_name, leader_texts, max_eojeol=DIRECTION_MAX_EOJEOL, kind="direction"),
+            }
+            if not bad["thanks"]:
+                thanks, meta["thanks"] = t, "llm"
+            if not bad["direction"]:
+                direction, meta["direction"] = d, "llm"
+            if not any(bad.values()):
+                how = "llm_retry" if attempt else "llm"
+                break
+            if trace is not None:
+                trace.append(["coach_s1:close", "/".join(f"{k}:{v}" for k, v in bad.items() if v), f"{t} | {d}"[:300]])
+            how = "fallback:" + "/".join(f"{k}:{v}" for k, v in bad.items() if v)
+            note = " ".join(dict.fromkeys(NOTES.get(x) or C.RETRY_NOTES.get(x, "") for x in bad.values() if x))
+    elif skip:
+        how = skip
+    return " ".join(x for x in (thanks, direction) if x), how
+
+
+async def render_final_receive(llm, *, question: str, answer: str, persona_name: str | None, trace: list | None = None,
+                               last: bool = False) -> tuple[str, str]:
+    """(그 답을 받는 한 문장, 기록) — 떨어지면 고정 문장. 뒤에 다음 영역 안내가 붙는다(호출자).
+    last — (P24-4 6) 마지막 영역: 뒤에 감사 인사로 시작하는 종료 문구가 붙으므로 감사 인사를 쓰지 않는다(끝 인사에서 감사 인사가 이어 두 번 나오지 않게)."""
     reg = _reg(persona_name)
     skip = _usable(llm)
     if skip or not (answer or "").strip():
@@ -425,7 +540,8 @@ async def render_final_receive(llm, *, question: str, answer: str, persona_name:
     for attempt in (0, 1):
         user = (f"[방금의 질문과 리더의 답]\n{_convo([('model', question), ('user', answer)])}\n\n"
                 "[이번 턴] 영역의 마지막 답을 받는 말 한 문장만 쓴다. 열두 어절 이하. 간추리지 않고 값을 매기지 않는다. 질문이나 안내는 쓰지 않는다"
-                "(뒤에 다음으로 넘어간다는 정해진 안내가 붙는다). 리더가 없다고 답했으면 그 답을 그대로 받아들이는 한마디로 쓴다.\n\n"
+                "(뒤에 다음으로 넘어간다는 정해진 안내가 붙는다). 리더가 없다고 답했으면 그 답을 그대로 받아들이는 한마디로 쓴다."
+                + (" 감사 인사는 쓰지 않는다(뒤에 정해진 끝 인사가 붙는다).\n\n" if last else "\n\n")
                 + (f"[다시 쓰기] {note}\n\n" if note else "") + "이제 코치가 할 말을 씁니다.")
         try:
             out = await llm._generate_with_retry(prompt=user, system_instruction=system, max_tokens=120, thinking_budget=0,
@@ -437,6 +553,8 @@ async def render_final_receive(llm, *, question: str, answer: str, persona_name:
         why = area_piece_why(s, persona_name, [answer], max_eojeol=SHORT_MAX_EOJEOL, kind="short")
         if not why and (C.recv_other_mind(s) or len(C._chunks(s) & C._chunks(answer)) > C.RECV_COPY_MAX):
             why = "recv_other" if C.recv_other_mind(s) else "recv_copy"
+        if not why and last and _THANKS_WORD_RE.search(s):
+            why = "thanks_word"
         if not why:
             return s, ("llm_retry" if attempt else "llm")
         if trace is not None:

@@ -211,7 +211,8 @@ _RULE9_HALF = (
 assert _RULE9_HEAD in GATE_SYSTEM
 GATE_SYSTEM_HALF = GATE_SYSTEM[:GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_HALF
 # (2026-12-07 P24c) v6 — 인재육성 2.5·디지털 활용 능력 3.5 문장과 그 항목의 [Lv.3+ 는 팀 안 기준] 줄. 기준 글은 캐시 열쇠에 들어가지 않으므로 버전으로 가른다
-HALF_PROMPT_VERSION = "2026-12-07.half-v6"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11) · (P23) v4: 범위 내 최선형을 자기관리 셋으로
+# (2026-12-09 P24-4) v7 — 디지털 활용 능력 2.5 문장
+HALF_PROMPT_VERSION = "2026-12-09.half-v7"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11) · (P23) v4: 범위 내 최선형을 자기관리 셋으로
 
 
 def _half_on() -> bool:

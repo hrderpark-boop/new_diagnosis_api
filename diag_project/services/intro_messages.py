@@ -196,7 +196,7 @@ PERSONA_LINES: dict[str, dict[str, str]] = {
         "pause_lead_short": "리더님, 한 자리에서 꽤 길게 이어왔습니다.",
         "pause_body": "오늘은 여기서 잠시 쉬어가셔도 됩니다. 이어갈지, 다음에 할지 아래에서 선택해 주십시오.",
         # (2026-10-28 P0-1·P0-4) ALIGN 고정 문장·입력 이상 응답
-        "align_definition": "저희는 {cn_eul} '{defn}'으로 정의합니다.",
+        "align_definition": "저희는 {cn_eul} '{defn}'으로 봅니다.",      # (P24-4 7) '…으로 정의합니다' 를 다른 합쇼체 코치와 같은 꼴로
         "align_guide": "이 {n} 가지가 실제로 어떻게 나타나는지, 있었던 일 몇 가지를 깊게 듣겠습니다.",
         "align_open": "먼저 하나부터 듣겠습니다.",
         "align_receive_quote": "{quote_rago} 보시는군요.",   # (2026-11-05 → 11-10 P9) ALIGN 되받기 폴백 — 리더 정의의 구절을 그대로 받는다('…라고 보시는군요')

@@ -47,7 +47,7 @@ def test_p22_best_in_scope_list_and_level4_sentences():
     assert H.BEST_IN_SCOPE_SUBS == set(selfm) == {"자기인식", "회복탄력성", "중심성"}      # (P23-6) 자기관리 셋으로 한정
     assert sorted(H.LEVEL4_CRITERIA) == sorted(names) and all(v.strip() for v in H.LEVEL4_CRITERIA.values())
     # 확인 필요 — 셋 다 (가)에 둔 채 표시(P23: 전략적 사고도 (가)로 되돌림)
-    assert set(H.NEEDS_REVIEW_SUBS) == {"전략적 사고", "디지털 활용 능력", "비전 제시 및 공유"}
+    assert set(H.NEEDS_REVIEW_SUBS) == {"전략적 사고", "비전 제시 및 공유"}      # (P24-4) 디지털 활용 능력은 2.5 문장까지 정해져 뺐다
     assert not any(H.is_best_in_scope(s) for s in ("전략적 사고", "변화관리(변화지향)", "업무분장", "디지털 활용 능력", "비전 제시 및 공유"))
     # (나)의 3.5 문장은 팀 밖으로 넓히는 것을 요구하지 않는다. (가)의 4.0 문장은 공식 제도·규정으로 정해져 퍼지는 것
     for sub in H.BEST_IN_SCOPE_SUBS:
@@ -69,7 +69,7 @@ def test_p22_criteria_doc_matches_code():
     assert (root / "docs" / "half_level_criteria_2026-12.md").read_text(encoding="utf-8") == text
     # (2026-12-07 P24c) 디지털 활용 능력은 (가) 확산형이지만 3.5 를 팀 안에서 본다 — 유형 칸이 따로 적힌다(22 + 1)
     assert text.count("| (나) 범위 내 최선 |") == 3 and text.count("| (가) 확산 |") == 22 and text.count("| (가) 확산 · 3.5 는 팀 안 |") == 1
-    assert text.count("**확인 필요**") >= 3      # (P23-6)
+    assert text.count("**확인 필요**") >= 2      # (P23-6) · (P24-4) 디지털 활용 능력이 빠져 둘
     assert "임시 채택 — 사용자 검토 전" in text
 
 
@@ -92,7 +92,7 @@ def test_p22_gate_prompt_for_best_in_scope_behind_switch(monkeypatch):
     first, second = on_body.split("\n\n[2] ")[0], on_body.split("\n\n[2] ")[1]
     assert "[범위 내 최선형]" in first and LEVEL4_CRITERIA["자기인식"] in first
     assert "[범위 내 최선형]" not in second and LEVEL4_CRITERIA["문제해결"] not in on_body
-    assert LG.HALF_PROMPT_VERSION == "2026-12-07.half-v6" and LG.HALF_PROMPT_VERSION in LG._cache_key("p", "s", ["e"], 3, "claude")
+    assert LG.HALF_PROMPT_VERSION == "2026-12-09.half-v7" and LG.HALF_PROMPT_VERSION in LG._cache_key("p", "s", ["e"], 3, "claude")
 
 
 def test_p22_half_mark_skips_scope_for_best_in_scope():

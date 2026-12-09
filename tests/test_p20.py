@@ -281,7 +281,7 @@ def test_p20j_gate_rule_says_what_operation_means(monkeypatch):
     assert "다른 하위역량을 다룬 사례의 발화로 표시하지 않는다" in LG.GATE_SYSTEM_HALF
     assert "안내" not in HALF_LEVEL_CRITERIA["의사소통"][3]              # 넓히는 과정의 안내는 운영이 아니다
     assert "넓힌 뒤에도 리더 본인이 계속 맡는 일" not in LG.GATE_SYSTEM   # 꺼진 경로의 지시문은 그대로
-    assert LG.HALF_PROMPT_VERSION == "2026-12-07.half-v6"      # (P22 B-1) 범위 내 최선형(규칙 11) · (P23-6) 자기관리 셋으로 한정 · (P24c) 인재육성 2.5·디지털 3.5 문장
+    assert LG.HALF_PROMPT_VERSION == "2026-12-09.half-v7"      # (P22 B-1) 범위 내 최선형(규칙 11) · (P23-6) 자기관리 셋으로 한정 · (P24c) 인재육성 2.5·디지털 3.5 문장
 
 
 def test_p20j_mark_quote_must_come_from_own_case(monkeypatch):
