@@ -75,6 +75,8 @@ def test_all_dictionary_anchors_differ_across_six_personas():
     # (2026-11-15 P13b-3) 사전 문안의 낱말을 빼거나 바꾸지 않는다(어미만 말투에 맞춘다) — 사전 문안이 이미 '~나요?' 로 끝나면 Lucas 는 그대로라 Ella 와 같다.
     #   종전에는 Lucas 만 '어떤'→'무슨', '행동'→'대응' 으로 낱말을 바꿔 갈랐다.
     same = [x for x in same if not ({x[0], x[1]} == {"Ella", "Lucas"} and x[2].endswith("나요?"))]
+    # (2026-12-07 P24-3 A-5) Lucas 도 질문을 합쇼체로 통일했다 — 도입구·호칭이 없는 합쇼체라 Jessica 와 같은 문장이 된다(Daniel 은 꼬리 변주로 갈린다)
+    same = [x for x in same if {x[0], x[1]} != {"Jessica", "Lucas"}]
     assert same == [], same[:5]
     for q in qs:
         m = voice_question("Michael", q)

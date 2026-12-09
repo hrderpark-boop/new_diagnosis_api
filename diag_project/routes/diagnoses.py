@@ -989,6 +989,7 @@ async def _submit_message_phase3a(
     from diag_project.services import coach_v2 as _cv2
     _v2_on = _cv2.enabled()
     _v2_text = None         # 새 방식이 쓴 이 턴의 코치 말(사례 중간 턴·마무리 턴) — 있으면 끝에서 그대로 놓는다
+    _s1_text = None         # (2026-12-07 P24-3 A) 1차 샘플 방식이 쓴 이 턴의 코치 말(넘어가는 턴·영역 시작·영역 마무리) — 있으면 맨 끝에서 그대로 놓는다
     _v2_prior: dict = {"text": None}      # (P18) 리더가 앞에서 말한 일을 다시 꺼냈을 때 — 그 사례에서 리더가 한 말(이번 턴의 꼬리 질문 호출에 넘긴다)
     _v2_spec: dict = {"task": None, "used": False}      # (P16-4) 슬롯 판정과 동시에 시작한 사례 중간 턴 호출(Sonnet) — 판정 결과 중간 턴이 아니면 버린다
     _call_drops: list = []  # (2026-11-18 P14d-4) 전용 호출(받는 말·첫 꼬리·구체화)에서 탈락한 문장 [[호출, 사유, 문장], …] — 턴 기록에 남긴다
@@ -1344,7 +1345,8 @@ async def _submit_message_phase3a(
                 #                     (p18 시뮬: 짧은 사례를 닫으며 붙은 받는 말이 방금 들은 답을 되짚었다)
             _echo_n_c = int((_store.get("trans_echo") or {}).get(chapter) or 0)
             _can_c = _rcv_c(_bei_user_text, _prev_user_c)
-            _echo_c = (status not in ("no_case", "repeat") and _can_c and _own_c and _echo_n_c < TRANS_ECHO_MAX and not os.getenv("FM_LLM_STUB"))
+            _echo_c = (status not in ("no_case", "repeat") and _can_c and _own_c and _echo_n_c < TRANS_ECHO_MAX and not os.getenv("FM_LLM_STUB")
+                       and not _cv2.sonnet())      # (P24-3 A-2) 넘어가는 턴은 호출 하나가 통째로 쓴다(coach_s1.render_bridge) — 종전의 받는 말 호출은 부르지 않는다
             _tm["pre_recv"] = "skip:empty" if not _can_c else "skip:rule"
             _t0_c = _time.perf_counter()
 
@@ -1389,7 +1391,8 @@ async def _submit_message_phase3a(
                         _pre_recv_text, _tm["pre_recv"] = None, "miss:no_recall"
             _tm["close_par_s"] = round(_time.perf_counter() - _t0_c, 2)
             _store = _bei.close_episode(_store, chapter, ep, status, labels, _all_subs_b)
-            if status == "no_case":
+            # (P24-3 A-4) '하나만 더'에 사례가 없다고 답해도, 그 하위역량에 앞서 들은 근거가 있으면 미확인으로 적지 않는다(앞의 근거는 그대로다)
+            if status == "no_case" and not (ep.get("final_ask") and ep.get("opener_sub") in _bei.covered_set(_store, chapter)):
                 _store = (_bei.mark_unconfirmed(_store, chapter, ep.get("opener_sub")) if ep.get("kind") == "sweep"
                           else _bei.mark_no_case(_store, chapter, ep.get("opener_sub")))
             if status == "repeat":
@@ -1403,8 +1406,22 @@ async def _submit_message_phase3a(
             _tm["closed_turns"] = int(ep.get("leader_turns") or 0)
 
         def _next_after_close() -> None:
-            nonlocal _bei_ep, instruction_used, _store
+            nonlocal _bei_ep, instruction_used, _store, current_target_sub
             plan = _bei.plan_after_episode(_store, chapter, _all_subs_b)
+            if _cv2.sonnet() and _bei.final_asked(_store, chapter):
+                plan = _bei.STATE_CLOSE      # (P24-3 A-4) '하나만 더'의 답까지 들었다 — 영역을 닫는다
+            elif _cv2.sonnet() and plan == _bei.STATE_CLOSE:
+                # (2026-12-07 P24-3 A-4) 영역을 닫기 전에 근거가 가장 약한 하위역량 하나를 한 번 더 묻는다(영역당 한 번, 영역 예산 밖의 한 턴).
+                #   짧은 사례로 열고(final_ask) 그 답 하나로 닫는다 — 답은 그 하위역량의 근거로 매핑되고 영역 대화에 남는다.
+                _wk_f = _bei.weakest_sub(_store, chapter, _all_subs_b)
+                if _wk_f:
+                    _store, _ep_f = _bei.open_final_ask(_store, chapter, _wk_f, _fsk_b(chapter, _wk_f))
+                    _ep_f["opened_at"] = len(_ch_msgs_b)
+                    _store = _bei.update_episode(_store, chapter, _ep_f)
+                    _store = _bei.set_chapter_state(_store, chapter, _bei.STATE_SWEEP)
+                    current_target_sub = _wk_f
+                    _bei_ep = _ep_f; instruction_used = "SWEEP_ANCHOR"; _tm["bei"] = "final_ask"; _tm["final_ask"] = _wk_f
+                    return
             if plan == _bei.STATE_EPISODE:
                 _bei_ep = _open("episode")
                 instruction_used = "EPISODE_OPEN"
@@ -1723,7 +1740,12 @@ async def _submit_message_phase3a(
                     _next_after_close()
                 elif _ep.get("kind") == "sweep":
                     # SWEEP 항목: 앵커 답 1턴 → (허용되면) 후속 1턴 → 매핑 → 다음
-                    if _no_case and int(_ep.get("leader_turns") or 0) <= 1:
+                    if _ep.get("final_ask"):
+                        # (P24-3 A-4) 영역 마무리의 '하나만 더' — 꼬리 질문 없이 그 답 하나로 닫는다(답에 사례가 있으면 매핑, 없으면 미확인으로 남는다)
+                        _ep["promote_end"] = "final"
+                        await _close_and_map(_ep, "sweep_done" if (_bei.filled_slots(_ep) and not _no_case) else "no_case")
+                        _next_after_close()
+                    elif _no_case and int(_ep.get("leader_turns") or 0) <= 1:
                         await _close_and_map(_ep, "no_case")
                         _next_after_close()
                     elif _bei.own_mode():
@@ -1866,7 +1888,8 @@ async def _submit_message_phase3a(
         state["instruction_for_this_turn"] = instruction_used
         if instruction_used in ("EPISODE_OPEN", "SWEEP_ANCHOR") and current_target_sub:
             _openers_b = [e.get("opener_sub") for e in _bei.episodes(_store, chapter) if e.get("kind", "episode") == "episode"]
-            _bei_anchor_text = _anchor_for_sub(current_target_sub, alt=(instruction_used == "SWEEP_ANCHOR" and current_target_sub in _openers_b))
+            _bei_anchor_text = _anchor_for_sub(current_target_sub, alt=((instruction_used == "SWEEP_ANCHOR" and current_target_sub in _openers_b)
+                                                                        or bool((_bei_ep or {}).get("final_ask"))))
             if instruction_used == "EPISODE_OPEN":
                 # (2026-11-11 호출 순서) 여는 문장 렌더(1.2초, 다시 쓰면 2.5초)는 코치 본 호출과 서로 기다릴 이유가 없다 — 본 호출은 닫는 쪽 받기 1문장만 쓰고
                 #   여는 문장의 주제만 알면 된다. 카드에는 사전 앵커(같은 하위역량)를 주고 렌더는 본 호출과 병렬로 돌린 뒤, 본 호출이 끝난 자리에서 합친다.
@@ -2373,6 +2396,46 @@ async def _submit_message_phase3a(
             #   받아 둔 것이 없으면(조건 밖·확인 탈락·받을 내용 없음) 끝에서 되짚지 않는 넘김말을 붙인다.
             if _tm.get("pre_recv") is None:
                 _tm["pre_recv"] = "skip:rule"
+            if _cv2.sonnet() and _bei_anchor_text and _bei_ep is not None and not _reask_kind:
+                # (2026-12-07 P24-3 A-2·A-4) 1차 샘플 방식 — 넘어가는 턴은 [끝난 이야기에 한마디] + [잇는 말] + [여는 질문], 영역 마무리는
+                #   [잘 들었다는 말] + [공통된 방향] + ['하나만 가볍게 더' + 질문]. 호출 하나가 통째로 쓰고 맨 끝에서 그대로 놓는다(_s1_text).
+                #   쓰지 못하면 아래 종전 조립(고정 넘김말 + 사전 질문)이 그대로 나간다.
+                from diag_project.services import coach_s1 as _cs1
+                _pn_s1 = (state.get("coach_persona") or {}).get("name")
+                _coach_s1 = [(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")]
+                _meta_s1: dict = {}
+                _t0_s1 = _time.perf_counter()
+
+                def _open_q_s1(e_: dict) -> str:
+                    _i = int(e_.get("opened_at") or 0)
+                    _m = _ch_msgs_b[_i] if 0 <= _i < len(_ch_msgs_b) else None
+                    if _m is None or not (_m.role == MessageRole.MODEL or _m.role == "model"):
+                        return ""
+                    _q = [x.strip() for x in split_sentences((_m.content or "").replace("\n", " ")) if x.strip() and is_question_sentence(x)]
+                    return _q[-1] if _q else ""
+                _eps_s1 = [e for e in _bei.episodes(session.self_assessment_data or {}, chapter) if e is not _bei_ep and e.get("status") != "open"]
+                if _bei_ep.get("final_ask"):
+                    _conv_s1 = [("model" if (m.role == MessageRole.MODEL or m.role == "model") else "user", m.content or "") for m in _ch_msgs_b]
+                    if not _conv_s1 or _conv_s1[-1] != ("user", request.content or ""):
+                        _conv_s1.append(("user", _bei_user_text))
+                    _asked_s1 = [q for q in (_open_q_s1(e) for e in _eps_s1 if e.get("opener_sub") == current_target_sub) if q]
+                    _s1_text, _how_s1 = await _cs1.render_final_ask(
+                        llm, chapter=chapter, sub_name=current_target_sub, convo=_conv_s1, fallback_q=str(_bei_anchor_text), asked_qs=_asked_s1,
+                        sub_names=list(state.get("all_subcompetencies") or []), persona_name=_pn_s1, trace=_call_drops, meta=_meta_s1)
+                    _tm["s1"] = f"final_ask:{_how_s1}"
+                else:
+                    _case_s1 = _ep_transcript(_bei_closed[-1]) if _bei_closed else []
+                    if not _case_s1:      # 이번 턴에 닫힌 사례 기록이 없으면 이 영역의 끝 대화 몇 줄로 대신한다
+                        _case_s1 = [("model" if (m.role == MessageRole.MODEL or m.role == "model") else "user", m.content or "") for m in _ch_msgs_b[-4:]]
+                        if not _case_s1 or _case_s1[-1] != ("user", request.content or ""):
+                            _case_s1.append(("user", _bei_user_text))
+                    _s1_text, _how_s1 = await _cs1.render_bridge(
+                        llm, case=_case_s1, next_q=str(_bei_anchor_text), persona_name=_pn_s1, coach_said=_coach_s1,
+                        prior_opens=[q for q in (_open_q_s1(e) for e in _eps_s1) if q],
+                        sub_names=list(state.get("all_subcompetencies") or []), trace=_call_drops, meta=_meta_s1)
+                    _tm["s1"] = f"bridge:{_how_s1}"
+                _tm["s1_meta"] = _meta_s1
+                _tm["s1_s"] = round(_time.perf_counter() - _t0_s1, 2)
             llm_output = {"reply": str(_pre_recv_text or "")}
             if _pre_recv_text:
                 _tm["pre_recv_mode"] = _tm.get("pre_recv"); _tm["pre_recv"] = "used"
@@ -2853,10 +2916,16 @@ async def _submit_message_phase3a(
             #   허용 끝맺음)에서 떨어지면 종전의 고정 받기.
             from diag_project.services.receive_render import render_receive as _rr_al
             if _cv2.sonnet():
-                # (2026-11-25 P16-4) Sonnet 이 쓴다 — 입력은 영역 정의를 물은 코치 턴과 리더의 답. 질문을 덧붙였으면 받는 말만 남긴다. 떨어지면 고정 받기.
-                _al_txt, _al_mode = await _cv2.render_receive_s(llm, kind="align", history=[("model", _prev_coach_text or ""), ("user", request.content or "")],
-                                                                persona_name=_align_ctx["persona_name"], trace=_call_drops)
-                _al_mode = f"sonnet:{_al_mode}"
+                # (2026-12-07 P24-3 A-3) 1차 샘플 방식 — [리더의 정의에 호응하는 한 문장] + [정의 한 문장] + [하위역량 목록] + [이음말] + [첫 질문].
+                #   호응과 이음말은 호출 하나가 쓰고(떨어진 토막은 고정 문장), 정의·목록·첫 질문은 정해진 문장이다. 맨 끝에서 그대로 놓는다(_s1_text).
+                from diag_project.services import coach_s1 as _cs1_al
+                _meta_al: dict = {}
+                _s1_text, _al_how = await _cs1_al.render_area_open(
+                    llm, chapter=chapter, ask_text=_prev_coach_text or "", answer=request.content or "", anchor=_anchor,
+                    sub_names=_align_ctx["sub_names"], persona_name=_align_ctx["persona_name"], trace=_call_drops, meta=_meta_al)
+                _al_txt, _al_mode = None, f"s1:{_al_how}"
+                _tm["s1"] = f"open:{_al_how}"
+                _tm["s1_meta"] = _meta_al
             elif _v2_on:
                 # (2026-11-25 P16-2) 리더의 문장을 그대로 옮기지 않고 한마디 요지로(열다섯 어절 이하). 떨어지면 고정 받기.
                 _al_txt, _al_mode = await _cv2.render_align_gist(llm, leader_answer=request.content or "", persona_name=_align_ctx["persona_name"], trace=_call_drops)
@@ -2898,6 +2967,16 @@ async def _submit_message_phase3a(
         from diag_project.services.output_guard import strip_praise as _sp_e, strip_state_leak as _ssl_e
         from diag_project.services.output_guard import _content_chunks as _cc_e, strip_transition_sentences as _sts_e
         _eps_c = state.get("bei_close_episodes") or []
+        # (2026-12-07 P24-3 A-4) '하나만 더'를 묻고 그 답을 들은 영역 — 사례를 하나씩 다시 늘어놓는 요약은 내지 않는다.
+        #   [그 답을 짧게 받는 말] + [다음 영역으로 넘어간다는 안내](마지막 영역은 종료 문구).
+        _s1_close = _cv2.sonnet() and _bei.final_asked(session.self_assessment_data or {}, chapter)
+        _s1_recv = ""
+        if _s1_close:
+            from diag_project.services import coach_s1 as _cs1_c
+            _eps_c = []
+            _s1_recv, _how_c1 = await _cs1_c.render_final_receive(llm, question=_prev_coach_text or "", answer=request.content or "",
+                                                                 persona_name=(state.get("coach_persona") or {}).get("name"), trace=_call_drops)
+            _tm["s1"] = f"final_recv:{_how_c1}"
         _n_eps_c = len(_eps_c)
         _n_sum_c = min(3, max(2, _n_eps_c))          # (2026-11-10 P9-9) 요약은 사례와 보완 답을 합쳐 2~3문장
         _need_c = min(_n_eps_c, 2)                   # 재료 가운데 최소 이만큼은 실제로 되짚어야 한다
@@ -2955,6 +3034,8 @@ async def _submit_message_phase3a(
             # (2026-11-06 P7 승인 조건 2) 사례 0 챕터: 다리만 남기지 않고 고정 1문장(페르소나별). LLM 요약은 쓰지 않는다(지어낼 재료가 없다).
             from diag_project.services.intro_messages import close_no_case_line as _cncl
             _sum, _close_mode = _cncl((state.get("coach_persona") or {}).get("name")), "no_case_fixed"
+        if _s1_close:
+            _sum, _close_mode = _s1_recv, "s1_final"
         _tm["close_summary_mode"] = _close_mode if _sum else "bridge_only"
         _tm["close_summary_eps"] = f"{_best_n}/{_n_eps_c}"
         # (2026-11-14 P12e-6) 요약에는 리더가 직접 한 일만 — 결과·인과를 잇는 절과 다른 사람이 주어인 절은 그 절만 지운다.
@@ -2973,7 +3054,9 @@ async def _submit_message_phase3a(
         _sum, _n_cs_reg, _ = _areg_cs((state.get("coach_persona") or {}).get("name"), _sum, scope="strict")
         if _n_cs_reg:
             _tm["register_fix"] = int(_tm.get("register_fix") or 0) + _n_cs_reg
-        if _next_ch:
+        if _next_ch and _s1_close:
+            wrap_up = f"{_sum} {_cs1_c.next_area_line(chapter_to_topic(_next_ch), (state.get('coach_persona') or {}).get('name'))}".strip()
+        elif _next_ch:
             wrap_up = f"{_sum} {chapter_end_bridge(chapter_to_topic(_next_ch), (state.get('coach_persona') or {}).get('name'))}".strip()
         else:
             wrap_up = f"{_sum} {final_closing_message((state.get('coach_persona') or {}).get('name'))}".strip()
@@ -2993,6 +3076,8 @@ async def _submit_message_phase3a(
             except Exception as _ee:
                 logger.warning("리포트 예상 시간 계산 실패(문구 생략): %s", _ee)
         _tm["no_regen"] = 1   # (재생성 예산) 종료 턴 본문은 요약(또는 고정 문구) — 뒤 단계가 본 호출 재생성으로 덮지 않는다. 남은 위반은 결정론 수선만
+        if _s1_close:
+            _s1_text = wrap_up      # (P24-3 A-4) 확인을 거친 받는 말 + 정해진 안내 — 뒤 단계가 고치지 않게 맨 끝에서 그대로 놓는다
         if _next_ch:
             # 전환 '예고'까지만. 다음 역량의 정의 질문(COMPETENCY_ASK)은 리더님이
             # 팝업으로 확인한 뒤 다음 턴의 첫 발화가 된다. (과거엔 '?' 가 없으면
@@ -4271,6 +4356,11 @@ async def _submit_message_phase3a(
         _tm["recv_out"] = ("slot" if _tm.get("slot") else (_rek_e(_st_e[0]) or "other")) if _st_e else None
         if _tm.get("recv_rule") == "pass":
             _tm["recv_out"] = "fixed"       # (P14f-2 → P15-2) 넘김말 — 끝맺음 분포·어절 수에는 넣지 않는다(회귀 점검이 따로 센다)
+
+    if _s1_text and system_override_text is None and not _llm_error and not needs_user_decision and not _reask_kind:
+        # (2026-12-07 P24-3 A) 1차 샘플 방식이 쓴 턴(넘어가는 턴·영역 시작·영역 마무리)은 그대로 나간다 — 말투·누설 확인은 호출 쪽(coach_s1)에서 했다
+        clean_reply = _s1_text
+        _tm["s1_out"] = 1
 
     # 9. 사례 행(Event) 저장 + AI 메시지 저장
     #   (2026-11-04 BEI) 탐침 종류는 instruction 으로만: 여는 턴·SWEEP 앵커·ALIGN = INCIDENT, 사례 탐침 = SPECIFICATION, META = META.

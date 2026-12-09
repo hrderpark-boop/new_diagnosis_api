@@ -39,7 +39,8 @@ def test_cache_keys_unchanged_bytes():
                             {"전략적 사고", "비전 제시 및 공유"}, 1, provider="claude")
     # (2026-10-29 P2-4) claude 키는 _DEEP_PROMPT_VERSION_CLAUDE 성분이 더해져 바뀌었다(의도된 변경: 재배치된 프롬프트의 결과는 새 키). gemini 키는 그대로.
     # (2026-12-04 P24-1) _DEEP_PROMPT_VERSION_CLAUDE v6-role-context-register → 새 키(이전 be10157b…) — 담당 업무 맥락·문장 끝 말투 줄이 들어가 의도된 무효화
-    assert kc == ["a0ae15babbde107d301efa6d9d884ed4f1482458d7a8d10f6e6d35a4ca05f224"]
+    # (2026-12-07 P24c) _DEEP_PROMPT_VERSION_CLAUDE v7-talent-digital-criteria → 새 키(이전 a0ae15ba…) — 루브릭의 인재육성·디지털 활용 능력 서술이 바뀌어 의도된 무효화
+    assert kc == ["be77fa63b3e0f1d648046e6ea36e5aa788f7492c89d6c7631aae65b3fd9d0ac2"]
     assert _persist_key("organization_management", "전략적 사고", ["발화 A"], 3, "gemini") == \
         "83c443ab3227d1d0406969b1f0004a313355e761feb428ff8582c25584a34a28"   # (2026-11-05 P4-8) 게이트 규칙 6 → 새 키(이전 2c4b011d…)
 

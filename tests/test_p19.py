@@ -61,6 +61,7 @@ def test_p19_short_tail_asks_leader_action(monkeypatch):
 
 def test_p19_wrap_asks_leaders_part_in_spread(monkeypatch):
     from diag_project.services import coach_v2 as V
+    monkeypatch.setattr(V, "recv_issues", lambda *a, **k: [])      # (P24-3) 받는 말 검사는 tests/test_p24d.py 에서 따로 본다 — 여기서는 그 밖의 장치만
     monkeypatch.delenv("FM_LLM_STUB", raising=False)
     line = "그 확산에서 리더 본인이 직접 한 일"
     heard = CASE + [("model", "그 방식은 그 뒤 어떻게 됐습니까?"), ("user", "지금은 다른 부서 두 곳도 같은 표를 씁니다.")]
@@ -73,12 +74,13 @@ def test_p19_wrap_asks_leaders_part_in_spread(monkeypatch):
     for render, extra in ((V.render_s, {}), (V.render, {"result_filled": True})):
         # 팀 밖 답을 들었고 영역당 횟수가 남았다 — 줄이 들어가고, 이 사례에서 팀 밖을 이미 물었어도 그 물음은 낼 수 있다. 나간 물음은 팀 밖 횟수에 센다
         llm, meta = _LLM([f"{summ} {q}"]), {}
-        assert asyncio.run(render(llm, meta=meta, asked=["beyond"], beyond_n=1, **extra, **wkw)) == (f"{summ} {note} {q}", "llm")
+        want = f"{summ} {q}" if render is V.render_s else f"{summ} {note} {q}"      # (P24-3) Sonnet 경로는 고정 알림 문구를 끼우지 않는다
+        assert asyncio.run(render(llm, meta=meta, asked=["beyond"], beyond_n=1, **extra, **wkw)) == (want, "llm")
         assert line in llm.calls[0]["system_instruction"] and meta["spread"] == 1 and meta["beyond"] == 1
         # (P22-A1) 리더가 팀 밖에서도 쓰인다고 말한 사례 — 영역당 횟수와 상관없이 그 확산에서 본인이 한 일을 묻는다(횟수 상한은 말하지 않은 사례의 물음에만)
         llm, meta = _LLM([f"{summ} {q}"] * 2), {}
         out = asyncio.run(render(llm, meta=meta, asked=["beyond"], beyond_n=V.BEYOND_MAX, **extra, **wkw))
-        assert out == (f"{summ} {note} {q}", "llm") and line in llm.calls[0]["system_instruction"] and meta["spread"] == 1 and meta["plan"] == "own"
+        assert out == (want, "llm") and line in llm.calls[0]["system_instruction"] and meta["spread"] == 1 and meta["plan"] == "own"
         # 팀 밖 답이 없었다 — 줄이 없다
         llm, meta = _LLM([f"{summ} 그 뒤 그 팀원의 실적은 어떻게 달라졌습니까?"]), {}
         asyncio.run(render(llm, meta=meta, beyond_n=0, **extra, **dict(wkw, case=CASE)))
@@ -140,6 +142,7 @@ def test_p19_spread_detection_and_short_tail_spread(monkeypatch):
     """(P19 판정 2·3) 팀 밖 확산 판별은 문장 단위 — 부정 답·'외부 강사'는 세지 않고 '다른 본부'는 잡는다. 누가 넓혔는지 들었으면 다시 묻지 않는다.
     짧은 사례에서 여는 답에 팀 밖에서도 쓰인다는 말만 있으면 하나뿐인 꼬리 질문은 그 확산에서 리더가 한 일."""
     from diag_project.services import coach_v2 as V
+    monkeypatch.setattr(V, "recv_issues", lambda *a, **k: [])      # (P24-3) 받는 말 검사는 tests/test_p24d.py 에서 따로 본다 — 여기서는 그 밖의 장치만
     monkeypatch.delenv("FM_LLM_STUB", raising=False)
     only_fact = "보고 틀을 한 장으로 줄여 팀이 쓰게 했습니다. 지금은 다른 본부에서도 같은 틀로 보고합니다."
     assert V.spread_state([only_fact]) == "heard"

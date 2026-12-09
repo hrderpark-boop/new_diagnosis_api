@@ -2775,6 +2775,7 @@ def test_p16_4_sonnet_switch_minimal_post_processing_and_speculative_mid(monkeyp
     from diag_project.llm_service import ANALYSIS_MODEL
     from diag_project.routes import diagnoses as D
     from diag_project.services import coach_v2 as V
+    monkeypatch.setattr(V, "recv_issues", lambda *a, **k: [])      # (P24-3) 받는 말 검사는 tests/test_p24d.py 에서 따로 본다 — 여기서는 그 밖의 장치만
 
     class _LLM:
         def __init__(self, outs):
@@ -2791,7 +2792,10 @@ def test_p16_4_sonnet_switch_minimal_post_processing_and_speculative_mid(monkeyp
     monkeypatch.delenv("FM_LLM_STUB", raising=False)
     # 2. 지시문 — P16-3 실험의 것(원칙만). 닫음 표지의 길은 사례 중간 턴에서 조건이 될 때만
     mid, mid_c, wrap = V.build_system_s("mid", "Lucas"), V.build_system_s("mid", "Lucas", can_close=True), V.build_system_s("wrap", "Lucas")
-    assert "조서를 받는 말투가 되지 않게" in mid and "질문 앞에 붙는 절로도 옮기지 않는다" in mid and "반응은 꼭 어울릴 때만 붙인다" in mid
+    assert "조서를 받는 말투가 되지 않게" in mid and "질문 앞에 붙는 절로도 옮기지 않는다" in mid
+    # (2026-12-07 P24-3 A-1) 사례 안 턴은 [받는 말 한 문장] + [질문] — '반응은 꼭 어울릴 때만'·'앞 턴에 반응이 있었으면 질문만'은 뺐다
+    assert "받는 말 한 문장, 이어서 질문 한 문장" in mid and "반응은 꼭 어울릴 때만 붙인다" not in mid and "이번에는 질문만 쓴다" not in mid
+    assert "받는 말 한 문장, 이어서 확인 질문 한 문장" in wrap and "이해한 것을 간추린 문장은 넣지 않는다" in wrap
     assert V.CLOSE_TAG in mid_c and "이유를 한 줄로" in mid_c and V.CLOSE_TAG not in mid and V.CLOSE_TAG in wrap
     assert "열 어절 이하" in V.build_system_s("rapport", "Lucas") and "열다섯 어절 이하" in V.build_system_s("align", "Lucas")
     for k in ("mid", "wrap", "rapport", "align"):
@@ -2811,18 +2815,16 @@ def test_p16_4_sonnet_switch_minimal_post_processing_and_speculative_mid(monkeyp
     short_front = "교대표를 새로 짜신 뒤, 반장에게는 그 표를 어떻게 알리셨습니까?"
     llm, meta = _LLM([short_front]), {}
     assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (short_front, "llm") and len(llm.calls) == 1      # 앞 절을 떼지 않는다 — 다시 쓰지도 않는다
-    for q in ("그 뒤 창고가 어떻게 됐는지 들려주실 수 있을까요?", "그 방식이 다른 창고로도 이어졌습니까?"):
+    for q in ("그 뒤 창고가 어떻게 됐는지 들려주실 수 있겠습니까?", "그 방식이 다른 창고로도 이어졌습니까?"):      # (2026-12-09 P24-3) Sonnet 경로의 Lucas 는 합쇼체 기준
         llm = _LLM([q])
         assert asyncio.run(V.render_s(llm, **kw)) == (q, "llm"), q      # 청하는 끝·예아니오는 다시 쓰지 않는다
     llm, meta = _LLM(["그 표는 직접 만드신 것입니까, 아니면 전부터 쓰던 것입니까?", short_front]), {}      # (2026-12-04 P24-1) 고르는 꼴은 한 번 다시 쓴다
     assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (short_front, "llm_retry") and meta["rewrite"] == "alt" and len(llm.calls) == 2
-    # 한 번 다시 쓰는 것 — 옮긴 앞 절이 여섯 어절 초과 · 질문 문장 둘 · '저희' · 이미 물은 것. 다시 쓴 뒤에도 남으면 그대로 쓴다(떼지 않는다)
+    # 한 번 다시 쓰는 것 — 질문 문장 둘 · '저희' · 이미 물은 것. (2026-12-09 P24-3) 앞 절 여섯 어절 규칙은 이 경로에서 뺐다 — 긴 앞 절로는 다시 쓰지 않는다
     long_front = "지난달 출고가 밀려서 야간조에 물량 삼백 상자를 넘기기로 정하셨을 때, 무엇부터 하셨습니까?"
     assert V.front_long(long_front, ans) and not V.front_long(short_front, ans)
-    llm, meta = _LLM([long_front, good]), {}
-    assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (good, "llm_retry") and meta["rewrite"] == "front_long" and "길게 옮긴 절로 시작했다" in llm.calls[1]["prompt"]
-    llm, meta = _LLM([long_front, long_front]), {}
-    assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (long_front, "llm_retry") and meta["left"] == "front_long"
+    llm, meta = _LLM([long_front]), {}
+    assert asyncio.run(V.render_s(llm, meta=meta, **kw)) == (long_front, "llm") and "rewrite" not in meta and len(llm.calls) == 1
     two_q = "반장과는 그 일을 어떻게 풀어 가셨습니까? 그 뒤 창고에서는 무엇이 달라졌습니까?"
     llm, meta = _LLM([two_q, good]), {}
     assert asyncio.run(V.render_s(llm, meta=meta, **kw))[1] == "llm_retry" and meta["rewrite"] == "two_q"
@@ -2838,17 +2840,15 @@ def test_p16_4_sonnet_switch_minimal_post_processing_and_speculative_mid(monkeyp
     llm = _LLM([f"{good} [닫음] 더 물을 것이 없음"])
     assert asyncio.run(V.render_s(llm, can_close=True, **kw)) == (good, "llm")                                   # 질문 뒤에 붙은 표지와 이유 줄은 떼고 질문만 쓴다
     assert V.split_close("[닫음] 이유") == ("", "이유") and V.split_close(good) == (good, None)
-    # 5. 마무리 턴 — 이해 확인 + 고정 문구 + 질문. 이해 확인이 길면 한 번 다시 쓰고, 그래도 길면 뺀다. 물을 것이 없다는 표지면 턴을 내지 않는다
+    # 5. 마무리 턴 — (2026-12-09 P24-3) 받는 말 + 확인 질문. 고정 알림을 끼우지 않고, 앞 문장의 길이·꼴로 다시 쓰지 않는다. 물을 것이 없다는 표지면 턴을 내지 않는다
     wkw = dict(kw, mode="wrap", coach_said=[])
     note = V.WRAP_NOTICES["formal"][0]
     one, tq = "야간조에 물량을 넘기기로 정하신 일로 이해했습니다.", "그 교대표는 지금도 쓰고 계십니까?"
     llm, meta = _LLM([f"{one} {tq}"]), {}
-    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{one} {note} {tq}", "llm") and meta["parts"] == "123" and llm.calls[0]["model"] == ANALYSIS_MODEL
+    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{one} {tq}", "llm") and note not in f"{one} {tq}" and llm.calls[0]["model"] == ANALYSIS_MODEL
     long_sum = "지난달 출고가 한꺼번에 밀려서 주간조만으로는 감당하기 어렵다고 보시고 야간조에 물량 삼백 상자를 넘기기로 정하신 뒤 교대표까지 새로 짜서 창고 전체에 알리신 일로 이해했습니다."
-    llm, meta = _LLM([f"{long_sum} {tq}", f"{one} {tq}"]), {}
-    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{one} {note} {tq}", "llm_retry") and meta["rewrite"] == "sum_long"
-    llm, meta = _LLM([f"{long_sum} {tq}"] * 2), {}
-    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{note} {tq}", "llm_retry") and meta["sum_drop"] == "sum_long" and meta["parts"] == "23"
+    llm, meta = _LLM([f"{long_sum} {tq}"]), {}      # 받는 말 검사는 꺼 둔 상태(위) — 종전의 이해 확인 길이 검사(sum_long)는 이 경로에 없다
+    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{long_sum} {tq}", "llm") and "sum_drop" not in meta and len(llm.calls) == 1
     assert asyncio.run(V.render_s(_LLM(["[닫음]"]), **wkw)) == (None, "close")
     llm, meta = _LLM([f"{one} 그 교대표가 창고에 자리 잡았습니까?"] * 2), {}
     assert asyncio.run(V.render_s(llm, meta=meta, asked=["team"], **wkw)) == (None, "miss:again")                 # 이미 물은 것을 다시 물으면 그 턴을 내지 않는다
@@ -2876,5 +2876,5 @@ def test_p16_4_sonnet_switch_minimal_post_processing_and_speculative_mid(monkeyp
     assert "if _cv2.sonnet():" in src and "await _cv2.render_s(" in src and "_cv2.spec_ok(_ep, _store, chapter, _all_subs_b)" in src
     assert src.index('_v2_spec["task"] = _aio_sp.create_task(') < src.index("_jd = await _judge_slots(")
     assert '_tm["v2_spec"] = "used"' in src and '_tm["v2_spec"] = "discarded"' in src and "await _v2_spec[\"task\"]" in src
-    assert src.count("await _rapport_recv_s(") == 3 and '_cv2.render_receive_s(llm, kind="align"' in src and '"close")' in src
+    assert src.count("await _rapport_recv_s(") == 3 and "_cs1_al.render_area_open(" in src and '"close")' in src      # (2026-12-09 P24-3) 영역 시작 턴은 coach_s1 이 통째로 짠다
     assert "if not _cv2.sonnet() or _co_rs(request.content):" in src

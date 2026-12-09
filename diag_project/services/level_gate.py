@@ -114,6 +114,10 @@ def _build_gate_body(items: list) -> str:
             from diag_project.data.half_levels import is_best_in_scope, level4_criterion
             if is_best_in_scope(it["sub_name"]) and level4_criterion(it["sub_name"]):
                 ref_txt += f"\n[범위 내 최선형] 이 항목에는 규칙 11 을 적용한다.\n  · Lv.4: {level4_criterion(it['sub_name'])}"
+            # (2026-12-07 P24c) 3.5 를 팀 안에서 보는 항목(디지털 활용 능력) — Lv.3+ 문장에 팀 밖 조건이 없다. 규칙 10 의 팀 밖 조건을 이 항목에만 걷는다(Lv.4 는 규칙 9 그대로)
+            from diag_project.data.half_levels import HALF3_IN_TEAM_NOTE, half3_in_team
+            if half3_in_team(it["sub_name"]) and _hc.get(3):
+                ref_txt += "\n" + HALF3_IN_TEAM_NOTE
         ev_txt = "\n".join(f"  - {e}" for e in it["evidence"])
         letters = it.get("_letters") or []
         ep_line = (f"\n[사례 참조] 위 인용은 사례 {', '.join(letters)} 의 일부다 — 어디를 보라는 표시일 뿐이며, 레벨은 그 사례 전체에서 리더가 실제로 한 행동으로 판정한다."
@@ -206,7 +210,8 @@ _RULE9_HALF = (
 )
 assert _RULE9_HEAD in GATE_SYSTEM
 GATE_SYSTEM_HALF = GATE_SYSTEM[:GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_HALF
-HALF_PROMPT_VERSION = "2026-12-03.half-v5"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11) · (P23) v4: 범위 내 최선형을 자기관리 셋으로
+# (2026-12-07 P24c) v6 — 인재육성 2.5·디지털 활용 능력 3.5 문장과 그 항목의 [Lv.3+ 는 팀 안 기준] 줄. 기준 글은 캐시 열쇠에 들어가지 않으므로 버전으로 가른다
+HALF_PROMPT_VERSION = "2026-12-07.half-v6"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11) · (P23) v4: 범위 내 최선형을 자기관리 셋으로
 
 
 def _half_on() -> bool:
@@ -254,7 +259,9 @@ def vote_agrees(a: Dict[str, Any] | None, b: Dict[str, Any] | None) -> bool:
             and bool(a.get("upper_partial")) == bool(b.get("upper_partial")))      # (P20-1) 반 단계 표시가 갈려도 불일치 → 세 번째 표
 GATE_PROMPT_VERSION = "2026-11-06.v4-scope"       # (P6 승인 반영) 규칙 8(같은 챕터 사례만 묶기)·9(Lv.4 는 팀 밖 범위) — 게이트 캐시 무효화
 # (2026-10-23 E) claude 경로의 게이트 캐시만 새 판정 규칙 버전으로 가른다 — gemini 키(420f1341 캐시)는 그대로 둔다(사용자 결정).
-GATE_PROMPT_VERSION_CLAUDE = "2026-10-23.v3"   # E-2: 결락 → n-1, Lv.1 은 부정형 서술이 맞을 때만
+# (2026-12-07 P24c) v4 — 인재육성 Lv.1·Lv.2 서술·예시, 디지털 활용 능력 Lv.3 서술·예시가 바뀌었다([레벨 기준 서술]은 캐시 열쇠에 들어가지 않는다).
+#   스위치가 꺼진 claude 경로의 캐시도 이 값으로 갈린다. gemini 열쇠(GATE_PROMPT_VERSION)는 그대로 둔다(종전 결정).
+GATE_PROMPT_VERSION_CLAUDE = "2026-12-07.v4-criteria"   # E-2: 결락 → n-1, Lv.1 은 부정형 서술이 맞을 때만
 
 
 def _cache_key(competency_key: str, sub: str, evidence, claimed: int,
@@ -424,7 +431,8 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
       표시 없음: {"upper_partial": False}
     버리는 경우 — level: 수준이 0·4 이거나 코드 검증(결락 서술·Lv.4 범위)으로 수준이 바뀌었다 · verbatim: 인용이 리더 발화 원문에 없다 ·
     case: 인용이 원문에는 있지만 이 하위역량의 근거 사례가 아닌 다른 사례의 발화다(own_sources 가 주어졌을 때) ·
-    scope: Lv.3 + 표시인데 팀 밖 대상이 확인되지 않는다((P22) 범위 내 최선형 하위역량 — best_in_scope — 에서는 이 확인을 하지 않는다).
+    scope: Lv.3 + 표시인데 팀 밖 대상이 확인되지 않는다((P22) 범위 내 최선형 하위역량 — best_in_scope — 에서는 이 확인을 하지 않는다.
+      (P24c) 3.5 를 팀 안에서 보는 하위역량(half_levels.HALF3_IN_TEAM_SUBS)도 호출자가 best_in_scope=True 로 넘긴다 — 이 인자는 팀 밖 대상 확인만 끈다).
       (P23-2) 게이트가 대상 낱말(upper_target)을 적었으면 outside_target_ok 로 확인한다 — 인용에 글자 그대로 있고 리더 자신의 팀을 가리키는 말이 아니어야 한다.
       대상 낱말을 적지 않았으면(옛 캐시·누락) 종전처럼 인용을 낱말 목록으로 읽는다."""
     if raw.get("upper_partial") is not True:
@@ -709,7 +717,10 @@ async def _judge_batch(competency_key: str, items: list, llm,
             if _sfix:
                 logger.info("🔧 레벨게이트 범위 검증 [%s/%s] %s", competency_key, it["sub_name"], _snote)
             # (P20-1) '윗 단계 일부 확인' 표시 — 인용이 리더 발화 원문에 있고(3+ 는 팀 밖 대상까지) 수준이 코드 검증으로 바뀌지 않았을 때만 남긴다
-            _half = (half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it), best_in_scope=_best)
+            # (P24c) 3.5 를 팀 안에서 보는 항목은 Lv.3+ 표시의 팀 밖 대상 확인만 하지 않는다 — Lv.4 범위 검증(scope_fix)은 위에서 (가)와 같이 했다
+            from diag_project.data.half_levels import half3_in_team as _h3_in_team
+            _half = (half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it),
+                               best_in_scope=_best or _h3_in_team(it["sub_name"]))
                      if _half_on() else {})
             if _half.get("upper_rejected"):
                 logger.info("🔧 레벨게이트 반 단계 표시 버림 [%s/%s] %s", competency_key, it["sub_name"], _half["upper_rejected"])

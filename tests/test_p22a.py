@@ -118,7 +118,10 @@ def test_p22_prompt_lines_by_plan(monkeypatch):
     for sysm in (V.build_system_s("mid", "Olivia"), V.build_system("mid", "Olivia")):
         assert "있었던 것으로 깔고 묻지 않는다" in sysm
     for sysm in (V.build_system_s("wrap", "Olivia"), V.build_system("wrap", "Olivia")):
-        assert "뜻을 바꾸지 않는다" in sysm and "앞뒤 순서를 덧붙이지 않는다" in sysm and "없다거나 하지 않았다고 답한 것" in sysm
+        assert "없다거나 하지 않았다고 답한 것" in sysm
+    # (P24-3) Sonnet 경로의 마무리 턴에는 이해 확인 문장이 없다 — 그 문장에 대한 줄(뜻을 바꾸지 않는다)은 Haiku 경로에만 남는다
+    assert "뜻을 바꾸지 않는다" in V.build_system("wrap", "Olivia") and "앞뒤 순서를 덧붙이지 않는다" in V.build_system("wrap", "Olivia")
+    assert "뜻을 바꾸지 않는다" not in V.build_system_s("wrap", "Olivia")
 
 
 CASE = [("model", "최근에 일하는 방식을 고쳐 본 일이 있습니까?"), ("user", NONE)]
@@ -126,6 +129,7 @@ CASE = [("model", "최근에 일하는 방식을 고쳐 본 일이 있습니까?
 
 def test_p22_render_bans_unprompted_spread(monkeypatch):
     from diag_project.services import coach_v2 as V
+    monkeypatch.setattr(V, "recv_issues", lambda *a, **k: [])      # (P24-3) 받는 말 검사는 tests/test_p24d.py 에서 따로 본다 — 여기서는 그 밖의 장치만
     _on(monkeypatch)
     monkeypatch.delenv("FM_LLM_STUB", raising=False)
     ask = "그 접수 규칙이 다른 부서로도 이어졌습니까?"
@@ -140,7 +144,7 @@ def test_p22_render_bans_unprompted_spread(monkeypatch):
     summ, note = "접수 규칙을 하나로 정하셨다고 이해했습니다.", V.WRAP_NOTICES["formal"][0]
     wkw = dict(kw, mode="wrap")
     llm, meta = _LLM([f"{summ} {ask}"]), {}
-    assert asyncio.run(V.render_s(llm, meta=meta, beyond_n=0, coach_said=[], **wkw)) == (f"{summ} {note} {ask}", "llm") and meta["plan"] == "free" and meta["beyond"] == 1
+    assert asyncio.run(V.render_s(llm, meta=meta, beyond_n=0, coach_said=[], **wkw)) == (f"{summ} {ask}", "llm") and meta["plan"] == "free" and meta["beyond"] == 1      # (P24-3) 고정 알림 문구를 끼우지 않는다
     llm, meta = _LLM([f"{summ} {ask}"] * 2), {}
     assert asyncio.run(V.render_s(llm, meta=meta, beyond_n=1, coach_said=[], **wkw)) == (None, "miss:again") and meta["plan"] == "none"
     # 확산이 어울리지 않는 하위역량 — 리더가 넓혔다고 말했어도 확산 줄을 넣지 않고, 물으면 다시 쓴다

@@ -333,7 +333,7 @@ PERSONA_LINES: dict[str, dict[str, str]] = {
         "pause_lead_short": "리더님, 한 자리에서 꽤 길어졌습니다.",
         "pause_body": "오늘은 여기서 쉬어가셔도 됩니다. 이어갈지, 다음에 할지 아래에서 고르십시오.",
         # (2026-10-28 P0-1·P0-4) ALIGN 고정 문장·입력 이상 응답
-        "align_definition": "저희 정의는 {cn_eul} '{defn}'입니다.",
+        "align_definition": "저희는 {cn_eul} '{defn}'으로 봅니다.",      # (P24-3 A-3) '저희 정의는 …입니다' 문형을 바꿨다
         "align_guide": "이 {n} 가지가 실제로 어떻게 드러나는지, 있었던 일 몇 가지를 깊게 묻겠습니다.",
         "align_open": "먼저 하나부터.",
         "align_receive_quote": "{quote_rago} 보시는군요.",   # (2026-11-05 → 11-10 P9) ALIGN 되받기 폴백 — 리더 정의의 구절을 그대로 받는다('…라고 보시는군요')
@@ -466,7 +466,7 @@ RAPPORT_SHORT_RECEIVE: dict[str, list[str]] = {
     "Olivia": ["네.", "네, 알겠어요.", "그런 날도 있죠."],
     "Daniel": ["네.", "네, 알겠습니다.", "그런 날도 있지요."],
     "Michael": ["네.", "네, 알겠어요.", "그런 날도 있죠."],
-    "Lucas": ["네.", "알겠습니다.", "그런 날도 있죠."],
+    "Lucas": ["네.", "알겠습니다.", "그런 날도 있습니다."],
 }
 _FLAT_MOOD_RE = re.compile(r"그냥|그럭저럭|그저\s*그|별로|나른|피곤|힘들|정신없|바쁘|바빠|쏘쏘|무난|똑같")
 

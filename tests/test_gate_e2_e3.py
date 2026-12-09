@@ -34,7 +34,8 @@ def test_gate_prompt_e2_rules():
     p = LG._build_gate_prompt([{"sub_name": "문제해결", "evidence": ["e"], "claimed_level": 3, "ref": LG.level_reference("performance_management", "문제해결")}])
     assert "Lv.n 요건이 일부라도" in p and "결락이면 Lv.n-1" in p and "사유에 결락을 적었으면 레벨은 n-1" in p
     assert "n-1 이 Lv.1 이면" in p and "아니면 2 다" in p
-    assert LG.GATE_PROMPT_VERSION_CLAUDE == "2026-10-23.v3" and LG.GATE_PROMPT_VERSION == "2026-11-06.v4-scope"
+    # (2026-12-07 P24c) claude 게이트 버전 v4-criteria — 인재육성·디지털 활용 능력의 기준 서술이 바뀌어 캐시를 가른다(기준 서술은 캐시 열쇠에 없다). gemini 열쇠는 그대로
+    assert LG.GATE_PROMPT_VERSION_CLAUDE == "2026-12-07.v4-criteria" and LG.GATE_PROMPT_VERSION == "2026-11-06.v4-scope"
 
 
 def test_split_generalized_matches_probe_dictionary():

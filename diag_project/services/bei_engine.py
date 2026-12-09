@@ -480,6 +480,44 @@ def mark_unconfirmed(store: dict, chapter: str, sub: str | None) -> dict:
     return _add_to_list(store, "unconfirmed", chapter, sub) if sub else store
 
 
+# ── (2026-12-07 P24-3 A-4) 영역 마무리의 '하나만 더' 질문 ──────────────────────────────────────────────────────────
+#   영역을 닫기 직전에 근거가 가장 약한 하위역량 하나를 한 번 더 묻는다(영역당 한 번, 영역 예산 밖의 한 턴). 그 답은 짧은 사례 한 건으로 기록된다
+#   (final_ask 표시가 붙은 훑는 사례 — 꼬리 질문 없이 그 답 하나로 닫는다).
+def final_asked(store: dict | None, chapter: str | None) -> bool:
+    return bool(_list(store, "final_ask", chapter))
+
+
+def weakest_sub(store: dict | None, chapter: str | None, all_subs: list[str]) -> str | None:
+    """근거가 가장 약한 하위역량 — 자기 질문에 답이 없었던 것(unconfirmed) → 사례 없음(no_case_subs) → 그 하위역량으로 연 사례들의 리더 턴이 가장 적은 것.
+    같으면 정의 순서의 앞쪽."""
+    subs = list(all_subs or [])
+    if not subs:
+        return None
+    for key in ("unconfirmed", "no_case_subs"):
+        hit = [x for x in subs if x in set(_list(store, key, chapter))]
+        if hit:
+            return hit[0]
+    turns = {x: 0 for x in subs}
+    for e in episodes(store, chapter):
+        if e.get("opener_sub") in turns:
+            turns[e["opener_sub"]] += int(e.get("leader_turns") or 0)
+    return min(subs, key=lambda x: (turns[x], subs.index(x)))
+
+
+def open_final_ask(store: dict, chapter: str, sub: str, opener_key: str | None) -> tuple[dict, dict]:
+    """'하나만 더' 질문을 짧은 사례로 연다 — (store, ep). 그 하위역량의 '사례 없음·미확인' 표시는 지운다(이 답으로 다시 정한다)."""
+    for key in ("unconfirmed", "no_case_subs"):
+        m = dict(store.get(key) or {})
+        if sub in (m.get(chapter) or []):
+            m[chapter] = [x for x in m[chapter] if x != sub]
+            store[key] = m
+    store, ep = new_episode(store, chapter, sub, opener_key, kind="sweep")
+    ep["final_ask"] = 1
+    store = update_episode(store, chapter, ep)
+    store = _add_to_list(store, "final_ask", chapter, sub)
+    return store, ep
+
+
 def uncovered(store: dict | None, chapter: str | None, all_subs: list[str], priority: list[str] | None = None) -> list[str]:
     """covered(strong)·no_case·unconfirmed 를 뺀 하위역량(정의 순서 첫 항목 고정 + priority 우선)."""
     from diag_project.services.traversal import order_by_priority

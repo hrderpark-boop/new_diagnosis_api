@@ -64,6 +64,7 @@ CASE = [("model", "최근에 지표를 바꿔 본 일이 있습니까?"), ("user
 
 def test_p23_render_strips_instruction_fragment(monkeypatch):
     from diag_project.services import coach_v2 as V
+    monkeypatch.setattr(V, "recv_issues", lambda *a, **k: [])      # (P24-3) 받는 말 검사는 tests/test_p24d.py 에서 따로 본다 — 여기서는 그 밖의 장치만
     monkeypatch.setenv("FM_HALF_LEVEL", "1")
     monkeypatch.delenv("FM_LLM_STUB", raising=False)
     summ, q = "현업 적용률을 팀 지표로 삼고 인사팀에 제안하셨다고 이해했습니다.", "넓힌 뒤에 리더님이 맡고 계신 일은 무엇입니까?"
@@ -73,16 +74,17 @@ def test_p23_render_strips_instruction_fragment(monkeypatch):
     for fn, extra in ((V.render_s, {}), (V.render, {"result_filled": True})):
         llm, meta = _LLM([f"{summ} {BRACKET} {q}"]), {}
         out = asyncio.run(fn(llm, meta=meta, **extra, **kw))
-        assert out == (f"{summ} {note} {q}", "llm") and meta["instr_leak"] == 1 and len(llm.calls) == 1, fn.__name__
+        want = f"{summ} {q}" if fn is V.render_s else f"{summ} {note} {q}"      # (P24-3) Sonnet 경로는 고정 알림 문구를 끼우지 않는다
+        assert out == (want, "llm") and meta["instr_leak"] == 1 and len(llm.calls) == 1, fn.__name__
     # 조각이 문장 가운데에 끼어 있다 — 한 번 다시 쓴다
     llm, meta = _LLM([f"현업 적용률을 [핵심 행동 하나] 팀 지표로 삼으셨다고 이해했습니다. {q}", f"{summ} {q}"]), {}
     out = asyncio.run(V.render_s(llm, meta=meta, **kw))
-    assert out == (f"{summ} {note} {q}", "llm_retry") and "instr_leak" in meta["rewrite"] and "괄호" in llm.calls[1]["prompt"]
-    # 다시 써도 그러면 이해 확인을 빼고 [고정 알림 + 질문]만
+    assert out == (f"{summ} {q}", "llm_retry") and "instr_leak" in meta["rewrite"] and "괄호" in llm.calls[1]["prompt"]
+    # 다시 써도 그러면 앞 문장(받는 말)을 떼고 질문만(P24-3 — 고정 알림 문구는 없다)
     bad = f"현업 적용률을 [핵심 행동 하나] 팀 지표로 삼으셨다고 이해했습니다. {q}"
     llm, meta = _LLM([bad, bad]), {}
     out = asyncio.run(V.render_s(llm, meta=meta, **kw))
-    assert out[0] == f"{note} {q}" and meta.get("sum_drop") == "instr_leak" and "[" not in out[0]
+    assert out[0] == q and meta.get("recv_drop") == "instr_leak" and "[" not in out[0]
     # 지시문 — 모델이 옮겨 적을 만한 설명 문구를 정리했다
     for sysm in (V.build_system_s("wrap", "Jessica"), V.build_system("wrap", "Jessica")):
         assert "따로 들어가므로" not in sysm and "옮겨 적지 않는다" in sysm

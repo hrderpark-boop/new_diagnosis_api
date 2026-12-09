@@ -107,6 +107,7 @@ def test_p17_own_question_ledger_rules(monkeypatch):
 def test_p17_single_tail_line_and_handler_wiring(monkeypatch):
     from diag_project.routes import diagnoses as D
     from diag_project.services import coach_v2 as V
+    monkeypatch.setattr(V, "recv_issues", lambda *a, **k: [])      # (P24-3) 받는 말 검사는 tests/test_p24d.py 에서 따로 본다 — 여기서는 그 밖의 장치만
 
     class _LLM:
         def __init__(self, outs):
@@ -203,6 +204,7 @@ def test_p18_one_ask_repeat_accept_and_wrap_rules(monkeypatch):
     마무리 턴의 이해 확인은 핵심 행동 하나만, 빠진 것을 말하는 표현 없이."""
     from diag_project.routes import diagnoses as D
     from diag_project.services import coach_v2 as V
+    monkeypatch.setattr(V, "recv_issues", lambda *a, **k: [])      # (P24-3) 받는 말 검사는 tests/test_p24d.py 에서 따로 본다 — 여기서는 그 밖의 장치만
 
     class _LLM:
         def __init__(self, outs):
@@ -222,7 +224,7 @@ def test_p18_one_ask_repeat_accept_and_wrap_rules(monkeypatch):
         for sysm in (mid, build("mid", "Lucas", prior=True), build("wrap", "Lucas")):
             assert not re.findall(r"[\"“]([^\"”]{6,})[\"”]", sysm) and "그 건은 들었습니다" not in sysm and "하시기로" not in sysm
     wrap = V.build_system_s("wrap", "Lucas")
-    assert "핵심 행동 하나만" in wrap and "무엇이 확인되지 않았는지를 적지 않는다" in wrap and "기억나지 않는다거나 모른다고 답한 것" in wrap
+    assert "받는 말 한 문장, 이어서 확인 질문 한 문장" in wrap and "기억나지 않는다거나 모른다고 답한 것" in wrap      # (P24-3) 이해 확인 문장은 없어졌다
     assert "바로 앞 질문과 같은 것" in wrap and "일어나지 않은 일을 가정한 것" in wrap
     wrap_h = V.build_system("wrap", "Lucas")
     assert "핵심 행동 하나만" in wrap_h and "무엇이 확인되지 않았는지는 이 문장에 적지 않는다" in wrap_h and "바로 앞 질문과 같은 것을 다시 묻지 않는다" in wrap_h
@@ -251,11 +253,9 @@ def test_p18_one_ask_repeat_accept_and_wrap_rules(monkeypatch):
     tq = "그 뒤 그 팀원의 납기는 어떻게 달라졌습니까?"
     meta_sum = "면담 뒤 팀원이 어떻게 달라졌는지는 아직 비어 있다고 이해했습니다."
     one = "늦은 건을 표로 정리해 평가 이유를 설명하신 것으로 이해했습니다."
-    llm, meta = _LLM([f"{meta_sum} {tq}", f"{one} {tq}"]), {}
-    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{one} {note} {tq}", "llm_retry") and meta["rewrite"] == "sum_meta"
-    assert "무엇이 확인되지 않았는지를 말하는 표현" in llm.calls[1]["prompt"]
-    llm, meta = _LLM([f"{meta_sum} {tq}"] * 2), {}
-    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{note} {tq}", "llm_retry") and meta["sum_drop"] == "sum_meta" and meta["parts"] == "23"
+    # (2026-12-09 P24-3) Sonnet 경로의 마무리 턴은 받는 말 + 확인 질문 — 이해 확인 문장을 따로 보지 않는다(받는 말 검사는 tests/test_p24d.py)
+    llm, meta = _LLM([f"{meta_sum} {tq}"]), {}
+    assert asyncio.run(V.render_s(llm, meta=meta, **wkw)) == (f"{meta_sum} {tq}", "llm") and "sum_drop" not in meta and note not in f"{meta_sum} {tq}"
     assert V.summary_issue([meta_sum]) == "sum_meta" and V.summary_issue([one]) is None
     llm, meta = _LLM([f"{meta_sum} {tq}"] * 2), {}
     assert asyncio.run(V.render(llm, meta=meta, asked=["beyond", "team"], result_filled=False, **wkw)) == (f"{note} {tq}", "llm_retry") and meta["sum_drop"] == "sum_meta"

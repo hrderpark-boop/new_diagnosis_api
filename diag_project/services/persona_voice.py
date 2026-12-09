@@ -200,7 +200,7 @@ _EXIST_TAILS = {
     "Ella": ("떠오르는 게 있어요?", "기억나는 게 있으면 들려주세요."),
     "Jessica": ("떠오르는 것이 있습니까?", "기억나는 일이 있으면 말씀해 주십시오."),
     "Olivia": ("떠오르는 게 있을까요?", "기억나는 게 있다면 들려주실래요?"),
-    "Lucas": ("떠오르는 게 있나요?", "기억나는 것이 있습니까?"),      # (2026-11-15 P13-B) 둘째 꼬리가 서술어 없이 끝났다 → 온전한 질문으로
+    "Lucas": ("떠오르는 것이 있습니까?", "기억나는 장면이 있습니까?"),      # (P24-3 A-5) 합쇼체로 통일      # (2026-11-15 P13-B) 둘째 꼬리가 서술어 없이 끝났다 → 온전한 질문으로
 }
 
 
@@ -289,11 +289,9 @@ def _voice_question_raw(persona_name: str | None, text: str, *, variant: int = 0
         body = re.sub(r"(?<![가-힣])하신 적", "직접 하신 적", body, count=1) if "직접" not in body else body
         return _michael_request(body, variant)
     if k == "Lucas":
-        s = t
-        for pat, rep in _LUCAS_CUTS:
-            s = re.sub(pat, rep, s)
-        s = re.sub(r"\s{2,}", " ", s).strip()
-        return _vary_exist_tail(s, k, variant) if s.count("?") == 1 else t
+        # (2026-12-07 P24-3 A-5) Lucas 도 질문을 합쇼체로 — 종전의 '~나요?' 어미표(_LUCAS_CUTS)는 쓰지 않는다. 도입구·호칭 없이 어미만 바꾼다.
+        #   사전 문안의 낱말은 그대로 둔다(P13b-3).
+        return _vary_exist_tail(_apply_endings(t, 1), k, variant)
     return t
 
 

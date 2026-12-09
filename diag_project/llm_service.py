@@ -89,7 +89,8 @@ BEST_MODEL = ANALYSIS_MODEL
 #   이 값을 올려 캐시를 자동 무효화한다(버전 미변경 호출만 캐시 반환).
 _ANALYSIS_PROMPT_VERSION = "2026-08-20.v2-e2a"  # E-2a: asked_subs 탐색집중 주입 (gemini 캐시 키 보존 — claude 는 아래 _DEEP_PROMPT_VERSION_CLAUDE 로 가른다)
 # (2026-12-04 P24-1) v6 — 담당 업무 맥락을 풀어 넣고(원문을 서술에 옮겨 쓰지 말라는 줄), 문체 규칙에 문장 끝 말투 한 줄을 넣었다 — 캐시 무효화
-_DEEP_PROMPT_VERSION_CLAUDE = "2026-12-04.v6-role-context-register"   # (P6-2) 근거 출처 우선순위·KPI 양쪽 근거 규칙 — 캐시 무효화  # (P2-4) 심층 프롬프트를 system/로그/역량 블록으로 재배치(prompt caching)
+# (2026-12-07 P24c) v7 — 루브릭 블록의 인재육성 Lv.1·Lv.2 서술·예시, 디지털 활용 능력 Lv.3 서술·예시가 바뀌었다(루브릭 글은 캐시 열쇠에 들어가지 않는다) — 캐시 무효화
+_DEEP_PROMPT_VERSION_CLAUDE = "2026-12-07.v7-talent-digital-criteria"   # (P6-2) 근거 출처 우선순위·KPI 양쪽 근거 규칙 — 캐시 무효화  # (P2-4) 심층 프롬프트를 system/로그/역량 블록으로 재배치(prompt caching)
 
 # T-1: 판정 호출(deep_analysis·level_gate·summary·dtrack_gate)의 temperature.
 #   기본 0(결정론). T-3 비교용으로 ANALYSIS_TEMPERATURE=0.7 오버라이드 가능.

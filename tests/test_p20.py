@@ -104,7 +104,8 @@ def test_p20_gate_prompt_schema_and_cache_key_behind_switch(monkeypatch):
     assert sorted(set(HALF_LEVEL_CRITERIA) - PROVISIONAL_SUBS) == sorted(names) and len(PROVISIONAL_SUBS) == 12
     assert half_criteria("없는 하위역량") == {}
     # (P21) 넓히는 과정의 교육·안내는 운영이 아니다 — 디지털 활용 능력의 Lv.3+ 문장은 점검·보완을 계속 맡는 것으로
-    assert "점검·보완을 계속 맡음" in HALF_LEVEL_CRITERIA["디지털 활용 능력"][3] and "안내서를 만들어 넓히고" not in HALF_LEVEL_CRITERIA["디지털 활용 능력"][3]
+    # (2026-12-07 P24c 검토자 확정) 디지털 활용 능력의 3.5 는 팀 밖 운영이 아니라 'Lv.3 에 더해 연계·자동화를 본인이 만들어 씀'으로 바뀌었다
+    assert "본인이 만들어 씀" in HALF_LEVEL_CRITERIA["디지털 활용 능력"][3] and "안내서를 만들어 넓히고" not in HALF_LEVEL_CRITERIA["디지털 활용 능력"][3]
 
 
 def test_p20_votes_use_value_median(monkeypatch):
@@ -280,7 +281,7 @@ def test_p20j_gate_rule_says_what_operation_means(monkeypatch):
     assert "다른 하위역량을 다룬 사례의 발화로 표시하지 않는다" in LG.GATE_SYSTEM_HALF
     assert "안내" not in HALF_LEVEL_CRITERIA["의사소통"][3]              # 넓히는 과정의 안내는 운영이 아니다
     assert "넓힌 뒤에도 리더 본인이 계속 맡는 일" not in LG.GATE_SYSTEM   # 꺼진 경로의 지시문은 그대로
-    assert LG.HALF_PROMPT_VERSION == "2026-12-03.half-v5"      # (P22 B-1) 범위 내 최선형(규칙 11) · (P23-6) 자기관리 셋으로 한정
+    assert LG.HALF_PROMPT_VERSION == "2026-12-07.half-v6"      # (P22 B-1) 범위 내 최선형(규칙 11) · (P23-6) 자기관리 셋으로 한정 · (P24c) 인재육성 2.5·디지털 3.5 문장
 
 
 def test_p20j_mark_quote_must_come_from_own_case(monkeypatch):

@@ -182,11 +182,12 @@ def test_b_lucas_voice_question_three_variants_are_full_sentences():
 def test_b_lucas_exist_tails_sample():
     q = "새로운 방향에 확신이 서지 않던 팀원들과 뜻을 맞추신 일, 최근에 있으셨어요?"
     v0, v1, v2 = (V.voice_question("Lucas", q, variant=v) for v in range(3))
-    assert v0.endswith("맞추신 일, 최근에 있었나요?")
-    assert v1.endswith("맞추신 일, 최근에 떠오르는 게 있나요?")
-    assert v2.endswith("맞추신 일, 최근에 기억나는 것이 있습니까?")
+    # (2026-12-07 P24-3 A-5) Lucas 도 질문을 합쇼체로 통일
+    assert v0.endswith("맞추신 일, 최근에 있으셨습니까?")
+    assert v1.endswith("맞추신 일, 최근에 떠오르는 것이 있습니까?")
+    assert v2.endswith("맞추신 일, 최근에 기억나는 장면이 있습니까?")
     # 조사를 떼지 않는다 — '…만든 적이 있었어요?' 의 '이'
-    assert V.voice_question("Lucas", "그 방향을 팀과 같이 앉아 구체적인 계획으로 만든 적이 있었어요?").endswith("만든 적이 있었나요?")
+    assert V.voice_question("Lucas", "그 방향을 팀과 같이 앉아 구체적인 계획으로 만든 적이 있었어요?").endswith("만든 적이 있었습니까?")
     # 다른 코치의 꼬리는 그대로
     assert V.voice_question("Jessica", q, variant=2).endswith("기억나는 일이 있으면 말씀해 주십시오.")
 

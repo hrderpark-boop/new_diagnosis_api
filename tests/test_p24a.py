@@ -61,8 +61,9 @@ def test_p24a_unreadable_reask_opens_the_question():
     assert '"unreadable": "unreadable"' in route and '_pline_rq(_pn_rq, "input_unreadable") if _reask_kind == "unreadable"' in route
 
 
-def test_p24a_pick_question_is_rewritten_once():
+def test_p24a_pick_question_is_rewritten_once(monkeypatch):
     from diag_project.services import coach_v2 as V
+    monkeypatch.setattr(V, "recv_issues", lambda *a, **k: [])      # (P24-3) 받는 말 검사는 tests/test_p24d.py 에서 따로 본다 — 여기서는 그 밖의 장치만
     pick = "그 기준은 팀원들과 같이 세우셨습니까, 아니면 미리 세워 두고 알리셨습니까?"
     assert V.asks_pick(pick) and V.asks_pick("직접 고치셨는지 아니면 맡기셨는지 말씀해 주시겠습니까?")
     # 낱말 둘을 잇는 '또는'은 고르게 하는 질문이 아니다

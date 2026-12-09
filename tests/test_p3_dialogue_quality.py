@@ -68,7 +68,7 @@ def test_anchor_tail_three_variants_per_persona():
     assert m[2].endswith("맞추신 적, 기억나는 일 있으면 얘기해 주세요.")
     b = [V.voice_question("Michael", "최근에 정보가 부족한데도 중요한 결정을 내려야 했을 때, 어떻게 하셨어요?", variant=v) for v in (0, 1, 2)]
     assert b[0].endswith("하셨는지 들려주세요.") and b[1].endswith("하셨는지 떠오르는 대로 말씀해 주세요.") and b[2].endswith("하셨는지 기억나는 대로 얘기해 주세요.")
-    assert V.voice_question("Lucas", anchors[0], variant=1).endswith("맞추신 일, 최근에 떠오르는 게 있나요?")
+    assert V.voice_question("Lucas", anchors[0], variant=1).endswith("맞추신 일, 최근에 떠오르는 것이 있습니까?")      # (P24-3 A-5) 합쇼체
 
 
 
@@ -101,7 +101,7 @@ def test_pipeline_wiring_rotation_broken_suggestion():
     assert "_judge_slots(llm, transcript=" in src and "_map_episode(llm, transcript=" in src and 'state["bei_card"] = _bec(' in src
     assert "_bei.restore(_pst, _ledger_snapshot)" in src
     # (s2a 교정) 사례 경계에서 Michael 실행 의지 대기 해제 · 슬롯이 겨냥하는 슬롯이 찼으면 슬롯 생략 · SWEEP 앵커는 여는 질문과 다른 문안
-    assert '_mqp_o.pop(chapter, None)' in src and '_slot_target_now not in _filled_s' in src and 'alt=(instruction_used == "SWEEP_ANCHOR"' in src
+    assert '_mqp_o.pop(chapter, None)' in src and '_slot_target_now not in _filled_s' in src and 'alt=((instruction_used == "SWEEP_ANCHOR"' in src
     for gone in ("target_bridge_line", "force_ladder_probe", "result_fallback_question", "receive_fallback(", "cap_leads_persona"):
         assert gone not in src, gone
     # (2026-11-05 P4-3) 흉터 문장은 8-v 에서 삭제(교체·재생성 없음)·권유문 제거는 유지

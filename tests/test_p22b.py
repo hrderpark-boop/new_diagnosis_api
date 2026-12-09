@@ -67,7 +67,9 @@ def test_p22_criteria_doc_matches_code():
     spec.loader.exec_module(mod)
     text = mod.build()
     assert (root / "docs" / "half_level_criteria_2026-12.md").read_text(encoding="utf-8") == text
-    assert text.count("| (나) 범위 내 최선 |") == 3 and text.count("| (가) 확산 |") == 23 and text.count("**확인 필요**") >= 3      # (P23-6)
+    # (2026-12-07 P24c) 디지털 활용 능력은 (가) 확산형이지만 3.5 를 팀 안에서 본다 — 유형 칸이 따로 적힌다(22 + 1)
+    assert text.count("| (나) 범위 내 최선 |") == 3 and text.count("| (가) 확산 |") == 22 and text.count("| (가) 확산 · 3.5 는 팀 안 |") == 1
+    assert text.count("**확인 필요**") >= 3      # (P23-6)
     assert "임시 채택 — 사용자 검토 전" in text
 
 
@@ -90,7 +92,7 @@ def test_p22_gate_prompt_for_best_in_scope_behind_switch(monkeypatch):
     first, second = on_body.split("\n\n[2] ")[0], on_body.split("\n\n[2] ")[1]
     assert "[범위 내 최선형]" in first and LEVEL4_CRITERIA["자기인식"] in first
     assert "[범위 내 최선형]" not in second and LEVEL4_CRITERIA["문제해결"] not in on_body
-    assert LG.HALF_PROMPT_VERSION == "2026-12-03.half-v5" and LG.HALF_PROMPT_VERSION in LG._cache_key("p", "s", ["e"], 3, "claude")
+    assert LG.HALF_PROMPT_VERSION == "2026-12-07.half-v6" and LG.HALF_PROMPT_VERSION in LG._cache_key("p", "s", ["e"], 3, "claude")
 
 
 def test_p22_half_mark_skips_scope_for_best_in_scope():
