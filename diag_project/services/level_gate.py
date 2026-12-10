@@ -51,6 +51,7 @@ def level_reference(competency_key: str, sub_name: str) -> Dict[int, str]:
     """해당 하위역량의 레벨(1~4) 서술 + 행동 예시를 합쳐 반환.
 
     게이트가 evidence 를 대조할 '기준 서술'. 없으면 빈 dict.
+    (P26-1) 5점 척도의 본문은 data/scale5.CRITERIA 를 쓴다(_build_gate_body_s5) — 이 함수는 그 경로에서 '기준이 있는 하위역량인가'의 확인에만 쓰인다.
     """
     comp = COMPETENCY_FRAMEWORK.get(competency_key) or {}
     for ind in (comp.get("indicators") or {}).values():
@@ -100,6 +101,8 @@ def _episodes_block_for(items: list) -> str:
 def _build_gate_body(items: list) -> str:
     """배치 게이트 본문. items: [{sub_name, evidence, claimed_level, ref, episodes?}].
     (P6) 항목에 사례가 있으면 '[사례 참조] 사례 A 의 일부 — 레벨은 사례 A 전체의 행동으로' 한 줄을 붙인다(사례 전문은 _episodes_block_for)."""
+    if _s5_on():                                         # (P26-1) 5점 척도 — 항목마다 아홉 문장과 유형
+        return _build_gate_body_s5(items)
     blocks = []
     half = _half_on()
     for i, it in enumerate(items, 1):
@@ -215,6 +218,137 @@ GATE_SYSTEM_HALF = GATE_SYSTEM[:GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_HALF
 HALF_PROMPT_VERSION = "2026-12-09.half-v7"       # 중간 단계 판정의 캐시 버전 — 정수 채점(스위치 꺼짐)의 캐시 열쇠는 그대로 둔다. (P22) v3: 범위 내 최선형(규칙 11) · (P23) v4: 범위 내 최선형을 자기관리 셋으로
 
 
+# ── (2026-12-10 P26-1) 5점 척도 — FM_SCALE5=1 일 때만 쓰는 지시문. 끄면 위의 GATE_SYSTEM / GATE_SYSTEM_HALF 그대로 ──────────────
+#   공통 틀(사용자 결정 2026-12-10): Lv.3 기준 수립 · Lv.4 팀 정착(종전 Lv.3 서술) · Lv.5 조직 확산(공식 제도, 세 부서 이상 또는 전사).
+#   규칙 1~5·7·8 은 그대로 두고, 규칙 6(설계 = Lv.3)을 '다섯 수준의 뜻'으로, 규칙 9 를 Lv.5 범위로 바꾸고 10~13 을 더한다.
+#   종전 규칙 6(리더가 기준·절차를 제안해 팀의 방식이 됨)은 이제 Lv.4 의 충분조건이다.
+_RULE6_HEAD = "6. (설계 = Lv.3)"
+_RULE7_HEAD = "7. (사례 단위 판정)"
+_RULE6_S5 = (
+    "6. (다섯 수준의 뜻) 항목마다 [수준 기준]에 Lv.1 ~ Lv.5 와 그 사이 표시(Lv.n+)의 문장이 있다. 그 문장이 그 하위역량의 기준이고, 공통된 뜻은 아래와 같다.\n"
+    "   · Lv.2 수행: 기본 행동을 수행했다. 기존 기준을 따라 점검·공유만 한 것은 Lv.2 다.\n"
+    "   · Lv.3 기준 수립: 리더가 기준이나 방식을 직접 만들었고 실제로 적용해 봤다(한 번이어도 된다).\n"
+    "   · Lv.4 팀 정착: 그 기준·방식이 팀의 방식으로 자리 잡았다 — 팀원들이 계속 그렇게 하고 있다는 내용이 리더 발화에 있어야 한다. "
+    "리더가 기준·틀·지표·절차를 직접 제안해 팀이 채택했고 그것이 팀의 합의·운영 방식이 됐다는 내용이 있으면 Lv.4 로 충분하다"
+    "(목표치·점검 주기 같은 세부가 비어 있다는 이유로 내리지 않는다).\n"
+    "   · Lv.5 조직 확산: 조직의 공식 제도로 정해져 세 부서 이상 또는 전사에서 쓰인다(규칙 9).\n"
+    "   [수준 기준]의 Lv.4 문장은 그 행동이 팀의 방식으로 자리 잡았을 때의 모습이다. 문장의 행동이 한 번 있었을 뿐 팀의 방식으로 자리 잡았다는 내용이 없으면 "
+    "Lv.4 가 아니다 — Lv.3 이하의 문장으로 판정한다.\n"
+    "   '노력했다'는 판정 낱말로 쓰지 않는다. 위의 행동이 리더 발화에 있는지로만 판정한다.\n"
+)
+_RULE9_S5 = (
+    "9. (Lv.5 범위) Lv.5 는 리더가 만든 방식이 조직의 공식 제도·정책으로 정해져 세 부서 이상 또는 전사에서 쓰인다는 사실이 사례에 있을 때만 준다. "
+    "다른 부서가 실제로 쓰게 된 것, 한두 부서의 공식 제도로 정해진 것은 Lv.5 가 아니다(규칙 10 의 Lv.4 + 표시). "
+    "팀 안에서 자리 잡은 것은 아무리 정착했어도 Lv.4 가 상한이다.\n"
+    "10. (사이 표시) supported_level 은 정수로 낸다. 그 수준이 1~4 이고 그 항목의 Lv.n+ 문장에 해당하는 내용이 리더 본인의 구체적인 행동으로 사례에 있으면 "
+    "upper_partial=true 로 표시하고, 그 행동이 드러난 리더 발화를 upper_quote 에 원문 그대로 한 문장 이상 옮긴다(요약하거나 고쳐 쓰지 않는다). "
+    "해당하지 않으면 upper_partial=false, upper_quote 는 빈 문자열이다.\n"
+    "   · Lv.1 + 표시: Lv.1 의 모습이 주로 보이지만 Lv.2 의 기본 행동 하나가 리더 본인의 행동으로 확인된다.\n"
+    "   · Lv.2 + 표시: Lv.2 의 행동을 스스로 되풀이해 하고 있다. 본인이 만든 기준·방식은 발화에 없다(있으면 Lv.3 이다).\n"
+    "   · Lv.3 + 표시: 직접 만든 기준·방식을 팀의 것으로 만들려는 행동(공유·설명·설득·시범 적용·점검 가운데 하나 이상)이 발화에 있다. "
+    "팀원들이 계속 따르고 있다는 내용은 없다(있으면 Lv.4 다).\n"
+    "   · Lv.4 + 표시: 팀에 자리 잡은 방식이 팀 밖으로 나갔다 — 다른 부서가 실제로 쓰거나(넓힌 뒤의 운영을 리더 본인이 맡았는지는 따지지 않는다) "
+    "한두 부서의 공식 제도로 정해졌다. 결과를 알리거나 자료를 전달한 데서 그치면 표시하지 않는다. upper_quote 에는 팀 밖 대상이 드러난 문장을 넣고, "
+    "그 팀 밖 대상을 가리키는 낱말을 upper_quote 안의 글자 그대로 upper_target 에 적는다 — 리더 자신의 팀이나 팀원을 가리키는 말은 팀 밖 대상이 아니다.\n"
+    "   · upper_quote 는 이 항목 하위역량의 근거 사례에서 나온 리더 발화여야 한다. 다른 하위역량을 다룬 사례의 발화로 표시하지 않는다.\n"
+    "   · 태도·의도·계획·남이 한 일은 표시의 근거로 세지 않는다. 사례에 없는 행동을 짐작해 표시하지 않는다.\n"
+    "   · 규칙 3 으로 한 단계 내린 경우에도, 내린 수준의 Lv.n+ 문장에 해당하면 표시한다.\n"
+    "   · 표시는 주장 레벨과 무관하다(supported_level 이 주장 레벨과 같아도 붙일 수 있다). Lv.5 와 0 에는 붙이지 않는다.\n"
+    "11. (팀 밖 근거의 출발) Lv.4 + 표시와 Lv.5 는 그 방식의 출발에 리더 본인의 행동(제안·설계)이 발화에 있을 때만 준다. 다른 부서가 쓰게 된 경위나 "
+    "제도가 된 경위에 리더 본인의 행동이 없으면, 팀 밖 이야기는 빼고 팀 안에서 확인되는 근거로만 수준을 정한다.\n"
+    "12. (유형) 항목에 [유형] 줄이 있으면 아래를 따른다. [유형] 줄이 없는 항목은 규칙 6·9·10·11 그대로다.\n"
+    "   · 자기 범위 안: 규칙 6·9·11 과 규칙 10 의 표시 풀이를 적용하지 않고 그 항목 [수준 기준]의 문장만 따른다. Lv.4 는 본인의 습관·계획·기준이 구체적으로 "
+    "세워져 실천되고 있을 때 주며, 기간·주기·기록 같은 구체가 리더 발화에 있어야 한다. Lv.4 + 표시와 Lv.5 는 그로 인해 팀이나 주변에 생긴 긍정적인 변화가 "
+    "발화에 있을 때다. 팀 밖 확산이나 조직의 공식 제도는 요구하지 않는다.\n"
+    "   · 그 역량 안에서 최선: Lv.3 과 Lv.3 + 표시까지는 규칙 6·10 그대로다. Lv.4 는 본인의 방식이 구체적으로 세워져 실천되고 있을 때 주며, 주기나 기록 같은 "
+    "구체가 리더 발화에 있어야 한다(팀 정착은 요구하지 않는다). Lv.4 + 표시와 Lv.5 는 그로 인해 상대에게 생긴 변화가 발화에 있을 때다"
+    "(규칙 9·11 과 팀 밖 대상은 적용하지 않는다).\n"
+    "   · 반복 또는 기준 수립: Lv.3 은 [수준 기준]의 Lv.3 문장대로, 그 행동을 반복해서 했거나 기준·방식을 직접 만들어 적용했을 때 준다. 나머지는 규칙 그대로다.\n"
+    "   · 정의서 기준: Lv.4 + 표시와 Lv.5 는 [수준 기준]의 문장을 따른다(팀 밖 대상을 가리키는 낱말은 요구하지 않는다).\n"
+    "   · 실행력: Lv.4 와 Lv.4 + 표시는 [수준 기준]의 문장을 따른다(Lv.4 에 팀 정착을 요구하지 않는다). Lv.5 는 규칙 9 그대로다.\n"
+    "   · 디지털: Lv.4 + 표시는 [수준 기준]의 문장을 따른다 — 팀 안에서 본인이 만든 도구 간 연계·자동화도 해당한다(팀 밖 대상을 가리키는 낱말은 요구하지 않는다). "
+    "Lv.5 는 규칙 9 그대로다.\n"
+    "13. (Lv.4 이상의 인용) supported_level 이 4 또는 5 이면 그 수준의 [수준 기준] 문장에 해당하는 내용이 드러난 리더 발화를 level_quote 에 원문 그대로 "
+    "한 문장 이상 옮긴다(Lv.4 라면 팀의 방식으로 자리 잡았음이 드러난 문장, [유형]이 자기 범위 안·그 역량 안에서 최선이면 세워진 방식과 그 주기·기록이 드러난 문장). "
+    "이 항목 하위역량의 근거 사례에서 나온 발화여야 한다. supported_level 이 5 이면 그 제도를 쓰는 팀 밖 대상을 가리키는 낱말을 level_quote 안의 글자 그대로 "
+    "level_target 에 적는다([유형]이 자기 범위 안·그 역량 안에서 최선·정의서 기준이면 빈 문자열). supported_level 이 3 이하이면 둘 다 빈 문자열이다."
+)
+assert _RULE6_HEAD in GATE_SYSTEM and _RULE7_HEAD in GATE_SYSTEM
+GATE_SYSTEM_S5 = (GATE_SYSTEM[:GATE_SYSTEM.index(_RULE6_HEAD)] + _RULE6_S5
+                  + GATE_SYSTEM[GATE_SYSTEM.index(_RULE7_HEAD):GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_S5)
+S5_GATE_VERSION = "2026-12-10.s5-gate-v1"        # 5점 척도 게이트 규칙의 캐시 버전 — 기준 문장의 버전(data/scale5.SCALE5_VERSION)과 함께 열쇠에 들어간다
+
+# [유형] 줄에 쓰는 이름 — 규칙 12 의 낱말과 같아야 한다. 확산형(spread)은 줄을 싣지 않는다(규칙 그대로)
+S5_TYPE_NOTE = {"self": "자기 범위 안", "best": "그 역량 안에서 최선", "repeat3": "반복 또는 기준 수립",
+                "defn": "정의서 기준", "exec": "실행력", "digital": "디지털"}
+# 코드 확인 — Lv.4 + 표시에 팀 밖 대상 낱말을 확인하는 유형 / Lv.5 에 팀 밖 대상 낱말을 확인하는 유형 / Lv.4·5 에 기간·주기·기록을 확인하는 유형
+S5_MARK4_OUTSIDE = frozenset({"spread", "repeat3", "exec"})
+S5_LV5_OUTSIDE = frozenset({"spread", "repeat3", "exec", "digital"})
+S5_CONCRETE = frozenset({"self", "best"})
+
+
+def _s5_on() -> bool:
+    from diag_project.services.scoring import scale5_on
+    return scale5_on()
+
+
+def _marks_on() -> bool:
+    """사이 표시(n.5)를 쓰는 경로인가 — 5점 척도 또는 중간 점수."""
+    return _s5_on() or _half_on()
+
+
+def s5_type(sub_name: str | None) -> str:
+    from diag_project.data.scale5 import SUB_TYPES
+    return SUB_TYPES.get(sub_name or "", "spread")
+
+
+def _s5_examples(sub_name: str) -> Dict[int, str]:
+    """역량 정의서의 Lv.1·Lv.2 행동 예시(한 줄로). Lv.3·Lv.4 예시는 5점 척도에서 수준의 뜻이 달라져 싣지 않는다."""
+    for comp in COMPETENCY_FRAMEWORK.values():
+        for ind in (comp.get("indicators") or {}).values():
+            if ind.get("name") == sub_name:
+                ex = ind.get("examples") or {}
+                return {lv: " ".join(str(ex.get(lv, "")).split()) for lv in (1, 2) if str(ex.get(lv, "")).strip()}
+    return {}
+
+
+_S5_ROWS = (("1.0", "Lv.1"), ("1.5", "Lv.1+"), ("2.0", "Lv.2"), ("2.5", "Lv.2+"), ("3.0", "Lv.3"),
+            ("3.5", "Lv.3+"), ("4.0", "Lv.4"), ("4.5", "Lv.4+"), ("5.0", "Lv.5"))
+
+
+def _build_gate_body_s5(items: list) -> str:
+    """(P26-1) 5점 척도 게이트 본문 — 항목마다 [유형](확산형이 아니면)·[수준 기준] 아홉 문장·[행동 예시 Lv.1·Lv.2]·근거."""
+    from diag_project.data.scale5 import CRITERIA
+    blocks = []
+    for i, it in enumerate(items, 1):
+        sub = it["sub_name"]
+        crit = CRITERIA.get(sub) or {}
+        _note = S5_TYPE_NOTE.get(s5_type(sub))
+        type_line = f"[유형] {_note}\n" if _note else ""
+        ref_txt = "\n".join(f"  · {lab}: {crit.get(k, '')}" for k, lab in _S5_ROWS)
+        ex = _s5_examples(sub)
+        ex_txt = ("\n[행동 예시 — Lv.1·Lv.2]\n" + "\n".join(f"  · Lv.{lv}: {ex[lv]}" for lv in sorted(ex))) if ex else ""
+        ev_txt = "\n".join(f"  - {e}" for e in it["evidence"])
+        letters = it.get("_letters") or []
+        ep_line = (f"\n[사례 참조] 위 인용은 사례 {', '.join(letters)} 의 일부다 — 어디를 보라는 표시일 뿐이며, 레벨은 그 사례 전체에서 리더가 실제로 한 행동으로 판정한다."
+                   if letters else "")
+        blocks.append(
+            f"[{i}] 하위역량: {sub} (판정기 주장 레벨: Lv.{it['claimed_level']})\n"
+            f"{type_line}[수준 기준]\n{ref_txt}{ex_txt}\n[리더 발화(근거)]\n{ev_txt}{ep_line}"
+        )
+    body = "\n\n".join(blocks)
+    return (
+        f"{body}\n\n"
+        '출력(JSON, 마크다운 금지): {"results": [{"idx": <번호>, '
+        '"supported_level": <0~5 정수>, "category": "구체행동|태도|일반화|부재", '
+        '"reason": "판정 근거 한 줄", "upper_partial": <true|false>, '
+        '"upper_quote": "<upper_partial 이 true 일 때만 — Lv.n+ 문장에 해당하는 행동이 드러난 리더 발화 원문, 아니면 빈 문자열>", '
+        '"upper_target": "<Lv.4 + 표시일 때만 — upper_quote 안에서 팀 밖 대상을 가리키는 낱말을 글자 그대로, 아니면 빈 문자열>", '
+        '"level_quote": "<supported_level 이 4 또는 5 일 때만 — 그 수준이 드러난 리더 발화 원문, 아니면 빈 문자열>", '
+        '"level_target": "<supported_level 이 5 일 때만 — level_quote 안에서 팀 밖 대상을 가리키는 낱말을 글자 그대로, 아니면 빈 문자열>"}]}'
+    )
+
+
 def _half_on() -> bool:
     from diag_project.services.scoring import half_level_on
     return half_level_on()
@@ -226,12 +360,17 @@ def _is_best(sub_name: str | None) -> bool:
 
 
 def gate_system() -> str:
-    """게이트 정적 지시문 — FM_HALF_LEVEL=1 이면 중간 단계 규칙이 든 것."""
+    """게이트 정적 지시문 — FM_SCALE5=1 이면 다섯 수준 규칙, FM_HALF_LEVEL=1 이면 중간 단계 규칙이 든 것."""
+    if _s5_on():
+        return GATE_SYSTEM_S5
     return GATE_SYSTEM_HALF if _half_on() else GATE_SYSTEM
 
 
 def _half_parts() -> tuple:
-    """캐시 열쇠의 중간 단계 성분 — 켜져 있을 때만 붙는다(꺼진 경로의 기존 캐시 열쇠 보존)."""
+    """캐시 열쇠의 중간 단계·5점 척도 성분 — 켜져 있을 때만 붙는다(꺼진 경로의 기존 캐시 열쇠 보존)."""
+    if _s5_on():
+        from diag_project.data.scale5 import SCALE5_VERSION
+        return (f"s5:{S5_GATE_VERSION}:{SCALE5_VERSION}",)
     return (HALF_PROMPT_VERSION,) if _half_on() else ()
 
 
@@ -342,15 +481,34 @@ def concrete_fix(verified: int | None, texts: list[str] | None) -> tuple:
 _HALF_UPPER_RE = re.compile(r"윗\s*단계|표시|공식[^.]{0,12}(제도|정책)|제도·정책|정책으로|퍼졌|퍼지|확산|넓힌\s*뒤|넓히|팀\s*밖")
 
 
-def concession_fix(verified: int | None, reason: str) -> tuple:
-    """(verified_level, fixed:bool, note). 결락 서술 + 같은 레벨 수여 → n-1(최소 2)."""
+# (2026-12-10 P26-1) 5점 척도의 같은 판별 — 준 수준보다 윗 단계의 조건(기준 수립·팀 정착·팀 밖·공식 제도·주기와 기록·주변의 변화)에 못 미친다고 적은
+#   문장은 준 수준의 결락이 아니다. (상한 수준, 낱말) — 준 수준이 상한 이하일 때만 윗 단계 이야기로 본다.
+_S5_UPPER_BY_LEVEL = (
+    (9, re.compile(r"윗\s*단계|표시")),
+    (2, re.compile(r"기준·방식|기준이나\s*방식|직접\s*만[든들]|직접\s*정[한해]")),
+    (3, re.compile(r"자리\s*잡|정착|계속\s*따르|팀의\s*방식|주기|기록|습관")),
+    (4, re.compile(r"팀\s*밖|다른\s*부서|넓히|넓힌|퍼졌|퍼지|확산|공식[^.]{0,12}(제도|정책)|제도·정책|세\s*부서|전사|긍정적인?\s*변화|달라진")),
+)
+_S5_REPEAT_RE = re.compile(r"반복|여러\s*(번|사람|상대)|기준·방식|기준이나\s*방식|직접\s*만[든들]")   # 반복 또는 기준 수립 — 둘 가운데 하나만 있어도 Lv.3
+
+
+def _upper_talk(text: str, verified: int, sub_name: str | None = None) -> bool:
+    """사유문의 이 대목이 준 수준의 결락이 아니라 윗 단계에 못 미치는 까닭을 적은 것인가 — 사이 표시를 쓰는 경로에서만 True 가 될 수 있다."""
+    if _s5_on():
+        if any(verified <= lim and rx.search(text) for lim, rx in _S5_UPPER_BY_LEVEL):
+            return True
+        return bool(verified == 3 and s5_type(sub_name) == "repeat3" and _S5_REPEAT_RE.search(text))
+    return bool(_half_on() and _HALF_UPPER_RE.search(text))
+
+
+def concession_fix(verified: int | None, reason: str, sub_name: str | None = None) -> tuple:
+    """(verified_level, fixed:bool, note). 결락 서술 + 같은 레벨 수여 → n-1(최소 2). (P26-1) sub_name 은 5점 척도의 유형 판별에만 쓴다."""
     if not verified or verified < 2 or not reason:
         return verified, False, ""
-    _half = _half_on()
     mx = _CONCESSION_CROSS_RE.search(reason)
     # (P20-1 판정 3) 결락을 적은 앞 문장까지 보고 윗 단계 이야기인지 가린다
     _mx_ctx = reason[reason.rfind(".", 0, mx.start()) + 1:mx.end()] if mx else ""
-    if mx and int(mx.group(3)) == verified and not (_half and _HALF_UPPER_RE.search(_mx_ctx)):
+    if mx and int(mx.group(3)) == verified and not _upper_talk(_mx_ctx, verified, sub_name):
         new = max(2, verified - 1)
         if new != verified:
             return new, True, f"결락 서술 후 Lv.{verified} 수여 → Lv.{new} (E-2): {mx.group(0)[:80]}"
@@ -361,7 +519,7 @@ def concession_fix(verified: int | None, reason: str) -> tuple:
         higher = [int(x) for x in _LV_RE.findall(sent) if int(x) > verified]
         if higher:
             continue                      # 상위 레벨 결락 언급 — 정상
-        if _half and _HALF_UPPER_RE.search(sent):
+        if _upper_talk(sent, verified, sub_name):
             continue                      # (P20-1 판정 3) 윗 단계·표시에 못 미치는 까닭을 적은 문장 — 정상
         new = max(2, verified - 1)
         if new == verified:
@@ -425,7 +583,7 @@ def _half_own_sources(it: dict) -> list[str] | None:
 
 
 def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, sources: list[str],
-              own_sources: list[str] | None = None, *, best_in_scope: bool = False) -> Dict[str, Any]:
+              own_sources: list[str] | None = None, *, best_in_scope: bool = False, top: int = 4) -> Dict[str, Any]:
     """게이트가 낸 표시를 확인해 판정에 실을 칸을 만든다(순수 함수).
       통과: {"upper_partial": True, "upper_quote": 원문에 있는 문장}
       버림: {"upper_partial": False, "upper_rejected": "level"|"verbatim"|"case"|"scope", "upper_quote_raw": 게이트가 낸 인용}
@@ -435,12 +593,13 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
     scope: Lv.3 + 표시인데 팀 밖 대상이 확인되지 않는다((P22) 범위 내 최선형 하위역량 — best_in_scope — 에서는 이 확인을 하지 않는다.
       (P24c) 3.5 를 팀 안에서 보는 하위역량(half_levels.HALF3_IN_TEAM_SUBS)도 호출자가 best_in_scope=True 로 넘긴다 — 이 인자는 팀 밖 대상 확인만 끈다).
       (P23-2) 게이트가 대상 낱말(upper_target)을 적었으면 outside_target_ok 로 확인한다 — 인용에 글자 그대로 있고 리더 자신의 팀을 가리키는 말이 아니어야 한다.
-      대상 낱말을 적지 않았으면(옛 캐시·누락) 종전처럼 인용을 낱말 목록으로 읽는다."""
+      대상 낱말을 적지 않았으면(옛 캐시·누락) 종전처럼 인용을 낱말 목록으로 읽는다.
+    (P26-1) top = 수준의 상한(기본 4). 5점 척도는 top=5 로 부른다 — 표시는 Lv.1~4 에 붙고, 팀 밖 대상 확인은 Lv.4 + 표시에 한다."""
     if raw.get("upper_partial") is not True:
         return {"upper_partial": False}
     raw_q = str(raw.get("upper_quote") or "").strip()
     rej = lambda why: {"upper_partial": False, "upper_rejected": why, "upper_quote_raw": raw_q[:300]}   # noqa: E731
-    if not verified or verified >= 4 or level_changed:
+    if not verified or verified >= top or level_changed:
         return rej("level")
     # 원문 대조 — 통째로 맞으면 그대로, 아니면 문장으로 나눠 원문에 있는 문장만(한 문장 이상) 남긴다
     _sents = [s for s in re.split(r"(?<=[.!?。])\s+", raw_q) if s.strip()]
@@ -454,10 +613,43 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
             return rej("case")
     quote = " ".join(kept)
     target = str(raw.get("upper_target") or "").strip()
-    if verified == 3 and not best_in_scope:
+    if verified == top - 1 and not best_in_scope:
         if not (outside_target_ok(target, quote) if target else quote_outside_team(quote)):
             return {**rej("scope"), **({"upper_target": target[:60]} if target else {})}
-    return {"upper_partial": True, "upper_quote": quote[:300], **({"upper_target": target[:60]} if (target and verified == 3 and not best_in_scope) else {})}
+    return {"upper_partial": True, "upper_quote": quote[:300], **({"upper_target": target[:60]} if (target and verified == top - 1 and not best_in_scope) else {})}
+
+
+def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sources: list[str],
+                   own_sources: list[str] | None = None) -> tuple:
+    """(2026-12-10 P26-1) 5점 척도의 Lv.4·Lv.5 코드 확인(순수 함수). 반환 (verified_level, fixed:bool, note, 판정에 실을 칸).
+      ① 인용 — 게이트가 낸 level_quote 가 리더 발화 원문에 있고(own_sources 가 주어지면 이 하위역량의 근거 사례 안에) 있어야 한다. 없으면 Lv.3.
+      ② 기간·주기·기록 — 유형이 자기 범위 안·그 역량 안에서 최선이면 리더 발화에 그런 낱말이 있어야 한다(종전 concrete_fix 와 같은 판별). 없으면 Lv.3.
+      ③ 팀 밖 대상 — Lv.5 이고 유형이 확산형(반복 또는 기준 수립 포함)·실행력·디지털이면 게이트가 적은 대상 낱말(level_target)이 인용에 글자 그대로 있고
+         리더 자신의 팀을 가리키는 말이 아니어야 한다(대상 낱말이 없으면 인용을 낱말 목록으로 읽는다). 아니면 Lv.4.
+    Lv.3 이하는 그대로 돌려준다. 통과하면 {"level_quote": 원문에 있는 문장, "level_target": 대상 낱말(Lv.5)}, 내리면 {"level_rejected": 까닭, "level_quote_raw": …}."""
+    if verified not in (4, 5):
+        return verified, False, "", {}
+    typ = s5_type(sub_name)
+    raw_q = str(raw.get("level_quote") or "").strip()
+    _sents = [x for x in re.split(r"(?<=[.!?。])\s+", raw_q) if x.strip()]
+    _match = lambda src: filter_verbatim([raw_q], src, max_n=1) or filter_verbatim(_sents, src, max_n=3)   # noqa: E731
+    kept = _match(sources)
+    why = "" if kept else "verbatim"
+    if kept and own_sources is not None:
+        kept = _match(own_sources)
+        why = "" if kept else "case"
+    if why:
+        return 3, True, f"Lv.{verified} 인용 미확인({why}) → Lv.3", {"level_rejected": why, "level_quote_raw": raw_q[:300]}
+    quote = " ".join(kept)
+    if typ in S5_CONCRETE and not any(_CONCRETE_RE.search(t or "") for t in (sources or [])):
+        return 3, True, f"Lv.{verified} 구체 미충족(기간·주기·기록 없음) → Lv.3", {"level_rejected": "concrete", "level_quote_raw": raw_q[:300]}
+    target = str(raw.get("level_target") or "").strip()
+    if verified == 5 and typ in S5_LV5_OUTSIDE:
+        if not (outside_target_ok(target, quote) if target else quote_outside_team(quote)):
+            return 4, True, "Lv.5 팀 밖 대상 미확인 → Lv.4", {"level_rejected": "scope", "level_quote": quote[:300],
+                                                        **({"level_target": target[:60]} if target else {})}
+        return verified, False, "", {"level_quote": quote[:300], **({"level_target": target[:60]} if target else {})}
+    return verified, False, "", {"level_quote": quote[:300]}
 
 
 # (2026-10-23 E-3) 일반화 결정론 전처리 — 시점 표지 없음 + 습관 표지 있는 근거 문장은 게이트 전에 '일반화'로 고정(4번 탐침과 같은 사전).
@@ -706,34 +898,47 @@ async def _judge_batch(competency_key: str, items: list, llm,
             sup = max(0, min(sup, claimed))  # 강등/유지만, 상향 금지
             verified = None if sup <= 0 else sup
             _reason_full = str(r.get("reason", ""))
-            verified, _cfix, _cnote = concession_fix(verified, _reason_full)      # (E-2) 결락 서술 검증
+            verified, _cfix, _cnote = concession_fix(verified, _reason_full, it["sub_name"])      # (E-2) 결락 서술 검증
             if _cfix:
                 logger.info("🔧 레벨게이트 사유 검증 [%s/%s] %s", competency_key, it["sub_name"], _cnote)
-            # (P22 B-1) 범위 내 최선형(스위치가 켜져 있을 때만) — Lv.4 에 팀 밖 범위를 요구하지 않고, 리더 발화의 기간·주기·기록을 본다
-            _best = _half_on() and _is_best(it["sub_name"])
-            if _best:
-                verified, _sfix, _snote = concrete_fix(verified, _half_sources(it))
+            _s5 = _s5_on()
+            _lvx: Dict[str, Any] = {}
+            if _s5:
+                # (P26-1) 5점 척도 — Lv.4·Lv.5 는 인용 원문(유형에 따라 기간·주기·기록, Lv.5 는 팀 밖 대상 낱말까지)을 확인한다. 사유문 낱말 검증(scope_fix)은 쓰지 않는다
+                verified, _sfix, _snote, _lvx = s5_level_check(r, verified, it["sub_name"], _half_sources(it), _half_own_sources(it))
+                if _sfix:
+                    logger.info("🔧 레벨게이트 Lv.4 이상 확인 [%s/%s] %s", competency_key, it["sub_name"], _snote)
+                # 사이 표시 — Lv.1~4 에 붙는다. Lv.4 + 표시의 팀 밖 대상 낱말은 확산형·실행력에서만 확인한다
+                _half = half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it),
+                                  best_in_scope=s5_type(it["sub_name"]) not in S5_MARK4_OUTSIDE, top=5)
             else:
-                verified, _sfix, _snote = scope_fix(verified, _reason_full)       # (P6) Lv.4 범위 검증
-            if _sfix:
-                logger.info("🔧 레벨게이트 범위 검증 [%s/%s] %s", competency_key, it["sub_name"], _snote)
-            # (P20-1) '윗 단계 일부 확인' 표시 — 인용이 리더 발화 원문에 있고(3+ 는 팀 밖 대상까지) 수준이 코드 검증으로 바뀌지 않았을 때만 남긴다
-            # (P24c) 3.5 를 팀 안에서 보는 항목은 Lv.3+ 표시의 팀 밖 대상 확인만 하지 않는다 — Lv.4 범위 검증(scope_fix)은 위에서 (가)와 같이 했다
-            from diag_project.data.half_levels import half3_in_team as _h3_in_team
-            _half = (half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it),
-                               best_in_scope=_best or _h3_in_team(it["sub_name"]))
-                     if _half_on() else {})
+                # (P22 B-1) 범위 내 최선형(스위치가 켜져 있을 때만) — Lv.4 에 팀 밖 범위를 요구하지 않고, 리더 발화의 기간·주기·기록을 본다
+                _best = _half_on() and _is_best(it["sub_name"])
+                if _best:
+                    verified, _sfix, _snote = concrete_fix(verified, _half_sources(it))
+                else:
+                    verified, _sfix, _snote = scope_fix(verified, _reason_full)       # (P6) Lv.4 범위 검증
+                if _sfix:
+                    logger.info("🔧 레벨게이트 범위 검증 [%s/%s] %s", competency_key, it["sub_name"], _snote)
+                # (P20-1) '윗 단계 일부 확인' 표시 — 인용이 리더 발화 원문에 있고(3+ 는 팀 밖 대상까지) 수준이 코드 검증으로 바뀌지 않았을 때만 남긴다
+                # (P24c) 3.5 를 팀 안에서 보는 항목은 Lv.3+ 표시의 팀 밖 대상 확인만 하지 않는다 — Lv.4 범위 검증(scope_fix)은 위에서 (가)와 같이 했다
+                from diag_project.data.half_levels import half3_in_team as _h3_in_team
+                _half = (half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it),
+                                   best_in_scope=_best or _h3_in_team(it["sub_name"]))
+                         if _half_on() else {})
             if _half.get("upper_rejected"):
                 logger.info("🔧 레벨게이트 반 단계 표시 버림 [%s/%s] %s", competency_key, it["sub_name"], _half["upper_rejected"])
             verdict = {
                 "verified_level": verified,
                 "category": r.get("category", "구체행동"),
-                "reason": _reason_full[:(400 if _half_on() else 120)],      # (P23-2) 중간 점수 경로에서는 사유를 더 길게 남긴다
+                "reason": _reason_full[:(400 if _marks_on() else 120)],      # (P23-2) 중간 점수 경로에서는 사유를 더 길게 남긴다
                 "downgraded": verified is not None and verified < claimed,
                 "dropped": verified is None,
                 "pending": False,
                 **({"concession_fix": True} if _cfix else {}),
-                **({"scope_fix": True} if _sfix else {}),
+                **({"scope_fix": True} if (_sfix and not _s5) else {}),
+                **({"level_fix": True} if (_sfix and _s5) else {}),
+                **_lvx,
                 **_half,
             }
             out[it["sub_name"]] = verdict

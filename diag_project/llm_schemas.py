@@ -74,16 +74,18 @@ def deep_analysis_schema(sub_indicators: List[str] | None) -> Dict[str, Any]:
     })
 
 
-def level_gate_schema(half: bool = False) -> Dict[str, Any]:
+def level_gate_schema(half: bool = False, scale5: bool = False) -> Dict[str, Any]:
     """레벨 게이트(services/level_gate._build_gate_prompt): {"results": [{idx, supported_level, category, reason}]}.
-    (2026-12-02 P20-1) half=True(FM_HALF_LEVEL=1)면 '윗 단계 일부 확인' 표시(upper_partial)와 그 근거 인용(upper_quote) 칸이 더 있다."""
+    (2026-12-02 P20-1) half=True(FM_HALF_LEVEL=1)면 '윗 단계 일부 확인' 표시(upper_partial)와 그 근거 인용(upper_quote) 칸이 더 있다.
+    (2026-12-10 P26-1) scale5=True(FM_SCALE5=1)면 표시 칸에 더해 Lv.4 이상의 인용(level_quote)·팀 밖 대상 낱말(level_target) 칸이 있다."""
     item = _obj({
         "idx": _INT,
         "supported_level": _INT,
         "category": {"type": "string", "enum": ["구체행동", "태도", "일반화", "부재"]},
         "reason": _STR,
         # (P23-2) upper_target — Lv.3 + 표시의 팀 밖 대상(인용 안의 낱말 그대로)
-        **({"upper_partial": _BOOL, "upper_quote": _STR, "upper_target": _STR} if half else {}),
+        **({"upper_partial": _BOOL, "upper_quote": _STR, "upper_target": _STR} if (half or scale5) else {}),
+        **({"level_quote": _STR, "level_target": _STR} if scale5 else {}),
     })
     return _obj({"results": _arr(item)})
 

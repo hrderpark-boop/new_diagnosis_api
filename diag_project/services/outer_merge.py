@@ -48,8 +48,14 @@ def _median_value(values: list):
 
 
 def _half_mode() -> bool:
-    from diag_project.services.scoring import half_level_on
-    return half_level_on()
+    """사이 표시(n.5)를 쓰는 경로인가 — 중간 점수(FM_HALF_LEVEL) 또는 (2026-12-10 P26-1) 5점 척도(FM_SCALE5)."""
+    from diag_project.services.scoring import marks_on
+    return marks_on()
+
+
+def _scale5() -> bool:
+    from diag_project.services.scoring import scale5_on
+    return scale5_on()
 
 
 def classify_sub(run_rows: List[Dict[str, Any]], n_runs: int) -> Dict[str, Any]:
@@ -170,6 +176,11 @@ def gate_run_summary(run_result: Dict[str, Any], sub: str) -> Dict[str, Any]:
             "upper_quote_raw": g.get("upper_quote_raw") if g else None,
             "upper_target": g.get("upper_target") if g else None,
             "votes": g.get("votes") if g else None} if _half_mode() else {}),
+        # (P26-1) 5점 척도 — Lv.4 이상의 인용·대상 낱말과, 코드 확인으로 내린 까닭
+        **({"level_quote": g.get("level_quote") if g else None,
+            "level_target": g.get("level_target") if g else None,
+            "level_rejected": g.get("level_rejected") if g else None,
+            "level_quote_raw": g.get("level_quote_raw") if g else None} if _scale5() else {}),
     }
 
 
@@ -366,6 +377,7 @@ def merge_competency(run_results: List[Dict[str, Any]], competency_key: str,
         "confidence_adj": _sb.get("confidence_adj", 0.0),   # (P4-7) 표시(★)용 — 점수 미반영
         "final": _final,
         **_cdisp(_sb.get("confidence_adj", 0.0)),
+        **({"scale": 5} if _scale5() else {}),      # (P26-1) 척도 표시 — 조회 때 가점을 다시 더하지 않게 한다(report_ledger.rescore_without_confidence)
     }
     base.pop("_eval_subs", None)
     # I-4: 3회 중 1회라도 error-fallback 이면 이 대역량은 오염 → 표기 전파.

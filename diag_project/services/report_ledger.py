@@ -239,7 +239,9 @@ def apply_unconfirmed_policy(competency_results: Dict[str, Dict[str, Any]],
         comp["behavior_score"] = _behavior
         comp["score"] = _final
         from diag_project.services.scoring import confidence_display as _cdisp
-        comp["score_breakdown"] = {**_sb, "rubric_base": _behavior, "final": _final, **_cdisp(_sb.get("confidence_adj", 0.0))}
+        from diag_project.services.scoring import scale5_on as _s5on
+        comp["score_breakdown"] = {**_sb, "rubric_base": _behavior, "final": _final, **_cdisp(_sb.get("confidence_adj", 0.0)),
+                                   **({"scale": 5} if _s5on() else {})}      # (P26-1) 척도 표시
         comp["level_label"] = competency_level_label(_behavior, chapter=ck)
         totals["unconfirmed_total"] += n_unc
         totals["evidence_measured_total"] += n_ev
@@ -263,10 +265,12 @@ def rescore_without_confidence(details: dict) -> dict:
             continue
         sb = comp.get("score_breakdown") or {}
         base = sb.get("rubric_base", comp.get("behavior_score"))
-        if base is None:
+        if base is None or sb.get("scale") == 5:
+            # (2026-12-10 P26-1) 5점 척도로 발행된 영역(score_breakdown.scale == 5)은 저장된 점수 그대로 — 영역 점수 = 하위역량 평균이고 가점을 더하지 않는다
             radar[ch] = comp.get("score")
             continue
-        new_final = competency_final_score(float(base), star_bonus=sb.get("star_depth_bonus", 0.0))
+        # 옛 척도 리포트는 스위치와 무관하게 옛 식(행동 지표 + STAR 가점)으로 계산한다
+        new_final = competency_final_score(float(base), star_bonus=sb.get("star_depth_bonus", 0.0), scale5=False)
         disp = confidence_display(sb.get("confidence_adj", 0.0))
         if comp.get("score") != new_final or "confidence_stars" not in sb:
             changed = True

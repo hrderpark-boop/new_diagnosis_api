@@ -1,0 +1,410 @@
+"""(2026-12-10 P26-1 수정) 하위역량 5점 척도 — 모두 스위치 FM_SCALE5=1 뒤.
+기준 표 26 × 1.0~5.0 과 유형 · 문서-코드 글자 일치 · 게이트 지시문(규칙 6·9~13)과 본문 · Lv.4 이상의 인용·대상 낱말 확인 · 사이 표시(1.5~4.5) ·
+판정기 루브릭·캐시 열쇠 · 원장 상한 5 · 병합 · 영역 점수 = 하위역량 평균(가점 미가산) · 척도 표시와 조회 때 재계산 건너뛰기.
+스위치가 꺼져 있으면 지시문·출력 틀·캐시 열쇠·점수가 종전과 같다."""
+import asyncio
+import json
+
+# 리더 발화 — 프롬프트 예시와 겹치지 않게 지은 것
+Q_TEAM = "그 뒤로는 분기 첫 주마다 팀원들이 그 점검표로 먼저 적어 오고 있습니다."
+Q_OUT = "물류지원실에서도 그 점검표를 받아 가서 자기네 마감에 쓰고 있다고 들었습니다."
+Q_OFFICIAL = "올해부터는 생산본부 규정으로 정해져서 네 개 공장이 모두 그 점검표로 마감합니다."
+Q_MADE = "제가 마감 점검표를 새로 짜서 지난달 마감에 한 번 써 봤습니다."
+Q_HABIT = "그 뒤로 격주 목요일마다 제 판단을 되짚는 메모를 남기고 있고, 열일곱 달째 이어 오고 있습니다."
+Q_ONCE = "그때 선배에게 제 말버릇을 물어보고 회의에서 말하는 차례를 바꿨습니다."
+
+
+def _on(monkeypatch):
+    monkeypatch.setenv("FM_SCALE5", "1")
+    monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
+
+
+def _off(monkeypatch):
+    monkeypatch.delenv("FM_SCALE5", raising=False)
+    monkeypatch.delenv("FM_HALF_LEVEL", raising=False)
+
+
+def _gate_llm(results, calls):
+    async def llm(prompt, system=None, episodes=None):
+        calls.append((prompt, system))
+        return json.dumps({"results": results}, ensure_ascii=False)
+    return llm
+
+
+def _run_gate(monkeypatch, results, *, comp="performance_management", sub="문제해결", claimed=5, texts=(Q_TEAM,), own=None):
+    from diag_project.services import level_gate as LG, analysis_cache as AC
+    monkeypatch.setenv("GATE_VOTES", "1")
+    monkeypatch.setattr(AC, "get", lambda *a, **k: None)
+    monkeypatch.setattr(AC, "set", lambda *a, **k: None)
+    LG._GATE_CACHE.clear()
+    calls: list = []
+    eps = [{"id": "e1", "chapter": comp, "label": "사례", "leader_texts": list(texts), "text": " ".join(texts)}]
+    info = {"evidence": [texts[0]], "claimed_level": claimed, "episodes": eps}
+    if own is not None:
+        info["own_episodes"] = own
+    out = asyncio.run(LG.gate_verify_levels(comp, {sub: info}, _gate_llm(results, calls)))
+    LG._GATE_CACHE.clear()
+    return out[sub], calls
+
+
+def _res(level, **kw):
+    base = {"idx": 1, "supported_level": level, "category": "구체행동", "reason": "사유", "upper_partial": False,
+            "upper_quote": "", "upper_target": "", "level_quote": "", "level_target": ""}
+    base.update(kw)
+    return [base]
+
+
+# ── 1. 기준 표 ──────────────────────────────────────────────────────────────────────────────
+def test_p26_criteria_table_26_by_9_and_types():
+    from diag_project.data import scale5 as S
+    from diag_project.data.competencies import COMPETENCY_FRAMEWORK as F
+    names = [ind["name"] for ck, cv in F.items() if ck != "supplementary" for ind in cv["indicators"].values()]
+    assert len(names) == 26 and list(S.CRITERIA) == names and set(S.SUB_TYPES) == set(names)
+    for sub, rows in S.CRITERIA.items():
+        assert tuple(rows) == S.LEVELS and all(isinstance(v, str) and len(v) >= 8 for v in rows.values()), sub
+        assert "노력" not in "".join(rows.values()), sub                      # '노력함'은 판정 낱말로 쓰지 않는다
+    counts = {t: sum(1 for v in S.SUB_TYPES.values() if v == t) for t in S.TYPE_LABELS}
+    assert counts == {"spread": 14, "repeat3": 2, "best": 3, "self": 3, "defn": 2, "exec": 1, "digital": 1}
+    assert {s for s, t in S.SUB_TYPES.items() if t == "self"} == {"자기인식", "회복탄력성", "중심성"}
+    assert {s for s, t in S.SUB_TYPES.items() if t == "best"} == {"신뢰형성", "동기부여", "공감(감성지능)"}
+    assert {s for s, t in S.SUB_TYPES.items() if t == "repeat3"} == {"코칭 및 피드백", "의사소통"}
+
+
+def test_p26_criteria_follow_the_common_frame():
+    """1.0 = 정의서 Lv.1 · 4.0 = 정의서 Lv.3(종전 3.0 문장 글자 그대로 — 코칭·의사소통과 그 역량 안에서 최선·자기 범위 안은 따로) · 비전·전략 5.0 = 정의서 Lv.4."""
+    from diag_project.data import scale5 as S
+    from diag_project.data.competencies import COMPETENCY_FRAMEWORK as F
+    ind = {i["name"]: i for ck, cv in F.items() if ck != "supplementary" for i in cv["indicators"].values()}
+    for sub, rows in S.CRITERIA.items():
+        t = S.SUB_TYPES[sub]
+        assert rows["1.0"] == ind[sub]["levels"][1].rstrip("."), sub
+        if t in ("spread", "defn", "exec", "digital"):
+            assert rows["4.0"] == ind[sub]["levels"][3].rstrip("."), sub
+        if t == "defn":
+            assert rows["5.0"] == ind[sub]["levels"][4].rstrip("."), sub
+        if t != "self":
+            assert "스스로 되풀이해" in rows["2.5"] and "발화에 없음" in rows["2.5"], sub
+            assert "직접" in rows["3.0"] and "팀원에게 넓히려는 행동은 발화에 없음" in rows["3.0"], sub
+            assert "팀원들이 계속 따르고 있다는 내용은 없음" in rows["3.5"] or "돌아가는 데까지는 확인되지 않음" in rows["3.5"], sub
+        if t in ("spread", "repeat3"):
+            assert "팀 밖으로 나감" in rows["4.5"] and "그치면 4.0" in rows["4.5"], sub
+    for sub in ("코칭 및 피드백", "의사소통"):
+        assert "반복해서" in S.CRITERIA[sub]["3.0"] and "팀의 방식으로 자리 잡음" in S.CRITERIA[sub]["4.0"]
+    assert S.CRITERIA["자기인식"]["3.0"] == ind["자기인식"]["levels"][3].rstrip(".")      # 자기관리 셋은 종전 문장 그대로
+
+
+def test_p26_doc_matches_code():
+    """문서(docs/criteria_5scale_2026-12.md)는 코드에서 나온다 — 글자가 같아야 한다."""
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("make_scale5_doc", root / "tools" / "make_scale5_doc.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    text = mod.build()
+    assert (root / "docs" / "criteria_5scale_2026-12.md").read_text(encoding="utf-8") == text
+    from diag_project.data import scale5 as S
+    assert all(f"| {k} | {v} |" in text for rows in S.CRITERIA.values() for k, v in rows.items())
+    assert text.count("\n### ") == 26
+
+
+# ── 2. 스위치가 꺼져 있으면 종전 그대로 ───────────────────────────────────────────────────────────
+def test_p26_off_path_is_unchanged(monkeypatch):
+    from diag_project import llm_schemas as SC, llm_service as L
+    from diag_project.services import level_gate as LG, scoring as S
+    _off(monkeypatch)
+    assert LG.gate_system() == LG.GATE_SYSTEM and LG._half_parts() == () and L._scale5_key_parts() == ()
+    assert "9. (Lv.4 범위)" in LG.GATE_SYSTEM and "6. (설계 = Lv.3)" in LG.GATE_SYSTEM
+    ref = LG.level_reference("performance_management", "문제해결")
+    body = LG._build_gate_body([{"sub_name": "문제해결", "evidence": [Q_MADE], "claimed_level": 3, "ref": ref}])
+    assert "[레벨 기준 서술]" in body and "[수준 기준]" not in body and '"supported_level": <0~4>' in body and "level_quote" not in body
+    assert set(SC.level_gate_schema()["properties"]["results"]["items"]["properties"]) == {"idx", "supported_level", "category", "reason"}
+    rub = L._build_rubric_block("performance_management", ["문제해결"])
+    assert L.LV3_DESIGN_RULE in rub and "Lv.5" not in rub
+    assert S.sub_level_max() == 4 and not S.marks_on()
+    assert S.competency_final_score(3.0, star_bonus=0.3) == 3.3
+    assert S.level_label(4) == "Lv.4 조직 확산" and S.level_label(3) == "Lv.3 관리·설계"
+    monkeypatch.setenv("FM_HALF_LEVEL", "1")                                # 중간 점수 경로도 그대로
+    assert LG.gate_system() == LG.GATE_SYSTEM_HALF and LG._half_parts() == (LG.HALF_PROMPT_VERSION,)
+    assert S.sub_level_max() == 4 and S.marks_on() and S.competency_final_score(3.0, star_bonus=0.3) == 3.3
+
+
+def test_p26_cache_keys_split_only_when_on(monkeypatch):
+    from diag_project import llm_service as L
+    from diag_project.services import level_gate as LG
+    _off(monkeypatch)
+    k_off = LG._cache_key("performance_management", "문제해결", ["e"], 3)
+    p_off = LG._persist_key("performance_management", "문제해결", ["e"], 3)
+    d_off = L._deep_cache_keys("performance_management", "u", "t", ["문제해결"], 0)
+    _on(monkeypatch)
+    k_on = LG._cache_key("performance_management", "문제해결", ["e"], 3)
+    assert k_on[:len(k_off)] == k_off and len(k_on) == len(k_off) + 1 and k_on[-1].startswith("s5:")
+    assert LG._persist_key("performance_management", "문제해결", ["e"], 3) != p_off
+    assert L._deep_cache_keys("performance_management", "u", "t", ["문제해결"], 0) != d_off
+    monkeypatch.setenv("FM_HALF_LEVEL", "1")                                # 둘 다 켜져 있으면 5점 척도가 앞선다
+    assert LG._cache_key("performance_management", "문제해결", ["e"], 3) == k_on and LG.gate_system() == LG.GATE_SYSTEM_S5
+
+
+# ── 3. 게이트 지시문과 본문 ────────────────────────────────────────────────────────────────────
+def test_p26_gate_system_rules(monkeypatch):
+    from diag_project.services import level_gate as LG
+    _on(monkeypatch)
+    s = LG.gate_system()
+    cut = LG.GATE_SYSTEM.index("6. (설계 = Lv.3)")
+    assert s[:cut] == LG.GATE_SYSTEM[:cut]                                   # 규칙 1~5 는 글자 그대로
+    seg78 = LG.GATE_SYSTEM[LG.GATE_SYSTEM.index("7. (사례 단위 판정)"):LG.GATE_SYSTEM.index("9. (Lv.4 범위)")]
+    assert seg78 in s                                                        # 규칙 7·8 도 글자 그대로
+    assert "6. (설계 = Lv.3)" not in s and "9. (Lv.4 범위)" not in s
+    for head in ("6. (다섯 수준의 뜻)", "9. (Lv.5 범위)", "10. (사이 표시)", "11. (팀 밖 근거의 출발)", "12. (유형)", "13. (Lv.4 이상의 인용)"):
+        assert head in s, head
+    # 규칙 6 — 리더가 기준·절차를 제안해 팀의 방식이 된 것은 Lv.4 의 충분조건
+    r6 = s[s.index("6. (다섯 수준의 뜻)"):s.index("7. (사례 단위 판정)")]
+    assert "직접 제안해 팀이 채택" in r6 and "Lv.4 로 충분하다" in r6 and "한 번이어도 된다" in r6
+    assert "'노력했다'는 판정 낱말로 쓰지 않는다" in r6
+    r9 = s[s.index("9. (Lv.5 범위)"):s.index("10. (사이 표시)")]
+    assert "세 부서 이상 또는 전사" in r9 and "Lv.4 가 상한" in r9
+    r10 = s[s.index("10. (사이 표시)"):s.index("11. (팀 밖 근거의 출발)")]
+    assert "넓힌 뒤의 운영을 리더 본인이 맡았는지는 따지지 않는다" in r10 and "결과를 알리거나 자료를 전달한 데서 그치면 표시하지 않는다" in r10
+    assert "Lv.5 와 0 에는 붙이지 않는다" in r10
+    r11 = s[s.index("11. (팀 밖 근거의 출발)"):s.index("12. (유형)")]
+    assert "리더 본인의 행동(제안·설계)" in r11 and "팀 안에서 확인되는 근거로만" in r11
+    r12 = s[s.index("12. (유형)"):s.index("13. (Lv.4 이상의 인용)")]
+    assert all(f"· {n}:" in r12 for n in LG.S5_TYPE_NOTE.values())           # [유형] 줄의 이름과 규칙 12 의 이름이 같다
+
+
+def test_p26_gate_body_has_nine_sentences_and_type(monkeypatch):
+    from diag_project.data import scale5 as S
+    from diag_project.services import level_gate as LG
+    _on(monkeypatch)
+    items = [{"sub_name": "문제해결", "evidence": [Q_MADE], "claimed_level": 4, "ref": LG.level_reference("performance_management", "문제해결")},
+             {"sub_name": "자기인식", "evidence": [Q_HABIT], "claimed_level": 4, "ref": LG.level_reference("self_management", "자기인식")}]
+    body = LG._build_gate_body(items)
+    b1, b2 = body.split("\n\n[2] ")
+    for k, lab in LG._S5_ROWS:
+        assert f"  · {lab}: {S.CRITERIA['문제해결'][k]}" in b1 and f"  · {lab}: {S.CRITERIA['자기인식'][k]}" in b2
+    assert "[유형]" not in b1 and "[유형] 자기 범위 안\n" in b2                 # 확산형은 [유형] 줄이 없다
+    assert "[행동 예시 — Lv.1·Lv.2]" in b1 and "  · Lv.3:" in b1 and "Lv.3 행동 예시" not in b1
+    assert '"supported_level": <0~5 정수>' in body and '"level_quote"' in body and '"level_target"' in body and '"upper_target"' in body
+    from diag_project import llm_schemas as SC
+    props = SC.level_gate_schema(scale5=True)["properties"]["results"]["items"]["properties"]
+    assert {"upper_partial", "upper_quote", "upper_target", "level_quote", "level_target"} <= set(props)
+    SC.assert_claude_compatible(SC.level_gate_schema(scale5=True))
+
+
+# ── 4. Lv.4 이상의 코드 확인 ────────────────────────────────────────────────────────────────────
+def test_p26_level4_needs_verbatim_quote(monkeypatch):
+    _on(monkeypatch)
+    v, calls = _run_gate(monkeypatch, _res(4, level_quote=Q_TEAM), claimed=4)
+    assert v["verified_level"] == 4 and v["level_quote"] == Q_TEAM and not v.get("level_fix")
+    assert calls[0][1].startswith("당신은 BEI") and "6. (다섯 수준의 뜻)" in calls[0][1]
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote="팀원들이 매번 스스로 점검표를 채웁니다."), claimed=4)      # 원문에 없는 문장
+    assert v["verified_level"] == 3 and v["level_fix"] is True and v["level_rejected"] == "verbatim" and v["upper_partial"] is False
+    v, _ = _run_gate(monkeypatch, _res(4), claimed=4)                                                       # 인용을 적지 않음
+    assert v["verified_level"] == 3 and v["level_rejected"] == "verbatim"
+    other = [{"id": "e2", "chapter": "performance_management", "leader_texts": [Q_MADE], "text": Q_MADE}]
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_TEAM), claimed=4, own=other)                        # 다른 사례의 발화
+    assert v["verified_level"] == 3 and v["level_rejected"] == "case"
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_TEAM), claimed=3)                                   # 주장 수준보다 올리지 않는다
+    assert v["verified_level"] == 3 and "level_quote" not in v
+
+
+def test_p26_level5_needs_outside_target(monkeypatch):
+    _on(monkeypatch)
+    texts = (Q_TEAM, Q_OFFICIAL)
+    v, _ = _run_gate(monkeypatch, _res(5, level_quote=Q_OFFICIAL, level_target="네 개 공장"), texts=texts)
+    assert v["verified_level"] == 5 and v["level_target"] == "네 개 공장" and v["level_quote"] == Q_OFFICIAL
+    v, _ = _run_gate(monkeypatch, _res(5, level_quote=Q_TEAM, level_target="팀원들"), texts=texts)             # 리더 자신의 팀
+    assert v["verified_level"] == 4 and v["level_rejected"] == "scope" and v["level_fix"] is True
+    v, _ = _run_gate(monkeypatch, _res(5, level_quote=Q_OFFICIAL, level_target="전 계열사"), texts=texts)      # 인용에 없는 낱말
+    assert v["verified_level"] == 4 and v["level_rejected"] == "scope"
+    v, _ = _run_gate(monkeypatch, _res(5, level_quote=Q_OFFICIAL, level_target="네 개 공장"), texts=texts, claimed=4)
+    assert v["verified_level"] == 4                                                                          # 주장 4 → 4 까지만
+    # 정의서 기준(비전)은 Lv.5 에 팀 밖 대상 낱말을 요구하지 않는다
+    v, _ = _run_gate(monkeypatch, _res(5, level_quote=Q_TEAM), comp="organization_management", sub="비전 제시 및 공유")
+    assert v["verified_level"] == 5 and "level_target" not in v
+
+
+def test_p26_own_scope_types_need_period_or_record(monkeypatch):
+    """자기 범위 안·그 역량 안에서 최선의 Lv.4·Lv.5 — 팀 밖 대상은 보지 않고 리더 발화의 기간·주기·기록을 본다."""
+    _on(monkeypatch)
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_HABIT), comp="self_management", sub="자기인식", claimed=4, texts=(Q_HABIT,))
+    assert v["verified_level"] == 4
+    v, _ = _run_gate(monkeypatch, _res(5, level_quote=Q_HABIT), comp="self_management", sub="자기인식", texts=(Q_HABIT,))
+    assert v["verified_level"] == 5 and "level_target" not in v
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_ONCE), comp="self_management", sub="자기인식", claimed=4, texts=(Q_ONCE,))
+    assert v["verified_level"] == 3 and v["level_rejected"] == "concrete"
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_ONCE), comp="people_management", sub="신뢰형성", claimed=4, texts=(Q_ONCE,))
+    assert v["verified_level"] == 3 and v["level_rejected"] == "concrete"
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_HABIT), comp="people_management", sub="신뢰형성", claimed=4, texts=(Q_HABIT,))
+    assert v["verified_level"] == 4
+
+
+# ── 5. 사이 표시 ────────────────────────────────────────────────────────────────────────────
+def test_p26_marks_on_levels_1_to_4(monkeypatch):
+    from diag_project.services import level_gate as LG
+    _on(monkeypatch)
+    texts = (Q_MADE, Q_TEAM, Q_OUT)
+    # 3.5 — 팀 밖 대상은 보지 않는다
+    v, _ = _run_gate(monkeypatch, _res(3, upper_partial=True, upper_quote=Q_MADE), texts=texts)
+    assert v["verified_level"] == 3 and v["upper_partial"] is True and LG.vote_value(v) == 3.5
+    # 4.5 — 확산형은 팀 밖 대상 낱말이 인용에 있어야 한다
+    ok = _res(4, level_quote=Q_TEAM, upper_partial=True, upper_quote=Q_OUT, upper_target="물류지원실")
+    v, _ = _run_gate(monkeypatch, ok, texts=texts)
+    assert v["verified_level"] == 4 and v["upper_partial"] is True and v["upper_target"] == "물류지원실" and LG.vote_value(v) == 4.5
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_TEAM, upper_partial=True, upper_quote=Q_TEAM, upper_target="팀원들"), texts=texts)
+    assert v["verified_level"] == 4 and v["upper_partial"] is False and v["upper_rejected"] == "scope"
+    # Lv.5 에는 붙지 않는다
+    v, _ = _run_gate(monkeypatch, _res(5, level_quote=Q_OFFICIAL, level_target="네 개 공장", upper_partial=True, upper_quote=Q_OUT),
+                     texts=texts + (Q_OFFICIAL,))
+    assert v["verified_level"] == 5 and v["upper_partial"] is False and v["upper_rejected"] == "level"
+    # 수준이 코드 확인으로 바뀌면 표시를 버린다
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote="없는 문장을 지어 적었습니다.", upper_partial=True, upper_quote=Q_OUT, upper_target="물류지원실"), texts=texts)
+    assert v["verified_level"] == 3 and v["upper_partial"] is False and v["upper_rejected"] == "level"
+    # 디지털·정의서 기준·자기 범위 안의 4.5 는 팀 밖 대상 낱말을 요구하지 않는다
+    for comp, sub in (("work_management", "디지털 활용 능력"), ("organization_management", "비전 제시 및 공유")):
+        v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_TEAM, upper_partial=True, upper_quote=Q_MADE), comp=comp, sub=sub, texts=texts)
+        assert v["verified_level"] == 4 and v["upper_partial"] is True, sub
+    assert LG.S5_MARK4_OUTSIDE == {"spread", "repeat3", "exec"} and LG.S5_LV5_OUTSIDE == {"spread", "repeat3", "exec", "digital"}
+
+
+def test_p26_half_mark_default_top_is_unchanged():
+    """half_mark 의 기본 상한(4)은 종전과 같다 — Lv.4 에는 붙지 않고 Lv.3 + 표시에 팀 밖 대상을 본다."""
+    from diag_project.services import level_gate as LG
+    raw = {"upper_partial": True, "upper_quote": Q_OUT, "upper_target": "물류지원실"}
+    assert LG.half_mark(raw, 4, False, [Q_OUT])["upper_rejected"] == "level"
+    assert LG.half_mark(raw, 3, False, [Q_OUT])["upper_partial"] is True
+    assert LG.half_mark({**raw, "upper_quote": Q_TEAM, "upper_target": "팀원들"}, 3, False, [Q_TEAM])["upper_rejected"] == "scope"
+    assert LG.half_mark(raw, 4, False, [Q_OUT], top=5)["upper_partial"] is True
+    assert LG.half_mark(raw, 5, False, [Q_OUT], top=5)["upper_rejected"] == "level"
+
+
+def test_p26_concession_fix_reads_upper_level_talk(monkeypatch):
+    from diag_project.services import level_gate as LG
+    _on(monkeypatch)
+    # 윗 단계에 못 미치는 까닭을 적은 문장은 준 수준의 결락이 아니다
+    assert LG.concession_fix(3, "기준을 직접 만들어 적용했다. 팀원들이 계속 따르고 있다는 내용은 없지만 설명은 했다.", "문제해결")[0] == 3
+    assert LG.concession_fix(4, "팀의 방식으로 자리 잡았다. 다른 부서가 쓴다는 내용은 없지만 팀 안에서는 이어진다.", "문제해결")[0] == 4
+    assert LG.concession_fix(2, "점검을 했다. 직접 만든 기준·방식은 없지만 되풀이해 하고 있다.", "문제해결")[0] == 2
+    # 준 수준 자체의 결락은 한 단계 내린다
+    assert LG.concession_fix(4, "절차를 만들었다. 팀에 자리 잡았다는 내용은 없지만 설명은 했다.", "문제해결") [0] == 3
+    assert LG.concession_fix(3, "점검을 했다. 직접 만든 기준·방식은 없지만 꾸준히 했다.", "문제해결")[0] == 2
+    # 반복 또는 기준 수립 — 둘 가운데 하나만 있어도 Lv.3
+    assert LG.concession_fix(3, "코칭의 틀을 만들어 적용했다. 반복해서 했다는 내용은 없지만 한 번 적용했다.", "코칭 및 피드백")[0] == 3
+    _off(monkeypatch)                                                        # 꺼진 경로는 종전 판별 그대로
+    assert LG.concession_fix(3, "기준을 만들었다. 팀원들이 계속 따르고 있다는 내용은 없지만 설명은 했다.", "문제해결")[0] == 2
+
+
+# ── 6. 판정기 루브릭 ───────────────────────────────────────────────────────────────────────────
+def test_p26_rubric_block_has_five_levels(monkeypatch):
+    from diag_project import llm_service as L
+    from diag_project.data import scale5 as S
+    _on(monkeypatch)
+    rub = L._build_rubric_block("self_management", ["자기인식", "중심성"])
+    assert L.S5_LEVEL_RULE in rub and L.LV3_DESIGN_RULE not in rub and "[자기인식] [유형] 자기 범위 안" in rub
+    assert all(f": {v}" in rub for v in S.CRITERIA["자기인식"].values())
+    rub2 = L._build_rubric_block("performance_management", ["문제해결"])
+    assert "[문제해결]\n" in rub2 and f"  · Lv.5: {S.CRITERIA['문제해결']['5.0']}" in rub2 and "Lv.1 행동 예시" in rub2
+    svc = L.GeminiService.__new__(L.GeminiService)
+    assert "1~5 정수" in svc._build_sub_scores_json_template(["문제해결"])
+    _off(monkeypatch)
+    assert "1~4 정수" in svc._build_sub_scores_json_template(["문제해결"])
+
+
+# ── 7. 원장·병합·점수 ──────────────────────────────────────────────────────────────────────────
+def test_p26_finalize_ledger_caps_at_five_and_skips_bonus(monkeypatch):
+    from diag_project import llm_service as L
+    svc = L.GeminiService.__new__(L.GeminiService)
+    monkeypatch.setattr(svc, "_tag_cross_chapter_evidence", lambda ck, ev: list(ev), raising=False)
+
+    def run():
+        result = {"_parsed": {"문제해결": {"evidence": ["e"], "level": 5}, "실행력": {"evidence": ["f"], "level": 5}},
+                  "_asked_list": ["문제해결", "실행력"], "_sub_indicators": ["문제해결", "실행력"],
+                  "score_breakdown": {"star_depth_bonus": 0.4, "confidence_adj": 0.2}}
+        gate = {"문제해결": {"verified_level": 4, "dropped": False, "pending": False, "upper_partial": True, "upper_quote": "q"},
+                "실행력": {"verified_level": 5, "dropped": False, "pending": False, "upper_partial": True, "upper_quote": "q"}}
+        svc._finalize_ledger(result, "performance_management", gate=gate)
+        return result
+    _on(monkeypatch)
+    on = run()
+    assert on["sub_scores"] == {"문제해결": 4.5, "실행력": 5.0}
+    assert on["sub_ledger"]["문제해결"]["level"] == 4 and on["sub_ledger"]["실행력"]["upper_partial"] is False      # Lv.5 에는 붙지 않는다
+    assert on["behavior_score"] == 4.75 and on["score"] == 4.8                                                   # 영역 = 하위역량 평균(가점 미가산)
+    assert on["score_breakdown"]["scale"] == 5 and on["score_breakdown"]["star_depth_bonus"] == 0.4 and on["score_breakdown"]["final"] == 4.8
+    _off(monkeypatch)
+    off = run()
+    assert off["sub_scores"] == {"문제해결": 4.0, "실행력": 4.0} and off["score"] == 4.4 and "scale" not in off["score_breakdown"]
+
+
+def test_p26_merge_and_ledger_labels(monkeypatch):
+    from diag_project.services import outer_merge as OM
+    from diag_project.services.report_ledger import apply_unconfirmed_policy
+    _on(monkeypatch)
+
+    def _run(level, upper):
+        row = {"asked": True, "measured": True, "level": level, "score": level + (0.5 if upper else 0.0), "evidence": ["e"],
+               "status": "measured", "gate_status": "passed", "claimed_level": 5, "upper_partial": upper, "upper_quote": "q" if upper else None}
+        return {"sub_ledger": {"신뢰형성": dict(row), "갈등관리": dict(row)}, "score_breakdown": {"star_depth_bonus": 0.5, "confidence_adj": 0.0},
+                "level_gate": {s: {"verified_level": level, "reason": "사유", "category": "구체행동", "upper_partial": upper,
+                                   "level_quote": "인용 문장입니다."} for s in ("신뢰형성", "갈등관리")}}
+    merged = OM.merge_competency([_run(4, True), _run(4, True), None], "people_management", 3)
+    assert merged["sub_scores"] == {"신뢰형성": 4.5, "갈등관리": 4.5} and merged["score"] == 4.5              # 가점 0.5 를 더하지 않는다
+    assert merged["score_breakdown"]["scale"] == 5 and merged["score_breakdown"]["star_depth_bonus"] == 0.5
+    assert merged["sub_ledger"]["갈등관리"]["gate_runs"][0]["level_quote"] == "인용 문장입니다."
+    comps = {"people_management": merged}
+    apply_unconfirmed_policy(comps, {})
+    led = comps["people_management"]["sub_ledger"]
+    assert led["갈등관리"]["level_label"] == "Lv.4+ 팀 정착" and led["신뢰형성"]["level_label"] == "Lv.4+ 체계적 실천"
+    assert comps["people_management"]["score"] == 4.5 and comps["people_management"]["score_breakdown"]["scale"] == 5
+    m5 = OM.merge_competency([_run(5, False), _run(5, False), None], "people_management", 3)
+    c5 = {"people_management": m5}
+    apply_unconfirmed_policy(c5, {})
+    assert c5["people_management"]["sub_ledger"]["갈등관리"]["level_label"] == "Lv.5 조직 확산"
+    assert c5["people_management"]["sub_ledger"]["신뢰형성"]["level_label"] == "Lv.5 긍정적 영향" and m5["score"] == 5.0
+
+
+def test_p26_scoring_labels_and_final(monkeypatch):
+    from diag_project.services import scoring as S
+    _on(monkeypatch)
+    assert S.scale5_on() and S.marks_on() and S.sub_level_max() == 5
+    assert [S.level_label(n) for n in (1, 2, 3, 4, 5)] == ["Lv.1 인식", "Lv.2 수행", "Lv.3 기준 수립", "Lv.4 팀 정착", "Lv.5 조직 확산"]
+    assert S.level_label(3, half=True) == "Lv.3+ 기준 수립" and S.level_label(5, half=True) == "Lv.5 조직 확산"
+    assert S.level_label(4, sub_name="자기인식") == "Lv.4 체계적 실천" and S.level_label(5, sub_name="공감(감성지능)") == "Lv.5 긍정적 영향"
+    assert S.level_label(4, sub_name="디지털 활용 능력") == "Lv.4 팀 정착"                                    # 디지털도 공통 이름표
+    assert S.competency_final_score(3.26, star_bonus=0.5) == 3.3 and S.competency_final_score(None, star_bonus=0.5) is None
+    assert S.competency_final_score(3.0, star_bonus=0.5, scale5=False) == 3.5                                 # 옛 식을 명시하면 스위치와 무관
+    assert S.overall_score([4.5, 3.5, None]) == 4.0
+    assert S.level_from_score(4.5) == 4 and S.level_from_score(5.0) == 4       # 추천 교육·관리자 집계가 쓰는 함수는 손대지 않았다(뒤 단계)
+
+
+def test_p26_view_rescore_skips_scale5_reports(monkeypatch):
+    """조회 때 가점 재계산 — 5점 척도 리포트(score_breakdown.scale == 5)는 저장값 그대로, 옛 리포트는 스위치와 무관하게 옛 식."""
+    from diag_project.services.report_ledger import confidence_free_view, rescore_without_confidence
+    new = {"a": {"score": 3.6, "behavior_score": 3.6, "score_breakdown": {"rubric_base": 3.6, "star_depth_bonus": 0.4, "confidence_adj": 0.1, "final": 3.6, "scale": 5}},
+           "b": {"score": 4.2, "behavior_score": 4.2, "score_breakdown": {"rubric_base": 4.2, "star_depth_bonus": 0.5, "confidence_adj": 0.0, "final": 4.2, "scale": 5}}}
+    old = {"a": {"score": 3.0, "behavior_score": 3.0, "score_breakdown": {"rubric_base": 3.0, "star_depth_bonus": 0.3, "confidence_adj": 0.2, "final": 3.5}}}
+    import copy
+    for env in (None, "1"):
+        (monkeypatch.setenv("FM_SCALE5", env) if env else monkeypatch.delenv("FM_SCALE5", raising=False))
+        d = copy.deepcopy(new)
+        rs = rescore_without_confidence(d)
+        assert rs["changed"] is False and rs["radar"] == {"a": 3.6, "b": 4.2} and d == new
+        assert confidence_free_view(new, 3.9, {"a": 3.6, "b": 4.2})[1:] == (3.9, {"a": 3.6, "b": 4.2})
+        o = copy.deepcopy(old)
+        rs = rescore_without_confidence(o)
+        assert rs["changed"] is True and o["a"]["score"] == 3.3 and rs["total_score"] == 3.3      # 옛 리포트: 3.0 + 가점 0.3
+
+
+def test_p26_coverage_carries_scale(monkeypatch):
+    import inspect
+    from diag_project import llm_service as L
+    src = inspect.getsource(L)
+    assert '_cov["scale"] = 5' in src and 'elif _half_level_on():\n            _cov["half_level"] = True' in src
+
+
+def test_p26_dialogue_and_course_modules_do_not_read_the_switch():
+    """대화 쪽·추천 교육·교육 집계는 이번 단계에서 손대지 않았다 — FM_SCALE5 를 보지 않는다."""
+    import inspect
+    from diag_project.services import coach_v2, course_recommender, curriculum
+    for mod in (coach_v2, course_recommender, curriculum):
+        src = inspect.getsource(mod)
+        assert "scale5" not in src and "FM_SCALE5" not in src and "marks_on" not in src, mod.__name__

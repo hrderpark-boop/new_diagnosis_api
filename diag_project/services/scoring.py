@@ -76,8 +76,13 @@ def competency_final_score(
     behavior_score: float | None,
     star_bonus: float = 0.0,
     confidence_adj: float = 0.0,
+    *,
+    scale5: bool | None = None,
 ) -> float | None:
     """대역량 최종점수 = clamp(행동지표평가 + STAR가점, 1.0, 5.0).
+
+    (2026-12-10 P26-1) 5점 척도(FM_SCALE5=1)에서는 영역 점수 = 하위역량 평균이다 — STAR 가점은 더하지 않는다(값은 score_breakdown 에 남는다).
+    scale5=None 이면 스위치를 따르고, True/False 를 주면 그 척도로 계산한다(조회 때 옛 리포트를 옛 식으로 다시 계산하는 곳이 False 를 준다).
 
     (2026-11-05 P4-7) 확신도 가점(confidence_adj)은 점수에 넣지 않는다 — 인자는 호환을 위해 받되 무시하고,
     표시는 confidence_display(★)로만 한다. 운영 Michael 세션(11/5)에서 성과 2.5→2.3·일 3.1→2.9 처럼 0.1~0.2 가
@@ -85,6 +90,8 @@ def competency_final_score(
     """
     if behavior_score is None:
         return None
+    if scale5_on() if scale5 is None else scale5:
+        return round(clamp(float(behavior_score), COMP_SCORE_MIN, COMP_SCORE_MAX), 1)
     sb = clamp(float(star_bonus or 0.0), 0.0, STAR_BONUS_MAX)
     return round(clamp(behavior_score + sb, COMP_SCORE_MIN, COMP_SCORE_MAX), 1)
 
@@ -212,6 +219,46 @@ def half_level_on() -> bool:
     return _os.getenv("FM_HALF_LEVEL") == "1"
 
 
+# ── (2026-12-10 P26-1) 5점 척도 — 스위치 FM_SCALE5=1 일 때만. 꺼져 있으면 이 파일의 계산·이름표는 종전과 같다 ──────────────
+#   하위역량 수준은 정수 1~5, 사이 표시(1.5 / 2.5 / 3.5 / 4.5)는 수준 + 0.5. 영역 점수 = 하위역량 평균(가점 미가산), 종합 = 영역 평균.
+#   FM_HALF_LEVEL 과 함께 켜져 있으면 분석 쪽(게이트·판정기·병합·원장)은 5점 척도를 따른다. 대화 쪽·추천 교육은 이 스위치를 보지 않는다(뒤 단계).
+SCALE5_SUB_MAX = 5
+
+
+def scale5_on() -> bool:
+    return _os.getenv("FM_SCALE5") == "1"
+
+
+def marks_on() -> bool:
+    """사이 표시(n.5)를 쓰는 경로인가 — 중간 점수(FM_HALF_LEVEL) 또는 5점 척도(FM_SCALE5)."""
+    return scale5_on() or half_level_on()
+
+
+def sub_level_max() -> int:
+    """하위역량 수준의 상한 — 5점 척도면 5, 아니면 4."""
+    return SCALE5_SUB_MAX if scale5_on() else 4
+
+
+# 이름표(사용자 결정 2026-12-10). 자기관리 셋과 신뢰형성·동기부여·공감은 Lv.4 체계적 실천 / Lv.5 긍정적 영향.
+LEVEL_LABELS_S5 = {1: "Lv.1 인식", 2: "Lv.2 수행", 3: "Lv.3 기준 수립", 4: "Lv.4 팀 정착", 5: "Lv.5 조직 확산"}
+LEVEL_LABELS_S5_OWN = {4: "Lv.4 체계적 실천", 5: "Lv.5 긍정적 영향"}
+
+
+def _s5_own_label(sub_name: str | None, chapter: str | None) -> bool:
+    from diag_project.data.half_levels import BEST_IN_SCOPE_CHAPTERS
+    from diag_project.data.scale5 import SUB_TYPES
+    return SUB_TYPES.get(sub_name or "") in ("self", "best") or bool(chapter and chapter in BEST_IN_SCOPE_CHAPTERS)
+
+
+def _level_label_s5(level, half: bool, sub_name: str | None, chapter: str | None) -> str | None:
+    import math
+    n = int(max(1, min(SCALE5_SUB_MAX, math.ceil(float(level) - 0.5))))       # n.5 는 내림
+    label = (LEVEL_LABELS_S5_OWN.get(n) if _s5_own_label(sub_name, chapter) else None) or LEVEL_LABELS_S5.get(n)
+    if half and label and n < SCALE5_SUB_MAX:
+        return label.replace(f"Lv.{n}", f"Lv.{n}+", 1)
+    return label
+
+
 def level_from_score(score) -> int | None:
     """점수 → 정수 수준(1~4). n.5 는 내림(3.5 → Lv.3) — round() 는 3.5 → 4, 2.5 → 2 라서 쓰지 않는다. 그 밖의 값은 종전처럼 가장 가까운 정수."""
     if score is None:
@@ -237,6 +284,8 @@ def level_label(level, half: bool = False, *, sub_name: str | None = None, chapt
     (P23-8) sub_name(하위역량 이름)·chapter(영역 열쇠)를 넘기면, 범위 내 최선형(자기관리)의 Lv.4 는 'Lv.4 체계적 실천'(스위치가 켜져 있을 때만)."""
     if level is None:
         return None
+    if scale5_on():                                    # (P26-1) 다섯 수준 이름표 — 꺼져 있으면 아래 종전 그대로
+        return _level_label_s5(level, half, sub_name, chapter)
     n = level_from_score(level)
     label = LEVEL_LABELS.get(n)
     if half and label and n < 4:

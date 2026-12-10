@@ -46,6 +46,17 @@ def _half_level_on() -> bool:
     return half_level_on()
 
 
+def _scale5_on() -> bool:
+    """(2026-12-10 P26-1) 5점 척도 스위치 FM_SCALE5=1."""
+    from diag_project.services.scoring import scale5_on
+    return scale5_on()
+
+
+def _marks_on() -> bool:
+    """사이 표시(n.5)를 쓰는 경로인가 — 중간 점수 또는 5점 척도."""
+    return _scale5_on() or _half_level_on()
+
+
 def _lowest_focus_block(competency_results: dict) -> str:
     """(2026-12-02 P22 C-2 → 2026-12-03 P23-9) 종합 피드백의 맺음 문장에 쓸 재료 — 전체에서 점수가 가장 낮은 하위역량 하나와 그 칸의 근거 발화.
     P22 는 '가장 낮은 영역의 가장 낮은 하위역량'을 줬다 — p21h 재분석에서 가장 낮은 것은 동기부여 2.0 인데 문제해결 2.5 를 짚었고,
@@ -190,8 +201,51 @@ LV3_DESIGN_RULE = (
 )
 
 
+# (2026-12-10 P26-1) 5점 척도의 수준 판정 규칙 — 종전 'Lv.3 = 설계' 규칙(리더가 기준·절차를 제안해 팀이 채택)은 이제 Lv.4(팀 정착)의 충분조건이다.
+S5_LEVEL_RULE = (
+    "★ 수준 판정 규칙(다섯 수준): Lv.2 = 기본 행동을 수행함(기존 기준을 따라 점검·공유만 하면 Lv.2). "
+    "Lv.3 = 리더가 기준이나 방식을 직접 만들었고 실제로 적용해 봄(한 번이어도 됨). "
+    "Lv.4 = 그 기준·방식이 팀의 방식으로 자리 잡음 — 리더가 기준·틀·지표·절차를 '직접 제안해 팀이 채택'했고 그것이 팀의 합의·운영 방식이 됐다는 "
+    "내용이 발화에 있으면 Lv.4 다(목표치·점검 시점 같은 세부가 비어 있어도 유지한다). 문장의 행동이 한 번 있었을 뿐 팀의 방식으로 자리 잡았다는 내용이 없으면 Lv.4 가 아니다. "
+    "Lv.5 = 조직의 공식 제도로 정해져 세 부서 이상 또는 전사에서 쓰임. 다른 부서가 실제로 쓰게 된 데까지, 또는 한두 부서의 공식 제도까지면 Lv.4 다. "
+    "[유형]이 '자기 범위 안'·'그 역량 안에서 최선'인 하위역량의 Lv.4·Lv.5 는 팀 정착·조직 확산이 아니라 그 항목에 적힌 문장대로 판정한다. "
+    "Lv.n+ 문장은 수준 사이의 경계를 알려 주는 참고다 — level 은 정수(1~5)로 낸다. '노력했다'는 판정 낱말로 쓰지 않는다."
+)
+
+
+def _build_rubric_block_s5(sub_indicators: list) -> str:
+    """(P26-1) 5점 척도의 하위역량 루브릭 블록 — 게이트와 같은 문장(data/scale5.CRITERIA)과 유형, 정의서의 Lv.1·Lv.2 행동 예시."""
+    from diag_project.data.scale5 import CRITERIA
+    from diag_project.services.level_gate import S5_TYPE_NOTE, _S5_ROWS, _s5_examples, s5_type
+    lines = []
+    for sub in sub_indicators or []:
+        crit = CRITERIA.get(sub)
+        if not crit:
+            continue
+        _note = S5_TYPE_NOTE.get(s5_type(sub))
+        lines.append(f"[{sub}]" + (f" [유형] {_note}" if _note else ""))
+        for k, lab in _S5_ROWS:
+            lines.append(f"  · {lab}: {crit.get(k, '')}")
+        ex = _s5_examples(sub)
+        for lv in sorted(ex):
+            lines.append(f"  · Lv.{lv} 행동 예시: {ex[lv]}")
+    if not lines:
+        return ""
+    return (
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "[하위역량 루브릭 — level 판정의 유일한 기준 (수준 문장 + Lv.1·Lv.2 행동 예시)]\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "각 하위역량의 level 은 아래 문장 중 근거 발화의 행동이 실제로 도달한 가장 높은 Lv 로 정한다.\n"
+        "상위 Lv 문장의 행동이 발화에 없으면 그 Lv 를 주지 않는다. 태도·일반화·부재 진술은 어느 Lv 의 근거도 아니다.\n"
+        + S5_LEVEL_RULE + "\n"
+        + "\n".join(lines) + "\n\n"
+    )
+
+
 def _build_rubric_block(competency_key: str, sub_indicators: list) -> str:
     """(2026-10-23) 심층분석 프롬프트용 하위역량 루브릭 블록. 게이트와 같은 원문(level_reference)."""
+    if _scale5_on():                                  # (P26-1) 5점 척도 — 꺼져 있으면 아래 종전 그대로
+        return _build_rubric_block_s5(sub_indicators)
     from diag_project.services.level_gate import level_reference
     lines = []
     for sub in sub_indicators or []:
@@ -235,8 +289,20 @@ def _deep_cache_keys(competency_key: str, relevant_utterances: str,
         # (2026-10-29 P2-4) claude 심층 프롬프트 버전 — 재배치된 프롬프트의 결과는 새 키에 쌓인다(gemini 키 불변).
         *((f"deep:{_DEEP_PROMPT_VERSION_CLAUDE}",) if _provider.cache_key_parts(provider) else ()),
         # (2026-11-02 P3) 3회째 한정 판정은 별도 키 — 전체 판정 결과와 섞이지 않게. 판정 전용(outer≥1) 출력은 기존 키 유지(결과 호환).
-        *((f"focus:{'|'.join(sorted(focus_subs))}",) if focus_subs else ()))
+        *((f"focus:{'|'.join(sorted(focus_subs))}",) if focus_subs else ()),
+        # (2026-12-10 P26-1) 5점 척도의 판정 결과는 별도 열쇠 — 켜져 있을 때만 붙는다(꺼진 경로의 기존 열쇠 보존)
+        *_scale5_key_parts())
     return [_ac.make_key(*base, f"s{i}") for i in range(_ANALYSIS_SAMPLES)]
+
+
+S5_DEEP_VERSION = "2026-12-10.s5-deep-v1"        # 5점 척도 판정기 지시문(루브릭 규칙)의 캐시 버전 — 기준 문장 버전과 함께 열쇠에 들어간다
+
+
+def _scale5_key_parts() -> tuple:
+    if not _scale5_on():
+        return ()
+    from diag_project.data.scale5 import SCALE5_VERSION
+    return (f"s5:{S5_DEEP_VERSION}:{SCALE5_VERSION}",)
 
 
 _DEEP_SPLIT_LOG = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n[전체 대화 로그"
@@ -1650,7 +1716,8 @@ class GeminiService:
             "strength_point·growth_point·gap_analysis·comment 에 이 영역의 방식을 다른 팀이나 조직으로 넓히라는 권고를 쓰지 않는다.\n"
             "  · 주기와 기록이 드러나는 계획·습관이 이미 세워져 실천되고 있으면: 그 계획·습관을 지키면서 점검하는 항목을 넓히는 쪽으로 쓴다.\n"
             "  · 아직 그렇지 않으면: 계획·주기·기록을 세워 실천하는 쪽으로 쓴다.\n\n"
-        ) if (competency_key == "self_management" and _half_level_on()) else ""
+        ) if (competency_key == "self_management" and _marks_on()) else ""
+        _lvr = "1~5" if _scale5_on() else "1~4"      # (P26-1) 하위역량 수준의 범위 — 꺼져 있으면 지시문은 글자까지 종전과 같다
 
         prompt = f"""
 [Role] Senior HR Assessment Expert & Executive Coach (C-Level 컨설팅 경력 15년 이상)
@@ -1688,7 +1755,7 @@ STEP A — 근거 충분성 (Base Score: 1.0 ~ 4.0) — 대역량 서술·점수
   2.0~2.5: 단편적 사례 1개, STAR 구조 불완전
   3.0~3.5: 구체적 사례 2개 이상, 행동-결과 연결 명확
   4.0:     조직적 파급력 있는 행동, 시스템화·재현 가능성 확인
-  ※ 하위역량 level(1~4)은 아래 [하위역량 루브릭]의 '행동 수준'으로만 매긴다. 사례 수·서술 길이는 레벨 근거가 아니다.
+  ※ 하위역량 level({_lvr})은 아래 [하위역량 루브릭]의 '행동 수준'으로만 매긴다. 사례 수·서술 길이는 레벨 근거가 아니다.
 
 STEP B — STAR+R 구조 완성도 보너스 (+0.0 ~ +0.5)
   Situation / Task / Action / Result 4요소 모두 명확: +0.3~0.5
@@ -1758,8 +1825,8 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
           · 일반화 서술: "보통 제가 직접 처리하는 편입니다", "가끔 ~하는 정도"
           · 부재 진술: "그런 경험은 없습니다" (오히려 낮은 수준의 신호일 뿐)
         BEI 의 원칙은 '행동 사례'다. 태도·일반화는 아무리 명확해도 근거가 아니다.
-규칙 3. measured=true 인 지표만 level(1~4)을 부여한다. level 은 아래
-        [하위역량 루브릭] 의 그 하위역량 Lv.1~4 서술·예시와 대조해, 근거 발화의 행동이
+규칙 3. measured=true 인 지표만 level({_lvr})을 부여한다. level 은 아래
+        [하위역량 루브릭] 의 그 하위역량 Lv.{_lvr} 서술·예시와 대조해, 근거 발화의 행동이
         '실제로 도달한 가장 높은 레벨'로 정한다. STEP A 의 사례 수 규칙은 레벨에 쓰지 않는다.
         🚨 서술의 유창함이 아니라 '행동이 실제로 도달한 수준'으로 레벨을 매긴다.
         예: "제가 직접 떠안아 처리했다"는 위임·팀워크에서는 낮은 수준(Lv.1~2)
@@ -1967,7 +2034,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
             lines.append(
                 f'    "{name}": {{"measured": <true|false — 이 하위역량에 대한 '
                 f'리더의 실제 근거 발화가 대화에 존재하는가>, "level": '
-                f'<measured=true 면 1~4 정수, false 면 null>, "evidence": '
+                f'<measured=true 면 {"1~5" if _scale5_on() else "1~4"} 정수, false 면 null>, "evidence": '
                 f'[<measured=true 면 근거 발화 원문 1건 이상, false 면 빈 배열>], '
                 f'"consistency_flag": <true|false — 근거 사례가 담당 업무 맥락과 명백히 무관한 직무 사례인가(맥락 없으면 false)>}}'
             )
@@ -2028,7 +2095,9 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
         #   n_a     = 게이트 대상 아님(미탐색 / 근거 없음)
         gate_counts = {"passed": 0, "failed": 0, "pending": 0, "n_a": 0}
         measured_count = 0
-        _half_mode = _half_level_on()     # (P20-1) 켜져 있을 때만 '윗 단계 일부 확인' 표시를 점수(+0.5)와 원장에 싣는다
+        _half_mode = _marks_on()          # (P20-1) 켜져 있을 때만 '윗 단계 일부 확인' 표시를 점수(+0.5)와 원장에 싣는다 · (P26-1) 5점 척도 포함
+        from diag_project.services.scoring import sub_level_max as _sub_level_max
+        _lv_max = _sub_level_max()        # (P26-1) 수준의 상한 — 5점 척도면 5, 아니면 4
         for sub in sub_indicators:
             p = parsed.get(sub) or {}
             ev = p.get("evidence") or []
@@ -2059,8 +2128,8 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                 else:
                     gate_status = "passed"
                     _lv = g.get("verified_level") or claimed or 1
-                    level = int(min(4, max(1, _lv)))
-                    _upper = _half_mode and bool(g.get("upper_partial")) and level < 4
+                    level = int(min(_lv_max, max(1, _lv)))
+                    _upper = _half_mode and bool(g.get("upper_partial")) and level < _lv_max
                     score = float(level) + (0.5 if _upper else 0.0)     # (P20-1) 저장되는 level 은 정수 그대로, 점수만 n.5
                     eff_measured = True
                     status = "measured"
@@ -2116,6 +2185,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
             "confidence_adj": _sb.get("confidence_adj", 0.0),   # (P4-7) 점수에 들어가지 않는다 — 표시(★)용
             "final": _final,
             **_cdisp(_sb.get("confidence_adj", 0.0)),
+            **({"scale": 5} if _scale5_on() else {}),           # (P26-1) 척도 표시 — 영역 점수 = 하위역량 평균(가점 미가산, 값은 위에 남는다)
         }
 
     async def _run_level_gate(
@@ -2144,7 +2214,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                         model=ANALYSIS_MODEL,
                         temperature=_JUDGMENT_TEMPERATURE,
                         thinking_budget=_GATE_TB, call_type="level_gate",
-                        json_schema=_schemas.level_gate_schema(half=_half_level_on()),   # (P20-1)
+                        json_schema=_schemas.level_gate_schema(half=_half_level_on(), scale5=_scale5_on()),   # (P20-1) · (P26-1)
                     )
                 finally:
                     logger.info("⏱️ gate-call %.1fs",
@@ -2343,7 +2413,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
         #   중간 점수 경로(FM_HALF_LEVEL=1)에서는 가장 낮은 하위역량에서 나온 구체적인 과제로 맺게 한다(P23-9: 영역이 아니라 전체에서 가장 낮은 하위역량). 스위치가 꺼져 있으면 지시문은 종전 그대로.
         _fs_third = "3) 현재 리더십 패턴이 조직 성장 단계에 따라 어떤 강점이자 리스크가 될 수 있는가"
         _lowest_block = ""
-        if _half_level_on():
+        if _marks_on():                              # (P26-1) 5점 척도 경로도 같은 맺음 지시를 쓴다
             _lowest_block = _lowest_focus_block(competency_results)
             # (P23-9) 전체에서 가장 낮은 하위역량 하나 — 그 칸의 근거 발화에 나온 일로만 말하고, 다른 사례의 일을 그 점수의 이유처럼 잇지 않는다
             _fs_third = ("3) 맺음 문장: " + ("위 [가장 낮은 하위역량]에서 나온" if _lowest_block else "점수가 가장 낮은 하위역량에서 나온")
@@ -2942,7 +3012,9 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
         # qualifying 은 정보용으로만 남긴다(발행 게이트 아님 — V-6 로 물러남).
         _cov["qualifying_competencies"] = sum(1 for c in _comp_stable if c >= 2)
         _cov["none_competencies"] = _none_comps
-        if _half_level_on():
+        if _scale5_on():
+            _cov["scale"] = 5                        # (P26-1) 이 리포트는 5점 척도 — 하위역량 1.0~5.0(0.5 단위), 영역 = 하위역량 평균(가점 미가산)
+        elif _half_level_on():
             _cov["half_level"] = True                # (P20-1) 이 리포트는 0.5 단위 채점 — 화면의 안내 문구가 이것을 본다
         _cov["episode_lift"] = _lift                 # (P6-2) {사례 라벨: [대역량/하위역량…]} — Lv.3 이상 칸의 출처 사례
         _cov["episode_lift_warnings"] = _lift_warn   # 한 사례 ≥3칸

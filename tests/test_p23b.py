@@ -243,5 +243,6 @@ def test_p23_2_self_management_wording(monkeypatch):
     assert off["target_level"] == "전수·확산" and "멘토이자 스폰서" in off["reason_overview"]          # 꺼진 경로는 종전 그대로
     # 심층 분석 지시문 — 자기관리 영역 블록은 켜진 경로의 자기관리에서만
     src = inspect.getsource(L)
-    assert "[자기관리 영역의 강점·개선 문장]" in src and 'competency_key == "self_management" and _half_level_on()' in src
+    # (2026-12-10 P26-1) 조건이 _marks_on()(중간 점수 또는 5점 척도)으로 바뀌었다 — 두 스위치가 다 꺼져 있으면 종전처럼 들어가지 않는다
+    assert "[자기관리 영역의 강점·개선 문장]" in src and 'competency_key == "self_management" and _marks_on()' in src
     assert "다른 팀이나 조직으로 넓히라는 권고를 쓰지 않는다" in src and "계획·주기·기록을 세워 실천하는 쪽으로" in src

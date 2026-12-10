@@ -25,7 +25,8 @@ def test_prompt_uses_rubric_not_step_a_for_levels():
     src = inspect.getsource(L.GeminiService._analyze_single_competency)
     assert "{_rubric_block}{_role_block}{_focus_block}" in src
     assert "STEP A — 근거 충분성" in src and "하위역량 level 결정에는 쓰지 않는다" in src
-    assert "[하위역량 루브릭] 의 그 하위역량 Lv.1~4 서술·예시와 대조" in src
+    # (2026-12-10 P26-1) 수준의 범위가 변수(_lvr)로 들어간다 — 5점 척도가 꺼져 있으면 "1~4"(만들어진 지시문은 종전과 같다)
+    assert "[하위역량 루브릭] 의 그 하위역량 Lv.{_lvr} 서술·예시와 대조" in src and '_lvr = "1~5" if _scale5_on() else "1~4"' in src
     assert "STEP A 루브릭(Lv1 증거 없음~Lv4 시스템화)을 그대로 적용" not in src
 
 
