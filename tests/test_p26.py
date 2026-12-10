@@ -78,7 +78,7 @@ def test_p26_criteria_follow_the_common_frame():
     for sub, rows in S.CRITERIA.items():
         t = S.SUB_TYPES[sub]
         assert rows["1.0"] == ind[sub]["levels"][1].rstrip("."), sub
-        if t in ("spread", "defn", "exec", "digital"):
+        if t in ("spread", "defn", "exec", "digital") and sub != "변화관리(변화지향)":      # (P26-3) 변화관리 4.0 은 받아들임 조건을 더한 문장
             assert rows["4.0"] == ind[sub]["levels"][3].rstrip("."), sub
         if t == "defn":
             assert rows["5.0"] == ind[sub]["levels"][4].rstrip("."), sub
@@ -87,7 +87,7 @@ def test_p26_criteria_follow_the_common_frame():
         if t in ("spread", "repeat3", "defn", "digital"):                      # (P26-2) 3.0 = 직접 만듦 · 3.5 의 뒤 문장
             assert "직접" in rows["3.0"], sub
             assert rows["3.5"].endswith("는 발화에 없음") and "계속 따르" not in rows["3.5"], sub
-        if t in ("spread", "repeat3"):
+        if t in ("spread", "repeat3") and sub != "변화관리(변화지향)":             # (P26-3) 변화관리 4.5 는 '변화의 대상이 팀 밖'
             assert "팀 밖으로 나감" in rows["4.5"] and "그치면 4.0" in rows["4.5"], sub
     for sub in ("코칭 및 피드백", "의사소통"):
         assert "반복해서" in S.CRITERIA[sub]["3.0"] and "팀의 방식으로 자리 잡음" in S.CRITERIA[sub]["4.0"]
@@ -417,7 +417,7 @@ def test_p26_2_criteria_v2_sentences():
     from diag_project.data.competencies import COMPETENCY_FRAMEWORK as F
     ind = {i["name"]: i for ck, cv in F.items() if ck != "supplementary" for i in cv["indicators"].values()}
     C = S.CRITERIA
-    assert S.SCALE5_VERSION.endswith("s5-v2") and S.PROVISIONAL_SUBS == frozenset()      # 전략적 사고는 정의서 기준으로 확정
+    assert S.SCALE5_VERSION.endswith("s5-v3") and S.PROVISIONAL_SUBS == frozenset()      # 전략적 사고는 정의서 기준으로 확정
     assert S.TEAM_FACING_SUBS == {"목표설정 및 공유", "권한위임", "코칭 및 피드백", "인재육성", "갈등관리", "팀워크 촉진(협업)", "업무분장"}
     tail = "팀이 그 방식을 받아들여 쓰게 됐는지는 발화에 없음"
     for sub, t in S.SUB_TYPES.items():
@@ -425,7 +425,7 @@ def test_p26_2_criteria_v2_sentences():
         if sub in S.TEAM_FACING_SUBS:                                          # 판정 2
             assert "한 사람 또는 한 건에 적용해 봄" in C[sub]["3.0"] and "팀원에게 넓히려는" not in C[sub]["3.0"], sub
             assert C[sub]["3.5"] == "직접 만든 기준·방식을 두 사람 이상 또는 두 번 이상 적용했거나, 팀에 기준으로 알림. 팀의 정해진 방식이 됐는지는 발화에 없음", sub
-        elif t in ("spread", "repeat3", "defn"):                               # 판정 1·3
+        elif t in ("spread", "repeat3", "defn") and sub != "변화관리(변화지향)":    # 판정 1·3 (변화관리 3.5 는 P26-3 에서 따로)
             assert C[sub]["3.5"].endswith(tail), sub
             assert ("시범 적용" in C[sub]["3.5"]) == (sub not in ("혁신적 사고", "업무 개선 관리(표준화)")), sub
     assert C["디지털 활용 능력"]["3.5"].endswith("팀이 그 도구를 받아들여 쓰게 됐는지는 발화에 없음") and "쓰기 시작한 것 포함" not in C["디지털 활용 능력"]["3.5"]
@@ -463,7 +463,7 @@ def test_p26_2_gate_rules_level4_and_cap(monkeypatch):
     assert "'여러 사람'은 3명 이상 또는 팀 전체" in g and "두 사람 이상 또는 두 번 이상 적용했거나 팀에 기준으로 알린 것" in g
     assert "Lv.3 에 기준 수립을, Lv.4 에 팀 정착을 요구하지 않는다" in g
     assert "받아들여 쓰게 됐다는 내용이 발화에 있으면 충분하다" in L.S5_LEVEL_RULE
-    assert LG.S5_GATE_VERSION.endswith("gate-v2") and L.S5_DEEP_VERSION.endswith("deep-v2")
+    assert LG.S5_GATE_VERSION.endswith("gate-v3") and L.S5_DEEP_VERSION.endswith("deep-v3")
 
 
 def test_p26_2_team_cap_does_not_block_in_team_marks_or_own_scope_top(monkeypatch):
@@ -490,3 +490,32 @@ def test_p26_2_concession_fix_new_upper_words(monkeypatch):
     assert LG.concession_fix(3, "틀을 만들어 한 건에 적용했다. 두 사람 이상에게 적용했다는 내용은 없지만 한 건에는 썼다.", "권한위임")[0] == 3
     assert LG.concession_fix(3, "장애에 직접 대응했다. 목표를 그대로 달성하지는 못했지만 대응은 했다.", "실행력")[0] == 3
     assert LG.concession_fix(3, "기준을 만들었다. 목표를 달성하지는 못했지만 적용은 했다.", "문제해결")[0] == 2      # 실행력이 아니면 종전대로
+
+
+# ── (2026-12-10 P26-3) 판정 반영 — s5-v3: 비전 4.5 · 실행력 4.5 · 변화관리 3.5~4.5 · 규칙 둘 ─────────────────
+def test_p26_3_criteria_v3_and_rules(monkeypatch):
+    from diag_project import llm_service as L
+    from diag_project.data import scale5 as S
+    from diag_project.services import level_gate as LG
+    C = S.CRITERIA
+    v = C["비전 제시 및 공유"]["4.5"]
+    assert "이미 정한 팀의 방향을 다시 정했고" in v and "가운데 하나 이상을 그 방향에 맞춰 고침" in v and "둘 가운데 하나면" not in v
+    assert "처음 방향을 정하며 과제를 고른 것은 4.0의 행동" in v
+    e = C["실행력"]["4.5"]
+    assert "사내 다른 부서·상위 조직, 또는 이해가 엇갈리는 외부 상대" in e and "구매·섭외·계약은 포함하지 않음" in e
+    ch = C["변화관리(변화지향)"]
+    assert ch["3.5"] == "계획과 저항 대응을 직접 했고 변화를 적용함. 대상자들이 바뀐 방식을 쓰게 됐는지는 발화에 없음"
+    assert ch["4.0"] == "변화 과정을 계획하고 저항을 관리했고, 대상자들(팀)이 바뀐 방식을 쓰게 된 것이 발화에 있음"
+    assert ch["4.5"].startswith("변화의 대상이 팀 밖(다른 부서·지점 등)이고") and all("변화 추진 방식" not in ch[k] for k in ("3.5", "4.0", "4.5"))
+    _on(monkeypatch)
+    g = LG.gate_system()
+    assert "한 행동을 Lv.4 와 표시에 두 번 세지 않는다" in g and "같은 문장을 upper_quote 와 level_quote 에 함께 써도 된다" in g
+    assert "Lv.4 문장의 행동이 팀의 계획·과제에 반영된 것이 발화에 있으면 충분하다" in g
+    assert "변화관리는 변화 추진 방식이 아니라 변화 자체" in g
+    assert "팀의 계획·과제에 반영된 것이 발화에 있으면 충분하다" in L.S5_LEVEL_RULE
+    # 변화관리 Lv.3 — '대상자들이 바뀐 방식을 쓰게 됐다는 내용은 없지만'은 윗 단계 이야기다
+    assert LG.concession_fix(3, "계획과 저항 대응을 직접 했다. 대상자들이 바뀐 방식을 쓰게 됐다는 내용은 없지만 적용은 했다.", "변화관리(변화지향)")[0] == 3
+    # 변화관리 Lv.4 + 표시 — 확산형이라 팀 밖 대상 낱말을 본다
+    q = "지점 담당자들을 먼저 만나 걱정을 듣고 석 달 뒤에는 모두 새 화면으로 신청하게 됐습니다."
+    ok = LG.half_mark({"upper_partial": True, "upper_quote": q, "upper_target": "지점 담당자들"}, 4, False, [q], best_in_scope=False, top=5)
+    assert ok["upper_partial"] is True
