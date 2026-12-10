@@ -355,7 +355,7 @@ def test_p26_merge_and_ledger_labels(monkeypatch):
     comps = {"people_management": merged}
     apply_unconfirmed_policy(comps, {})
     led = comps["people_management"]["sub_ledger"]
-    assert led["갈등관리"]["level_label"] == "Lv.4+ 팀 정착" and led["신뢰형성"]["level_label"] == "Lv.4+ 체계적 실천"
+    assert led["갈등관리"]["level_label"] == "Lv.4 팀 정착" and led["신뢰형성"]["level_label"] == "Lv.4 체계적 실천"     # (P26-6) 이름표는 내림한 단계 — '+' 없음
     assert comps["people_management"]["score"] == 4.5 and comps["people_management"]["score_breakdown"]["scale"] == 5
     m5 = OM.merge_competency([_run(5, False), _run(5, False), None], "people_management", 3)
     c5 = {"people_management": m5}
@@ -369,7 +369,7 @@ def test_p26_scoring_labels_and_final(monkeypatch):
     _on(monkeypatch)
     assert S.scale5_on() and S.marks_on() and S.sub_level_max() == 5
     assert [S.level_label(n) for n in (1, 2, 3, 4, 5)] == ["Lv.1 인식", "Lv.2 수행", "Lv.3 기준 수립", "Lv.4 팀 정착", "Lv.5 조직 확산"]
-    assert S.level_label(3, half=True) == "Lv.3+ 기준 수립" and S.level_label(5, half=True) == "Lv.5 조직 확산"
+    assert S.level_label(3, half=True) == "Lv.3 기준 수립" and S.level_label(5, half=True) == "Lv.5 조직 확산"            # (P26-6) 이름표는 내림한 단계 — '+' 없음
     assert S.level_label(4, sub_name="자기인식") == "Lv.4 체계적 실천" and S.level_label(5, sub_name="공감(감성지능)") == "Lv.5 긍정적 영향"
     assert S.level_label(4, sub_name="디지털 활용 능력") == "Lv.4 팀 정착"                                    # 디지털도 공통 이름표
     assert S.competency_final_score(3.26, star_bonus=0.5) == 3.3 and S.competency_final_score(None, star_bonus=0.5) is None
@@ -404,10 +404,10 @@ def test_p26_coverage_carries_scale(monkeypatch):
 
 
 def test_p26_dialogue_and_course_modules_do_not_read_the_switch():
-    """대화 쪽·추천 교육·교육 집계는 이번 단계에서 손대지 않았다 — FM_SCALE5 를 보지 않는다."""
+    """대화 쪽은 아직 손대지 않았다(③ 단계) — FM_SCALE5 를 보지 않는다. (P26-6) 추천 교육·교육 집계는 ② 표시 단계에서 척도를 보게 됐다."""
     import inspect
-    from diag_project.services import coach_v2, course_recommender, curriculum
-    for mod in (coach_v2, course_recommender, curriculum):
+    from diag_project.services import coach_v2
+    for mod in (coach_v2,):
         src = inspect.getsource(mod)
         assert "scale5" not in src and "FM_SCALE5" not in src and "marks_on" not in src, mod.__name__
 
@@ -466,7 +466,7 @@ def test_p26_2_gate_rules_level4_and_cap(monkeypatch):
     assert "'여러 사람'은 3명 이상 또는 팀 전체" in g and "두 사람 이상 또는 두 번 이상 적용했거나 팀에 기준으로 알린 것" in g
     assert "Lv.3 에 기준 수립을, Lv.4 에 팀 정착을 요구하지 않는다" in g
     assert "받아들여 쓰게 됐다는 내용이 발화에 있으면 충분하다" in L.S5_LEVEL_RULE
-    assert LG.S5_GATE_VERSION.endswith("gate-v5") and L.S5_DEEP_VERSION.endswith("deep-v4")
+    assert LG.S5_GATE_VERSION.endswith("gate-v5") and L.S5_DEEP_VERSION.endswith("deep-v5")      # (P26-6) 자기관리 영역의 강점·개선 문장 틀
 
 
 def test_p26_2_team_cap_does_not_block_in_team_marks_or_own_scope_top(monkeypatch):

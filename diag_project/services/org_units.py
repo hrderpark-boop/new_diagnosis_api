@@ -157,8 +157,10 @@ async def unit_labels(db: AsyncSession, unit_ids: List[UUID]) -> Dict[UUID, Dict
     return out
 
 
-async def _latest_details_for_units(db: AsyncSession, unit_ids: List[UUID]) -> List[dict]:
-    """해당 단위들에 속한 참여자의 최신 리포트 details 목록(참여자당 1건)."""
+async def _latest_details_for_units(db: AsyncSession, unit_ids: List[UUID], scale5: Optional[bool] = None) -> List[dict]:
+    """해당 단위들에 속한 참여자의 최신 리포트 details 목록(참여자당 1건).
+    (2026-12-10 P26-6) scale5 를 주면 그 척도의 리포트만 — 리포트 화면의 조직 비교가 보고 있는 리포트와 같은 척도끼리 견준다."""
+    from diag_project.services.report_scale import is_scale5
     rows = (await db.execute(
         select(DiagnosisReport, DiagnosisReport.user_id)
         .join(Participant, Participant.id == DiagnosisReport.user_id)
@@ -170,12 +172,14 @@ async def _latest_details_for_units(db: AsyncSession, unit_ids: List[UUID]) -> L
         if uid in seen:
             continue
         seen.add(uid)
+        if scale5 is not None and is_scale5(rep.scores) != scale5:
+            continue
         out.append(((rep.scores or {}).get("details")) or {})
     return out
 
 
 async def org_comparison_levels(db: AsyncSession, org_unit_id: Optional[UUID], order: List[str],
-                                all_group: Dict[str, Any]) -> Dict[str, Any]:
+                                all_group: Dict[str, Any], scale5: Optional[bool] = None) -> Dict[str, Any]:
     """리포트의 조직 비교(전체·본부·팀). 프론트 OrgCompare 가 그대로 쓰는 모양.
 
     전체 = 기존 같은 그룹(회사) 평균. 본부·팀은 참여자 소속이 있을 때만 계산하고, 표본이 모자라면
@@ -203,10 +207,10 @@ async def org_comparison_levels(db: AsyncSession, org_unit_id: Optional[UUID], o
     if division is not None:
         div_ids = await descendant_ids(db, division.id)
         levels.append(level("division", f"본부({division.name})",
-                            group_average(await _latest_details_for_units(db, div_ids), order)))
+                            group_average(await _latest_details_for_units(db, div_ids, scale5), order)))
     if unit.level == "team":
         levels.append(level("team", f"팀({unit.name})",
-                            group_average(await _latest_details_for_units(db, [unit.id]), order)))
+                            group_average(await _latest_details_for_units(db, [unit.id], scale5), order)))
     else:
         levels.append({"key": "team", "label": "팀", "n": 0, "available": False, "averages": None,
                        "note": "본부 단위 코드로 참여해 팀 비교는 없습니다"})
@@ -276,10 +280,14 @@ async def org_stats(db: AsyncSession, company_id: UUID, level: str, order: List[
     def empty() -> Dict[str, Any]:
         return {"registered": 0, **{s: 0 for s in STATUSES}, "_scores": defaultdict(list), "_totals": []}
 
+    # (2026-12-10 P26-6) 평균은 스위치(FM_SCALE5=1)가 켜져 있으면 새 척도 리포트만으로 계산한다 — 옛 척도 리포트는 진행 현황(완료 수)에만 센다. 꺼져 있으면 종전 그대로.
+    from diag_project.services import report_scale as _rscale
     buckets: Dict[Any, Dict[str, Any]] = defaultdict(empty)
     for p in participants:
         keys = ["__total__"] + (ancestors(p.org_unit_id) or ["__unassigned__"])
         rep = latest.get(p.id)
+        if rep is not None and not _rscale.in_aggregate(rep.scores):
+            rep = None
         ms = measured_scores(rep.scores or {}) if rep else {}
         for k in keys:
             b = buckets[k]
@@ -318,4 +326,5 @@ async def org_stats(db: AsyncSession, company_id: UUID, level: str, order: List[
         "total": row("__total__", {"id": None, "code": None, "name": "전체", "path": "전체", "level": "company"}),
         "unassigned": row("__unassigned__", {"id": None, "code": None, "name": "미분류", "path": "미분류(조직 코드 없이 참여)", "level": "none"}),
         "rows": rows,
+        **({"scale_meta": _rscale.split_counts(r.scores for r in latest.values())} if _rscale.aggregate_scale() else {}),
     }

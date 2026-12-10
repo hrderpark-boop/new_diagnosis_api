@@ -410,6 +410,13 @@ async def get_report(session_id: str, db: AsyncSession = Depends(get_db), caller
         if _rs["changed"]:
             _total_score = _rs["total_score"] if _rs["total_score"] is not None else _total_score
             _radar_override = _rs["radar"]
+    # (2026-12-10 P26-6) 척도 표시 — 5점 척도로 발행된 리포트에만 새 이름표(내림)·사례의 구체성·척도 안내를 붙인다. 옛 리포트의 응답은 글자까지 종전과 같다.
+    from diag_project.services import report_scale as _rscale
+    _is_s5 = _rscale.is_scale5(saved_scores)
+    if _is_s5 and isinstance(details, dict):
+        if report.is_human_edited:
+            details = copy.deepcopy(details)
+        _rscale.apply_scale5_labels(details)
     # B: 과거 리포트엔 composite_mode 가 없다 → measured_total 로 채운다(표시 전용).
     if isinstance(coverage, dict) and "composite_mode" not in coverage:
         from diag_project.services.scoring import composite_mode
@@ -444,6 +451,8 @@ async def get_report(session_id: str, db: AsyncSession = Depends(get_db), caller
                 if _uid in _seen:
                     continue
                 _seen.add(_uid)
+                if not _rscale.same_scale(_rep.scores, saved_scores):
+                    continue                # (P26-6) 비교는 같은 척도의 리포트끼리만 — 새 척도 리포트가 없는 동안은 종전과 같다
                 _group_details.append(((_rep.scores or {}).get("details")) or {})
     except Exception as _ge:
         logger.warning("그룹 평균 조회 실패(비교 생략): %s", _ge)
@@ -451,7 +460,7 @@ async def get_report(session_id: str, db: AsyncSession = Depends(get_db), caller
     # (2026-10-29) 전체·본부·팀 비교. 실패해도 리포트는 내보낸다(비교만 생략).
     try:
         from diag_project.services.org_units import org_comparison_levels
-        org_comparison = await org_comparison_levels(db, _org_unit_id, _order_sv, group_comparison)
+        org_comparison = await org_comparison_levels(db, _org_unit_id, _order_sv, group_comparison, scale5=_is_s5)
     except Exception as _oe:
         logger.warning("조직 비교 계산 실패(생략): %s", _oe)
         org_comparison = None
@@ -477,7 +486,9 @@ async def get_report(session_id: str, db: AsyncSession = Depends(get_db), caller
         "course_recommendation": saved_scores.get("course_recommendation"),
         # 🔒 P0-1: 측정 커버리지 (측정 n / 26) — 상단 노출용.
         "coverage": coverage,
-        "created_at": report.created_at.strftime("%Y-%m-%d") if report.created_at else datetime.now().strftime("%Y-%m-%d")
+        "created_at": report.created_at.strftime("%Y-%m-%d") if report.created_at else datetime.now().strftime("%Y-%m-%d"),
+        # (P26-6) 5점 척도 리포트에만 싣는 척도 안내(종합 단계의 뜻·화면 문구). 옛 리포트에는 이 칸이 없다 — 프론트는 이 칸이 있을 때만 새 틀로 그린다.
+        **({"scale_info": _rscale.scale_block(_total_score)} if _is_s5 else {}),
     }
 
 # --------------------------------------------------------------------------

@@ -27,21 +27,26 @@ ELECTIVE_RATIO = 0.3
 STRENGTH_MIN_N = 2
 STRENGTH_RATIO = 0.2
 _LEVEL_TO_TRACK = {1: "A", 2: "B", 3: "C"}
+# (2026-12-10 P26-6) 5점 척도의 트랙 연결 — 1.0~1.5 A · 2.0~3.5 B(기준을 만들어 팀에 정착) · 4.0~4.5 C(팀 밖으로 넓히고 운영) · 5.0 D. 강점은 4.0 이상.
+_LEVEL_TO_TRACK_S5 = {1: "A", 2: "B", 3: "B", 4: "C", 5: "D"}
 
 _ORDER = list(COMPETENCY_FRAMEWORK.keys())
 _NAMES = {k: v.get("name", k) for k, v in COMPETENCY_FRAMEWORK.items()}
 
 
-def _level(score: Any) -> Optional[int]:
+def _level(score: Any, scale5: bool = False) -> Optional[int]:
     try:
         s = float(score)
     except (TypeError, ValueError):
         return None
+    if scale5:
+        from diag_project.services.report_scale import floor_level
+        return floor_level(s)           # (P26-6) 5점 척도 — 점수를 내림한 단계(1~5)
     from diag_project.services.scoring import level_from_score
     return level_from_score(s)          # (P20-1) n.5 는 내림 — 3.5 는 Lv.3 인원으로 센다
 
 
-def sub_levels(details: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
+def sub_levels(details: Dict[str, Any], scale5: bool = False) -> Dict[str, Dict[str, int]]:
     """한 리포트의 details → {역량키: {하위역량: 레벨}} (측정된 것만)."""
     out: Dict[str, Dict[str, int]] = {}
     for ck in _ORDER:
@@ -51,12 +56,12 @@ def sub_levels(details: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
         if isinstance(ledger, dict) and ledger:
             for name, e in ledger.items():
                 if isinstance(e, dict) and e.get("measured"):
-                    lv = _level(e.get("score"))
+                    lv = _level(e.get("score"), scale5)
                     if lv:
                         subs[name] = lv
         else:
             for name, v in (d.get("sub_scores") or {}).items():
-                lv = _level(v)
+                lv = _level(v, scale5)
                 if lv:
                     subs[name] = lv
         if subs:
@@ -73,9 +78,13 @@ def _comp_avgs(per_person: List[Dict[str, Dict[str, int]]]) -> Dict[str, Optiona
 
 
 def build_curriculum(details_list: Iterable[Dict[str, Any]],
-                     baseline_details: Optional[Iterable[Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """범위 안 리포트 details 목록 → 맞춤 체계도. baseline 은 비교 기준(예: 조직을 골랐을 때 회사 전체)."""
-    per_person = [sub_levels(d) for d in details_list]
+                     baseline_details: Optional[Iterable[Dict[str, Any]]] = None, *, scale5: bool = False) -> Dict[str, Any]:
+    """범위 안 리포트 details 목록 → 맞춤 체계도. baseline 은 비교 기준(예: 조직을 골랐을 때 회사 전체).
+    (2026-12-10 P26-6) scale5=True 면 5점 척도 리포트의 목록이다 — 단계는 점수를 내림(1~5), 개선 대상 = Lv.1~3(4.0 미만), 강점 = Lv.4 이상,
+    트랙은 Lv.1 A · Lv.2·3 B · Lv.4 C · Lv.5 D. 집중 역량 기준(FOCUS_MAX_AVG)과 비율 기준은 그대로다."""
+    top_level = 5 if scale5 else 4
+    to_track = _LEVEL_TO_TRACK_S5 if scale5 else _LEVEL_TO_TRACK
+    per_person = [sub_levels(d, scale5) for d in details_list]
     per_person = [p for p in per_person if p]
     n = len(per_person)
     base = {
@@ -89,7 +98,7 @@ def build_curriculum(details_list: Iterable[Dict[str, Any]],
     avgs = _comp_avgs(per_person)
     base_avgs: Dict[str, Optional[float]] = {}
     if baseline_details is not None:
-        bp = [p for p in (sub_levels(d) for d in baseline_details) if p]
+        bp = [p for p in (sub_levels(d, scale5) for d in baseline_details) if p]
         if bp:
             base_avgs = _comp_avgs(bp)
 
@@ -116,13 +125,13 @@ def build_curriculum(details_list: Iterable[Dict[str, Any]],
             dist = Counter(levels)
             need = [lv for lv in levels if lv <= 3]
             need_ratio = len(need) / m
-            strong = dist.get(4, 0)
+            strong = sum(c for l, c in dist.items() if l >= 4) if scale5 else dist.get(4, 0)
             items = []
             if need:
                 common = Counter(need).most_common()
                 top = max(c for _, c in common)
                 lv = min(l for l, c in common if c == top)
-                track = _LEVEL_TO_TRACK[lv]
+                track = to_track[lv]
                 tier = None
                 if ck in focus and need_ratio >= REQUIRED_RATIO:
                     tier = "required"
@@ -133,12 +142,15 @@ def build_curriculum(details_list: Iterable[Dict[str, Any]],
                     items.append({"tier": tier, "track": track, **course, "people": len(need),
                                   "reason": f"측정 {m}명 중 {len(need)}명({round(need_ratio * 100)}%)이 Lv.1~3, 가장 많은 수준 Lv.{lv}"})
             if strong >= max(STRENGTH_MIN_N, m * STRENGTH_RATIO):
-                course = course_pool.get_course(ck, sub, "D")
+                # (P26-6) 5점 척도: 강점 인원(Lv.4 이상) 가운데 많은 쪽 단계의 트랙 — Lv.4 는 C, Lv.5 는 D(같으면 C)
+                s_track = ("D" if dist.get(5, 0) > dist.get(4, 0) else "C") if scale5 else "D"
+                course = course_pool.get_course(ck, sub, s_track)
                 if course:
-                    items.append({"tier": "strength", "track": "D", **course, "people": strong,
-                                  "reason": f"측정 {m}명 중 {strong}명이 Lv.4(강점) — 사내 확산·멘토 역할"})
+                    s_reason = (f"측정 {m}명 중 {strong}명이 Lv.4 이상(강점) — " + ("사내 확산·멘토 역할" if s_track == "D" else "팀 밖으로 넓히고 운영")
+                                if scale5 else f"측정 {m}명 중 {strong}명이 Lv.4(강점) — 사내 확산·멘토 역할")
+                    items.append({"tier": "strength", "track": s_track, **course, "people": strong, "reason": s_reason})
             if items:
-                rows.append({"sub": sub, "measured": m, "dist": {str(k): dist.get(k, 0) for k in (1, 2, 3, 4)},
+                rows.append({"sub": sub, "measured": m, "dist": {str(k): dist.get(k, 0) for k in range(1, top_level + 1)},
                              "avg_level": round(sum(levels) / m, 2), "items": items})
         comps.append({
             "key": ck, "name": _NAMES[ck], "avg": avgs[ck], "baseline_avg": base_avgs.get(ck),
@@ -153,4 +165,5 @@ def build_curriculum(details_list: Iterable[Dict[str, Any]],
     summary = (f"진단 완료 {n}명 기준. 집중 역량: {', '.join(focus_names) if focus_names else '없음(전 역량 평균 이상)'}. "
                f"필수 {n_req}개 · 선택 {n_ele}개 · 강점 확산 {n_str}개 과정으로 구성했습니다.")
     return {**base, "status": "ok", "competencies": comps, "summary": summary,
-            "counts": {"required": n_req, "elective": n_ele, "strength": n_str}}
+            "counts": {"required": n_req, "elective": n_ele, "strength": n_str},
+            **({"scale": 5, "level_to_track": {str(k): v for k, v in to_track.items()}} if scale5 else {})}

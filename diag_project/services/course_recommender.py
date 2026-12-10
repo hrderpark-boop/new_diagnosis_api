@@ -108,15 +108,37 @@ def _half_on() -> bool:
     return half_level_on()
 
 
-def _sub_level(score: float | None) -> int | None:
-    """하위역량 점수(이미 [1,4] 클램프)를 레벨(1~4)로. 미측정이면 None."""
+# ── (2026-12-10 P26-6) 5점 척도의 트랙 연결(사용자 결정) ─────────────────────────────────────────
+#   1.0~1.5 → A · 2.0~3.5 → B(기준을 만들어 팀에 정착) · 4.0~4.5 → C(팀 밖으로 넓히고 운영) · 5.0 → D. 강점 과정 조건은 4.0 이상.
+#   과정 자료(과정 이름·부제)와 카드 문장('현재 Lv.○ 수준에서 Lv.○ …')은 고치지 않았다 — 새 단계와 어긋나는 곳은 검토 대상 목록으로만 보고한다.
+STRENGTH_MIN_SCORE_S5 = 4.0
+STRENGTH_MAX_S5 = 3
+STRENGTH_EMPTY_NOTE_S5 = "지금은 성장 과제에 집중할 때입니다. 다음 진단에서 4.0 이상이 확인되면 강점 과정이 함께 제안됩니다."
+
+
+def track_for_score_s5(score: float) -> str:
+    """5점 척도 점수 → 트랙."""
+    s = float(score)
+    return "A" if s < 2.0 else ("B" if s < 4.0 else ("C" if s < 5.0 else "D"))
+
+
+def _scale5_default() -> bool:
+    from diag_project.services.scoring import scale5_on
+    return scale5_on()
+
+
+def _sub_level(score: float | None, scale5: bool = False) -> int | None:
+    """하위역량 점수(이미 [1,4] 클램프)를 레벨(1~4)로. 미측정이면 None. (P26-6) scale5 면 점수를 내림한 단계(1~5)."""
     if score is None:
         return None
+    if scale5:
+        from diag_project.services.report_scale import floor_level
+        return floor_level(score)
     from diag_project.services.scoring import level_from_score
     return level_from_score(score)      # (P20-1) n.5 는 내림 — 3.5 는 Lv.3(성장 과제 C 트랙), 강점 후보가 아니다
 
 
-def _flatten_measured(details: dict) -> list[dict]:
+def _flatten_measured(details: dict, scale5: bool = False) -> list[dict]:
     """details 의 sub_ledger 에서 measured==True 하위역량만 평탄화."""
     out = []
     for comp_key, comp in (details or {}).items():
@@ -135,7 +157,7 @@ def _flatten_measured(details: dict) -> list[dict]:
                 "comp_key": comp_key,
                 "sub_name": sub_name,
                 "score": float(score),
-                "level": _sub_level(score) or 1,
+                "level": _sub_level(score, scale5) or 1,
                 "evidence": [q for q in (e.get("evidence") or []) if q],
                 # E-2c/R-1: 확신도(1/N 탐지·레벨갈림) — tie-break·배지에 사용.
                 "borderline": e.get("borderline"),
@@ -155,7 +177,7 @@ def _pick_citation(evidence: list[str], used: set[str]) -> str | None:
 
 
 def _build_entry(item: dict, track: str, used_citations: set[str], *,
-                 is_strength: bool) -> dict:
+                 is_strength: bool, scale5: bool = False) -> dict:
     comp_key, sub_name = item["comp_key"], item["sub_name"]
     course = get_track_course(comp_key, sub_name, track) or {}
     category = CATEGORY_LABELS.get(comp_key, comp_key)
@@ -164,7 +186,7 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
 
     # (2026-12-03 P23-2·3) 자기관리 역량의 강점 — 조직의 멘토·스폰서로 전수하라는 문구와 목표 수준 '전수·확산'을 쓰지 않는다
     #   (자기관리의 가장 높은 수준은 본인의 계획·습관이 체계적으로 세워져 실천되는 것 — 사용자 결정). 중간 점수 경로에서만. 과정 자료(이름·부제)는 그대로.
-    self_scope = is_strength and comp_key == "self_management" and _half_on()
+    self_scope = is_strength and comp_key == "self_management" and (_half_on() or scale5)      # (P26-6) 5점 척도에서도 같다
     if self_scope:
         overview = (
             f"'{sub_name}'은(는) 이미 리더님의 대표 강점입니다. 지금의 계획과 "
@@ -221,11 +243,15 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
 
 async def build_course_recommendation(
     details: dict, transcript: str = "", job_weights: dict | None = None,
-    llm=None,
+    llm=None, *, scale5: bool | None = None,
 ) -> dict | None:
     """measured 하위역량 → 성장 3(A~C) + 강점 1(D, 게이트 통과 시) = 4개.
-    (P22 C-1) 중간 점수 경로에서는 강점이 최대 셋(점수 3.5 이상, 높은 순) — 성장 과제의 수는 종전 셈법 그대로(강점이 있으면 3, 없으면 4)."""
-    measured = _flatten_measured(details)
+    (P22 C-1) 중간 점수 경로에서는 강점이 최대 셋(점수 3.5 이상, 높은 순) — 성장 과제의 수는 종전 셈법 그대로(강점이 있으면 3, 없으면 4).
+    (P26-6) scale5(None 이면 스위치 FM_SCALE5 를 따른다): 트랙은 track_for_score_s5, 강점은 4.0 이상(높은 순, 최대 셋 — 4.0~4.5 는 C, 5.0 은 D),
+    성장 과제는 4.0 미만. 추천점수의 만점은 5."""
+    scale5 = _scale5_default() if scale5 is None else bool(scale5)
+    _top = 5 if scale5 else 4
+    measured = _flatten_measured(details, scale5)
     if not measured:
         logger.warning("교육 추천: measured 하위역량 없음 → 추천 생략")
         return None
@@ -245,7 +271,7 @@ async def build_course_recommendation(
     for m in measured:
         jw = float(weights.get(m["comp_key"], DEFAULT_JOB_WEIGHT))
         ev_boost = 1.0 + 0.1 * min(len(m["evidence"]), 3)  # 근거발화수 보정
-        m["rec_score"] = (4 - m["score"]) * jw * ev_boost
+        m["rec_score"] = (_top - m["score"]) * jw * ev_boost
 
     used_citations: set[str] = set()
     per_comp: dict[str, int] = {}
@@ -255,22 +281,25 @@ async def build_course_recommendation(
     # ── 강점(D) 후보: 병합 원장 level ≥ 4 & stability ≠ weak (LLM 게이트 없음, 2026-10-23) ──
     strength_entry = None
     strength_entries: list[dict] = []       # (P22 C-1) 중간 점수 경로의 강점 과정 전부(최대 셋) — 첫째는 strength_entry 와 같다
-    _half = _half_on()
+    _half = _half_on() or scale5                       # (P26-6) 5점 척도도 강점 목록(strengths)·빈 안내를 쓴다
+    _s_min = STRENGTH_MIN_SCORE_S5 if scale5 else STRENGTH_MIN_SCORE_HALF
+    _s_max = STRENGTH_MAX_S5 if scale5 else STRENGTH_MAX_HALF
+    _s_track = (lambda m: track_for_score_s5(m["score"])) if scale5 else (lambda m: "D")
     d_cands = sorted(
         [m for m in measured if m.get("stability") != "weak"
-         and (m["score"] >= STRENGTH_MIN_SCORE_HALF if _half else m["level"] >= STRENGTH_MIN_LEVEL)],
+         and (m["score"] >= _s_min if _half else m["level"] >= STRENGTH_MIN_LEVEL)],
         key=_strength_candidate_key,  # R-1: 점수 동점도 완전 결정론
     )
     if d_cands:
         cand = d_cands[0]
-        strength_entry = _build_entry(cand, "D", used_citations, is_strength=True)
+        strength_entry = _build_entry(cand, _s_track(cand), used_citations, is_strength=True, scale5=scale5)
         per_comp[cand["comp_key"]] = 1
         picks.append((cand["comp_key"], cand["sub_name"]))
         strength_entries.append(strength_entry)
         if _half:
             # 둘째·셋째 강점 — 성장 과제의 영역당 개수(per_comp)에는 세지 않는다(성장 과제 고르기는 종전과 같게). 강점으로 뽑힌 하위역량은 성장 후보에서 빠진다.
-            for cand in d_cands[1:STRENGTH_MAX_HALF]:
-                strength_entries.append(_build_entry(cand, "D", used_citations, is_strength=True))
+            for cand in d_cands[1:_s_max]:
+                strength_entries.append(_build_entry(cand, _s_track(cand), used_citations, is_strength=True, scale5=scale5))
                 picks.append((cand["comp_key"], cand["sub_name"]))
 
     # ── 성장(A~C): measured & level<4, 추천점수 상위, 대역량 max2 ──
@@ -287,8 +316,8 @@ async def build_course_recommendation(
             break
         if per_comp.get(m["comp_key"], 0) >= MAX_PER_COMP:
             continue
-        track = _LEVEL_TO_TRACK.get(m["level"], "A")
-        growth.append(_build_entry(m, track, used_citations, is_strength=False))
+        track = track_for_score_s5(m["score"]) if scale5 else _LEVEL_TO_TRACK.get(m["level"], "A")
+        growth.append(_build_entry(m, track, used_citations, is_strength=False, scale5=scale5))
         per_comp[m["comp_key"]] = per_comp.get(m["comp_key"], 0) + 1
 
     logger.info(
@@ -311,5 +340,5 @@ async def build_course_recommendation(
         # (P22 C-1) 강점 과정 목록 — 높은 순, 최대 셋, 없으면 빈 목록. 종전 키 strength 는 첫째 것 그대로 둔다(지금 프론트·관리자 집계가 하나만 읽는다).
         result["strengths"] = strength_entries
         if not strength_entries:
-            result["strength_empty_note"] = STRENGTH_EMPTY_NOTE      # (P23-10) 강점이 빌 때의 안내 — 화면은 이 칸이 있을 때만 보여 준다
+            result["strength_empty_note"] = STRENGTH_EMPTY_NOTE_S5 if scale5 else STRENGTH_EMPTY_NOTE      # (P23-10) 강점이 빌 때의 안내 — 화면은 이 칸이 있을 때만 보여 준다
     return result

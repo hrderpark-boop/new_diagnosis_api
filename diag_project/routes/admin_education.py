@@ -113,6 +113,18 @@ async def _latest_reports(db: AsyncSession, participant_ids: List[UUID]) -> Dict
     return out
 
 
+def _aggregated(reports: Dict[UUID, DiagnosisReport]) -> Dict[UUID, DiagnosisReport]:
+    """(2026-12-10 P26-6) 집계(추천 인원·평균·체계도)에 넣을 리포트 — 스위치(FM_SCALE5=1)가 켜져 있으면 새 척도 리포트만, 꺼져 있으면 전부(종전 그대로)."""
+    from diag_project.services.report_scale import in_aggregate
+    return {k: r for k, r in reports.items() if in_aggregate(r.scores)}
+
+
+def _scale_meta(reports: Dict[UUID, DiagnosisReport]) -> Dict[str, Any]:
+    """스위치가 켜져 있을 때만 응답에 싣는 척도 안내(집계에 든 수·빠진 옛 척도 리포트 수·안내 문구). 꺼져 있으면 빈 dict — 응답이 종전과 같다."""
+    from diag_project.services.report_scale import aggregate_scale, split_counts
+    return {"scale_meta": split_counts(r.scores for r in reports.values())} if aggregate_scale() else {}
+
+
 @router.get("/summary")
 async def education_summary(
     company_id: Optional[UUID] = Query(None, description="마스터 전용 고객사 필터"),
@@ -132,8 +144,9 @@ async def education_summary(
     by_div: Dict[Optional[str], Dict[str, List[float]]] = defaultdict(lambda: defaultdict(list))
     labels = await unit_labels(db, [p.org_unit_id for p in participants])
 
+    _agg = _aggregated(reports)
     for p in participants:
-        rep = reports.get(p.id)
+        rep = _agg.get(p.id)
         if rep is None:
             continue
         scores = rep.scores or {}
@@ -184,6 +197,7 @@ async def education_summary(
         "courses": course_rows,
         "cohort_min": COHORT_MIN,
         "divisions": divisions,
+        **_scale_meta(reports),
     }
 
 
@@ -206,6 +220,7 @@ async def education_people(
     participants = (await db.execute(q.order_by(Participant.name))).scalars().all()
     reports = await _latest_reports(db, [p.id for p in participants])
     labels = await unit_labels(db, [p.org_unit_id for p in participants])
+    from diag_project.services.report_scale import legacy_note as _lnote
 
     rows = []
     for p in participants:
@@ -229,6 +244,7 @@ async def education_people(
             "total_score": rep.total_score if rep else None,
             "strength": _NAMES.get(s) if s else None, "growth": _NAMES.get(g) if g else None,
             "courses": recs,
+            **({"legacy_scale_note": _lnote(scores)} if (rep is not None and _lnote(scores)) else {}),   # (P26-6) 옛 척도 리포트 한 줄(스위치가 켜진 서버에서만)
         })
 
     total = len(rows)
@@ -256,7 +272,7 @@ async def education_catalog(
     )).scalars().all()
     reports = await _latest_reports(db, [p.id for p in participants])
     counts: Dict[Tuple[str, str, str], Dict[str, int]] = defaultdict(lambda: {"growth": 0, "strength": 0})
-    for rep in reports.values():
+    for rep in _aggregated(reports).values():
         for c in courses_of(rep.scores or {}):
             counts[(c.get("category") or "", c.get("sub_competency") or "", c.get("track") or "")][c["kind"]] += 1
 
@@ -287,7 +303,7 @@ async def education_catalog(
         "track": t, "from_level": m.get("diagnosed_level"), "to_level": m.get("target_level"),
         "format": m.get("format"), "format_desc": m.get("format_desc"),
     } for t, m in TRACK_META.items()]
-    return {"tracks": tracks, "competencies": comps, "completed": len(reports), "cohort_min": COHORT_MIN}
+    return {"tracks": tracks, "competencies": comps, "completed": len(reports), "cohort_min": COHORT_MIN, **_scale_meta(reports)}
 
 
 @router.get("/curriculum")
@@ -304,13 +320,16 @@ async def education_curriculum(
         await _scoped_participants(db, ctx, company_id, org_unit_id)
     )).scalars().all()
     reports = await _latest_reports(db, [p.id for p in participants])
-    details = [((r.scores or {}).get("details")) or {} for r in reports.values()]
+    details = [((r.scores or {}).get("details")) or {} for r in _aggregated(reports).values()]
 
     baseline = None
     if org_unit_id:   # 조직을 골랐으면 같은 회사 전체를 비교 기준으로
         all_ps = (await db.execute(await _scoped_participants(db, ctx, company_id, None))).scalars().all()
         all_reports = await _latest_reports(db, [p.id for p in all_ps])
-        baseline = [((r.scores or {}).get("details")) or {} for r in all_reports.values()]
+        baseline = [((r.scores or {}).get("details")) or {} for r in _aggregated(all_reports).values()]
+    from diag_project.services.report_scale import aggregate_scale
+    if aggregate_scale():      # (P26-6) 새 척도 리포트만으로, 새 트랙 연결로 구성
+        return {**build_curriculum(details, baseline, scale5=True), **_scale_meta(reports)}
     return build_curriculum(details, baseline)
 
 

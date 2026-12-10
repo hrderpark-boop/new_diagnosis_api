@@ -253,10 +253,8 @@ def _s5_own_label(sub_name: str | None, chapter: str | None) -> bool:
 def _level_label_s5(level, half: bool, sub_name: str | None, chapter: str | None) -> str | None:
     import math
     n = int(max(1, min(SCALE5_SUB_MAX, math.ceil(float(level) - 0.5))))       # n.5 는 내림
-    label = (LEVEL_LABELS_S5_OWN.get(n) if _s5_own_label(sub_name, chapter) else None) or LEVEL_LABELS_S5.get(n)
-    if half and label and n < SCALE5_SUB_MAX:
-        return label.replace(f"Lv.{n}", f"Lv.{n}+", 1)
-    return label
+    # (2026-12-10 P26-6) 이름표는 점수를 내림한 단계다 — 사이 표시(n.5)에 'Lv.n+' 를 붙이지 않는다(3.5 → 'Lv.3 기준 수립'). half 인자는 호환을 위해 받는다.
+    return (LEVEL_LABELS_S5_OWN.get(n) if _s5_own_label(sub_name, chapter) else None) or LEVEL_LABELS_S5.get(n)
 
 
 def level_from_score(score) -> int | None:
@@ -299,4 +297,8 @@ def competency_level_label(behavior_score, chapter: str | None = None) -> str | 
     """대역량 행동지표 점수(1.0~4.0, 하위역량 평균) → 가장 가까운 레벨의 라벨. (P23-8) chapter 를 넘기면 자기관리 영역의 Lv.4 는 '체계적 실천'."""
     if behavior_score is None:
         return None
+    if scale5_on():
+        # (2026-12-10 P26-6) 5점 척도의 영역 이름표는 내림이다(round 금지 — 3.5 → 4, 2.5 → 2 가 된다). 자기관리 영역만 4 이상에서 체계적 실천 / 긍정적 영향.
+        from diag_project.services.report_scale import area_label
+        return area_label(chapter, behavior_score)
     return level_label(round(float(behavior_score)), chapter=chapter)

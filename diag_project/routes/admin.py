@@ -991,6 +991,7 @@ async def list_reports(
     rows = result.all()
 
     cmap = await _company_map(db)
+    from diag_project.services.report_scale import legacy_note as _lnote   # (2026-12-10 P26-6) 옛 척도 리포트 한 줄 — 스위치가 켜진 서버에서만 값이 있다
     # (2026-10-23 파일럿 전 2) 리포트 행이 없는 완주 세션 — 종합 실패(degraded/failed)로 리포트가 안 만들어진
     #   리더가 목록에서 보이지 않던 문제. 1페이지 상단에 "리포트 미생성" 행으로 넣고 total 에도 더한다.
     missing_items: List[Dict[str, Any]] = []
@@ -1016,6 +1017,7 @@ async def list_reports(
             "is_human_edited": r.is_human_edited,
             "edited_at": r.edited_at,
             "edited_by": r.edited_by,
+            **({"legacy_scale_note": _lnote(r.scores)} if _lnote(r.scores) else {}),
         }
         for r, p in rows
     ]
@@ -1076,6 +1078,14 @@ async def get_report_detail(
         saved.get("details", {}), report.total_score, saved.get("radar_chart", {}),
         is_human_edited=bool(report.is_human_edited),
     )
+    # (2026-12-10 P26-6) 5점 척도 리포트에만 새 이름표(내림)·사례의 구체성·척도 안내 — 고객 화면과 같은 값. 옛 리포트는 재계산 없이 그대로(스위치가 켜진 서버에서는 한 줄 표시).
+    from diag_project.services import report_scale as _rscale
+    _is_s5 = _rscale.is_scale5(saved)
+    if _is_s5 and isinstance(_details_adm, dict):
+        import copy as _copy
+        _details_adm = _copy.deepcopy(_details_adm)
+        _rscale.apply_scale5_labels(_details_adm)
+    _legacy = _rscale.legacy_note(saved)
     return {
         "id": str(report.id),
         "session_id": str(report.session_id),
@@ -1102,6 +1112,8 @@ async def get_report_detail(
         "has_ai_original": report.ai_original is not None,
         # 대상자가 대화 시작 전 스스로 매긴 평가 (메타인지 비교용)
         "self_assessment": _self_eval,
+        **({"scale_info": _rscale.scale_block(_total_adm)} if _is_s5 else {}),
+        **({"legacy_scale_note": _legacy} if _legacy else {}),
     }
 
 
@@ -1224,6 +1236,16 @@ async def stats_overview(
         .where(DiagnosisReport.user_id.in_(p_ids))
     )
     total_reports, avg_score = r_result.one()
+    # (2026-12-10 P26-6) 스위치(FM_SCALE5=1)가 켜져 있으면 평균은 새 척도 리포트만으로 — 리포트 수는 전부 센다. 꺼져 있으면 위 값 그대로.
+    from diag_project.services import report_scale as _rscale
+    _scale_meta: Dict[str, Any] = {}
+    if _rscale.aggregate_scale():
+        _all = (await db.execute(
+            select(DiagnosisReport.total_score, DiagnosisReport.scores).where(DiagnosisReport.user_id.in_(p_ids))
+        )).all()
+        _s5 = [float(t) for t, sc in _all if t is not None and _rscale.is_scale5(sc)]
+        avg_score = (sum(_s5) / len(_s5)) if _s5 else None
+        _scale_meta = {"scale_meta": _rscale.split_counts(sc for _t, sc in _all)}
 
     total_companies = 0
     if ctx.is_super_admin and not ctx.is_acting:
@@ -1240,6 +1262,7 @@ async def stats_overview(
         "total_reports": total_reports or 0,
         "average_score": round(float(avg_score), 2) if avg_score else 0.0,
         "total_companies": total_companies,
+        **_scale_meta,
     }
 
 
@@ -1317,6 +1340,12 @@ async def stats_competencies(
         base = base.where(Participant.company_id == company_id)
 
     rows = (await db.execute(base)).all()
+    # (2026-12-10 P26-6) 스위치(FM_SCALE5=1)가 켜져 있으면 평균·분포·상관·인식 차이는 새 척도 리포트만으로 계산한다. 꺼져 있으면 종전 그대로(전부).
+    from diag_project.services import report_scale as _rscale
+    _scale_meta: Dict[str, Any] = {}
+    if _rscale.aggregate_scale():
+        _scale_meta = {"scale_meta": _rscale.split_counts(r.scores for r, _p in rows)}
+        rows = [(r, _p) for r, _p in rows if _rscale.is_scale5(r.scores)]
 
     sums: Dict[str, float] = defaultdict(float)
     counts: Dict[str, int] = defaultdict(int)
@@ -1508,6 +1537,7 @@ async def stats_competencies(
             "gap": round(self_avg - ai_avg_paired, 2) if self_averages else 0.0,
             "by_competency": gap_by_competency,
         },
+        **_scale_meta,
     }
 
 
