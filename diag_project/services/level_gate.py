@@ -224,6 +224,8 @@ HALF_PROMPT_VERSION = "2026-12-09.half-v7"       # 중간 단계 판정의 캐�
 #   종전 규칙 6(리더가 기준·절차를 제안해 팀의 방식이 됨)은 이제 Lv.4 의 충분조건이다.
 _RULE6_HEAD = "6. (설계 = Lv.3)"
 _RULE7_HEAD = "7. (사례 단위 판정)"
+# (P26-4 수정 3) 팀원을 상대로 하는 일곱 — 규칙 6·13 의 풀이에 이름으로 싣는다(코드 확인은 두지 않는다)
+_S5_TEAM_FACING_TXT = "목표설정 및 공유·권한위임·코칭 및 피드백·인재육성·갈등관리·팀워크 촉진(협업)·업무분장"
 _RULE6_S5 = (
     "6. (다섯 수준의 뜻) 항목마다 [수준 기준]에 Lv.1 ~ Lv.5 와 그 사이 표시(Lv.n+)의 문장이 있다. 그 문장이 그 하위역량의 기준이고, 공통된 뜻은 아래와 같다.\n"
     "   · Lv.2 수행: 기본 행동을 수행했다. 기존 기준을 따라 점검·공유만 한 것은 Lv.2 다.\n"
@@ -233,7 +235,9 @@ _RULE6_S5 = (
     "증거는 요구하지 않는다. 리더가 기준·틀·지표·절차를 직접 제안해 팀이 채택했고 그것이 팀의 합의·운영 방식이 됐다는 내용이 있으면 Lv.4 로 충분하다"
     "(목표치·점검 주기 같은 세부가 비어 있다는 이유로 내리지 않는다). "
     "[수준 기준]의 문장이 무엇이 받아들여져야 하는지를 따로 적은 항목은 그 문장을 따른다 — 변화관리는 변화 추진 방식이 아니라 변화 자체, "
-    "곧 대상자들이 바뀐 방식을 쓰게 됐는지를 본다.\n"
+    "곧 대상자들이 바뀐 방식을 쓰게 됐는지를 본다. "
+    "팀원을 상대로 하는 하위역량(" + _S5_TEAM_FACING_TXT + ")의 Lv.4 는 그 방식이 팀의 정해진 방식(규칙·순서·틀·정기 회의, 또는 팀원 여럿이 "
+    "그 방식으로 일함)이 된 것이 발화에 있어야 한다 — 한 팀원이 한 건에서 동의하거나 따른 것은 Lv.3 이고, 두 사람 이상 또는 두 번 이상이면 Lv.3 + 표시다.\n"
     "   · Lv.5 조직 확산: 조직의 공식 제도로 정해져 세 부서 이상 또는 전사에서 쓰인다(규칙 9).\n"
     "   [수준 기준]의 Lv.4 문장은 그 행동이 팀의 방식으로 자리 잡았을 때의 모습이다. 문장의 행동이 한 번 있었을 뿐 팀이 그 방식을 받아들여 쓰게 됐다는 내용이 없으면 "
     "Lv.4 가 아니다 — Lv.3 이하의 문장으로 판정한다.\n"
@@ -256,9 +260,10 @@ _RULE9_S5 = (
     "   · Lv.4 + 표시: 팀에 자리 잡은 방식이 팀 밖으로 나갔다 — 다른 부서가 실제로 쓰거나(넓힌 뒤의 운영을 리더 본인이 맡았는지는 따지지 않는다) "
     "한두 부서의 공식 제도로 정해졌다. 결과를 알리거나 자료를 전달한 데서 그치면 표시하지 않는다. upper_quote 에는 팀 밖 대상이 드러난 문장을 넣고, "
     "그 팀 밖 대상을 가리키는 낱말을 upper_quote 안의 글자 그대로 upper_target 에 적는다 — 리더 자신의 팀이나 팀원을 가리키는 말은 팀 밖 대상이 아니다. "
-    "그 항목의 Lv.4+ 문장이 이와 다르면 그 문장을 따른다.\n"
+    "[유형]이 디지털인 항목만 그 항목의 Lv.4+ 문장이 이와 달라도 그 문장을 따른다(팀 안 자동화 — 규칙 12).\n"
     "   · Lv.4 + 표시의 근거는 Lv.4 의 근거와 다른 행동이어야 한다 — 한 행동을 Lv.4 와 표시에 두 번 세지 않는다. 예외: 그 한 행동이 처음부터 팀 밖을 "
-    "포함한 것(부서 간 절차를 만들어 다른 부서가 실제로 쓰는 것)이면 Lv.4 는 충족된 것으로 보고 같은 문장을 upper_quote 와 level_quote 에 함께 써도 된다.\n"
+    "포함한 것(부서 간 절차를 만들어 다른 부서가 실제로 쓰는 것)이면 Lv.4 는 충족된 것으로 보고 같은 문장을 upper_quote 와 level_quote 에 함께 써도 된다. "
+    "이 줄은 [유형]이 정의서 기준인 항목에도 적용한다 — upper_quote 가 level_quote 와 같은 일의 앞뒤(한 결정·한 조치의 앞 대목과 뒤 대목)이면 표시하지 않는다.\n"
     "   · upper_quote 는 이 항목 하위역량의 근거 사례에서 나온 리더 발화여야 한다. 다른 하위역량을 다룬 사례의 발화로 표시하지 않는다.\n"
     "   · 태도·의도·계획·남이 한 일은 표시의 근거로 세지 않는다. 사례에 없는 행동을 짐작해 표시하지 않는다.\n"
     "   · 규칙 3 으로 한 단계 내린 경우에도, 내린 수준의 Lv.n+ 문장에 해당하면 표시한다.\n"
@@ -266,40 +271,59 @@ _RULE9_S5 = (
     "11. (팀 밖 근거의 출발) Lv.4 + 표시와 Lv.5 는 그 방식의 출발에 리더 본인의 행동(제안·설계)이 발화에 있을 때만 준다. 다른 부서가 쓰게 된 경위나 "
     "제도가 된 경위에 리더 본인의 행동이 없으면, 팀 밖 이야기는 빼고 팀 안에서 확인되는 근거로만 수준을 정한다.\n"
     "12. (유형) 항목에 [유형] 줄이 있으면 아래를 따른다. [유형] 줄이 없는 항목은 규칙 6·9·10·11 그대로다.\n"
-    "   · 자기 범위 안: 규칙 6·9·11 과 규칙 10 의 표시 풀이를 적용하지 않고 그 항목 [수준 기준]의 문장만 따른다. Lv.4 는 본인의 습관·계획·기준이 구체적으로 "
-    "세워져 실천되고 있을 때 주며, 기간·주기·기록 같은 구체가 리더 발화에 있어야 한다. Lv.4 + 표시와 Lv.5 는 그로 인해 팀이나 주변에 생긴 긍정적인 변화가 "
-    "발화에 있을 때다. 팀 밖 확산이나 조직의 공식 제도는 요구하지 않는다.\n"
+    "   · 자기 범위 안: 규칙 6·9·11 과 규칙 10 의 표시 풀이를 적용하지 않고 그 항목 [수준 기준]의 문장만 따른다. "
+    "Lv.3 + 표시는 자기만의 방식·습관을 지금도 하고 있으나 정해진 주기나 기록·기간이 발화에 없을 때다 — '가능한 한', '요즘도', '꾸준히' 같은 말은 주기가 아니다. "
+    "Lv.4 는 무엇을 언제 하는지가 정해져 있고 (가) 정해진 주기(매주·달마다·분기마다·○○할 때마다 등)와 (나) 기록(적어 둠·점검표 등) 또는 이어 온 기간(몇 달·몇 년)이 "
+    "둘 다 리더 발화에 있을 때 준다(중심성은 그 항목 Lv.4 문장대로 — 정해진 기준이 있고 압박이 올 때마다 여러 번 적용). "
+    "Lv.4 + 표시와 Lv.5 는 Lv.4 를 채운 것이 전제이고, 그 자기관리 실천에서 비롯된 긍정적인 변화가 팀이나 주변에 생긴 것이 발화에 있을 때다 — "
+    "Lv.4 에 못 미치면 그런 변화가 있어도 그 변화로 표시하지 않는다. 팀 밖 확산이나 조직의 공식 제도는 요구하지 않는다.\n"
     "   · 그 역량 안에서 최선: Lv.3 부터는 규칙 6 의 공통된 뜻과 규칙 10 의 표시 풀이를 적용하지 않고 그 항목 [수준 기준]의 문장을 따른다. "
     "Lv.3 + 표시는 그 행동을 되풀이해(여러 번 또는 여러 사람에게) 실천하고 있으나 주기·기록이 드러나지 않을 때다. "
     "Lv.4 는 본인의 방식이 구체적으로 세워져 실천되고 있을 때 주며, 주기나 기록 같은 "
     "구체가 리더 발화에 있어야 한다(팀 정착은 요구하지 않는다). Lv.4 + 표시와 Lv.5 는 그로 인해 상대에게 생긴 변화가 발화에 있을 때다"
     "(규칙 9·11 과 팀 밖 대상은 적용하지 않는다).\n"
-    "   · 반복 또는 기준 수립: Lv.3 은 [수준 기준]의 Lv.3 문장대로, 그 행동을 반복해서 했거나 기준·방식을 직접 만들어 적용했을 때 준다. 나머지는 규칙 그대로다.\n"
+    "   · 행동 확인 또는 기준 수립: Lv.2 + 표시부터 Lv.3 + 표시까지 [수준 기준]의 문장을 따른다 — Lv.3 은 그 행동(질문으로 스스로 방향을 찾게 한 코칭, 상대에 따라 "
+    "전달 방식을 바꾼 행동)이 한 번(한 사람·한 건) 확인됐거나 기준·방식을 직접 만들어 한 건에 적용했을 때, Lv.3 + 표시는 그 행동을 반복(여러 번 또는 여러 상대)했거나 "
+    "팀에 기준으로 알렸을 때다. 나머지는 규칙 그대로다.\n"
     "   · 정의서 기준: Lv.4 는 [수준 기준] Lv.4 문장의 행동이 팀의 계획·과제에 반영된 것이 발화에 있으면 충분하다. "
     "Lv.4 + 표시와 Lv.5 는 [수준 기준]의 문장을 따른다 — 팀 안에서 한 행동도 그 문장에 해당하면 인정한다"
-    "(규칙 9 의 범위와 상한, 규칙 10 의 Lv.4 + 풀이, 팀 밖 대상을 가리키는 낱말은 적용하지 않는다).\n"
+    "(규칙 9 의 범위와 상한, 규칙 10 의 Lv.4 + 풀이, 팀 밖 대상을 가리키는 낱말은 적용하지 않는다). 다만 규칙 10 의 '다른 행동'은 적용한다 — "
+    "Lv.4 + 표시의 근거가 Lv.4 의 근거와 같은 일의 앞뒤이면 표시하지 않는다.\n"
     "   · 실행력: Lv.2 + 표시부터 Lv.4 + 표시까지 규칙 6 의 공통된 뜻과 규칙 10 의 표시 풀이를 적용하지 않고 [수준 기준]의 문장을 따른다"
     "(Lv.3 에 기준 수립을, Lv.4 에 팀 정착을 요구하지 않는다). Lv.4 + 표시의 팀 밖 대상 낱말은 규칙 10 대로 적는다. Lv.5 는 규칙 9 그대로다.\n"
     "   · 디지털: Lv.4 + 표시는 [수준 기준]의 문장을 따른다 — 팀 안에서 본인이 만든 도구 간 연계·자동화도 해당한다(규칙 9 의 상한은 이 표시를 막지 않는다. "
     "팀 밖 대상을 가리키는 낱말은 요구하지 않는다). Lv.5 는 규칙 9 그대로다.\n"
     "13. (Lv.4 이상의 인용) supported_level 이 4 또는 5 이면 그 수준의 [수준 기준] 문장에 해당하는 내용이 드러난 리더 발화를 level_quote 에 원문 그대로 "
-    "한 문장 이상 옮긴다(Lv.4 라면 팀이 그 방식을 받아들여 쓰게 된 것이 드러난 문장, [유형]이 자기 범위 안·그 역량 안에서 최선이면 세워진 방식과 그 주기·기록이 드러난 문장, "
+    "한 문장 이상 옮긴다(Lv.4 라면 팀이 그 방식을 받아들여 쓰게 된 것이 드러난 문장 — 팀원을 상대로 하는 하위역량은 팀의 정해진 방식(규칙·순서·틀·정기 회의, 또는 "
+    "팀원 여럿이 그 방식으로 일함)이 드러난 문장, [유형]이 자기 범위 안·그 역량 안에서 최선이면 세워진 방식과 그 주기·기록이 드러난 문장 — 자기인식·회복탄력성은 "
+    "주기와 기록(또는 이어 온 기간)이 모두 드러나게 옮긴다, "
     "[유형]이 실행력이면 장애를 치우고 목표를 달성한 것이 드러난 문장, [유형]이 정의서 기준이면 그 행동이 팀의 계획·과제에 반영된 것이 드러난 문장). "
-    "이 항목 하위역량의 근거 사례에서 나온 발화여야 한다. supported_level 이 5 이면 그 제도를 쓰는 팀 밖 대상을 가리키는 낱말을 level_quote 안의 글자 그대로 "
+    "level_quote 는 위에 보여 준 같은 영역 사례의 리더 발화이면 된다(이 하위역량을 다룬 사례 밖이어도 된다 — upper_quote 는 규칙 10 대로 이 하위역량의 "
+    "근거 사례여야 한다). supported_level 이 5 이면 그 제도를 쓰는 팀 밖 대상을 가리키는 낱말을 level_quote 안의 글자 그대로 "
     "level_target 에 적는다([유형]이 자기 범위 안·그 역량 안에서 최선·정의서 기준이면 빈 문자열). supported_level 이 3 이하이면 둘 다 빈 문자열이다."
 )
 assert _RULE6_HEAD in GATE_SYSTEM and _RULE7_HEAD in GATE_SYSTEM
 GATE_SYSTEM_S5 = (GATE_SYSTEM[:GATE_SYSTEM.index(_RULE6_HEAD)] + _RULE6_S5
                   + GATE_SYSTEM[GATE_SYSTEM.index(_RULE7_HEAD):GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_S5)
-S5_GATE_VERSION = "2026-12-10.s5-gate-v3"        # (P26-2) v2 — 규칙 6(Lv.4 = 팀이 받아들여 쓰게 됨)·9(상한의 뜻·유형 예외·낱말)·10·12·13. (P26-3) v3 — 표시의 근거는 Lv.4 와 다른 행동·정의서 기준 Lv.4·변화관리. 5점 척도 게이트 규칙의 캐시 버전 — 기준 문장의 버전(data/scale5.SCALE5_VERSION)과 함께 열쇠에 들어간다
+S5_GATE_VERSION = "2026-12-10.s5-gate-v4"        # (P26-2) v2 — 규칙 6(Lv.4 = 팀이 받아들여 쓰게 됨)·9(상한의 뜻·유형 예외·낱말)·10·12·13. (P26-3) v3 — 표시의 근거는 Lv.4 와 다른 행동·정의서 기준 Lv.4·변화관리. (P26-4) v4 — 팀원 상대 일곱의 Lv.4·정의서 기준에도 다른 행동·코칭과 의사소통 Lv.3·자기관리 Lv.4(주기 + 기록 또는 기간)·수준 인용의 범위. 5점 척도 게이트 규칙의 캐시 버전 — 기준 문장의 버전(data/scale5.SCALE5_VERSION)과 함께 열쇠에 들어간다
 
 # [유형] 줄에 쓰는 이름 — 규칙 12 의 낱말과 같아야 한다. 확산형(spread)은 줄을 싣지 않는다(규칙 그대로)
-S5_TYPE_NOTE = {"self": "자기 범위 안", "best": "그 역량 안에서 최선", "repeat3": "반복 또는 기준 수립",
+S5_TYPE_NOTE = {"self": "자기 범위 안", "best": "그 역량 안에서 최선", "repeat3": "행동 확인 또는 기준 수립",
                 "defn": "정의서 기준", "exec": "실행력", "digital": "디지털"}
 # 코드 확인 — Lv.4 + 표시에 팀 밖 대상 낱말을 확인하는 유형 / Lv.5 에 팀 밖 대상 낱말을 확인하는 유형 / Lv.4·5 에 기간·주기·기록을 확인하는 유형
 S5_MARK4_OUTSIDE = frozenset({"spread", "repeat3", "exec"})
 S5_LV5_OUTSIDE = frozenset({"spread", "repeat3", "exec", "digital"})
 S5_CONCRETE = frozenset({"self", "best"})
+# (P26-4 수정 5) 자기인식·회복탄력성의 Lv.4·Lv.5 — 수준 인용에 주기 낱말과 (기록 또는 기간) 낱말이 둘 다 있어야 한다. 없으면 Lv.3 + 표시(3.5).
+#   '가능한 한'·'요즘도'·'꾸준히'·'지금도'는 주기가 아니다. 중심성과 그 역량 안에서 최선 셋은 종전 판별(S5_CONCRETE) 그대로다.
+S5_CYCLE_SUBS = frozenset({"자기인식", "회복탄력성"})
+_S5_CYCLE_RE = re.compile(r"(?<!저)(?<!사람)(?<!팀원)(?<!구성원)(?<!직원)(?<!각자)(?<!부서)(?<!팀)마다|매\s*(일|주|달|월|분기|반기|년|해)|격주|"
+                          r"정기적|정기\s*(회의|점검|면담|미팅|모임)|주기적|주기로|분기에\s*한|반기에\s*한|(한|두)\s*달에\s*(한|두|\d)|일\s*년에\s*(한|두|\d)|"
+                          r"(일|한)?\s*주(일)?에\s*(한|두|세|\d)\s*(번|차례|회)|하루에\s*(한|두|\d)\s*(번|차례|회)")
+_S5_RECORD_RE = re.compile(r"기록|적어\s*(두|놓|왔|서)|적어둔|메모|일지|일기|노트|수첩|점검표|체크리스트|문서|양식|"
+                           r"(진행|관리|일정|계획)표|(?<![가-힣])표(를|로|에|가|는)")
+_S5_PERIOD_RE = re.compile(r"((?<!\d)\d{1,2}|[한두세네]|다섯|여섯|일곱|여덟|아홉|열|몇|수)\s*(달|개월|해|년)\s*(째|동안|치|넘게|간|전부터|이상|가까이)|"
+                           r"몇\s*(달|개월|해|년)|수\s*(개월|년)|반년|(작년|지난해|재작년|올해\s*초|연초)부터")
 
 
 def _s5_on() -> bool:
@@ -636,11 +660,21 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
     return {"upper_partial": True, "upper_quote": quote[:300], **({"upper_target": target[:60]} if (target and verified == top - 1 and not best_in_scope) else {})}
 
 
+def s5_cycle_ok(quote: str | None) -> bool:
+    """(P26-4 수정 5) 수준 인용에 주기 낱말과 (기록 또는 기간) 낱말이 둘 다 있는가."""
+    q = quote or ""
+    return bool(_S5_CYCLE_RE.search(q) and (_S5_RECORD_RE.search(q) or _S5_PERIOD_RE.search(q)))
+
+
 def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sources: list[str],
-                   own_sources: list[str] | None = None) -> tuple:
+                   own_sources: list[str] | None = None, chapter_sources: list[str] | None = None) -> tuple:
     """(2026-12-10 P26-1) 5점 척도의 Lv.4·Lv.5 코드 확인(순수 함수). 반환 (verified_level, fixed:bool, note, 판정에 실을 칸).
-      ① 인용 — 게이트가 낸 level_quote 가 리더 발화 원문에 있고(own_sources 가 주어지면 이 하위역량의 근거 사례 안에) 있어야 한다. 없으면 Lv.3.
+      ① 인용 — 게이트가 낸 level_quote 가 리더 발화 원문에 있어야 한다. 없으면 Lv.3.
+         (P26-4 수정 4) 사례 원장이 있으면(own_sources 가 주어짐) 이 배치에 보여 준 같은 영역 사례의 리더 발화(chapter_sources)에 글자 그대로 있으면 된다 —
+         그 하위역량으로 연 사례 밖이어도 된다. 다른 영역 사례의 발화는 인정하지 않는다(까닭 case). chapter_sources 가 없으면 종전처럼 own_sources 로 본다.
       ② 기간·주기·기록 — 유형이 자기 범위 안·그 역량 안에서 최선이면 리더 발화에 그런 낱말이 있어야 한다(종전 concrete_fix 와 같은 판별). 없으면 Lv.3.
+         (P26-4 수정 5) 자기인식·회복탄력성은 수준 인용 안에 주기 낱말과 (기록 또는 기간) 낱말이 둘 다 있어야 한다. 없으면 Lv.3 으로 내리고
+         3.5 표시를 붙이게 한다(판정에 실을 칸의 force_upper — 호출 쪽이 표시로 옮긴다. 까닭 cycle).
       ③ 팀 밖 대상 — Lv.5 이고 유형이 확산형(반복 또는 기준 수립 포함)·실행력·디지털이면 게이트가 적은 대상 낱말(level_target)이 인용에 글자 그대로 있고
          리더 자신의 팀을 가리키는 말이 아니어야 한다(대상 낱말이 없으면 인용을 낱말 목록으로 읽는다). 아니면 Lv.4.
     Lv.3 이하는 그대로 돌려준다. 통과하면 {"level_quote": 원문에 있는 문장, "level_target": 대상 낱말(Lv.5)}, 내리면 {"level_rejected": 까닭, "level_quote_raw": …}."""
@@ -653,12 +687,16 @@ def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sou
     kept = _match(sources)
     why = "" if kept else "verbatim"
     if kept and own_sources is not None:
-        kept = _match(own_sources)
+        kept = _match(chapter_sources if chapter_sources is not None else own_sources)
         why = "" if kept else "case"
     if why:
         return 3, True, f"Lv.{verified} 인용 미확인({why}) → Lv.3", {"level_rejected": why, "level_quote_raw": raw_q[:300]}
     quote = " ".join(kept)
-    if typ in S5_CONCRETE and not any(_CONCRETE_RE.search(t or "") for t in (sources or [])):
+    if sub_name in S5_CYCLE_SUBS:
+        if not s5_cycle_ok(quote):
+            return 3, True, f"Lv.{verified} 주기와 기록·기간 미충족 → Lv.3 + 표시", {"level_rejected": "cycle", "level_quote_raw": raw_q[:300],
+                                                                          "force_upper": quote[:300]}
+    elif typ in S5_CONCRETE and not any(_CONCRETE_RE.search(t or "") for t in (sources or [])):
         return 3, True, f"Lv.{verified} 구체 미충족(기간·주기·기록 없음) → Lv.3", {"level_rejected": "concrete", "level_quote_raw": raw_q[:300]}
     target = str(raw.get("level_target") or "").strip()
     if verified == 5 and typ in S5_LV5_OUTSIDE:
@@ -875,6 +913,13 @@ async def _judge_batch(competency_key: str, items: list, llm,
     """items 를 한 번의 LLM 호출로 판정해 out 에 기록(+캐시). 실패는 pending. cache/release=False 는 투표용(병합 결과만 캐시·공유)."""
     _ep_block = _episodes_block_for(items)          # (P6) 사례 전문은 배치당 한 번, 별도 캐시 블록
     prompt = _build_gate_body(items)
+    # (P26-4 수정 4) 이 배치에 보여 준 같은 영역 사례의 리더 발화 — 5점 척도의 수준 인용(Lv.4·Lv.5)은 여기에 있으면 인정한다
+    _chap_eps: Dict[Any, dict] = {}
+    for _it in items:
+        for _e in _it.get("episodes") or []:
+            if _e.get("chapter") == competency_key:
+                _chap_eps.setdefault(_e.get("id") or id(_e), _e)
+    _chap_src = _episode_texts(list(_chap_eps.values()))
 
     async def _call_gate():
         # 동시성 상한 + 지수 백오프 재시도(빈 응답/오류에 견딤).
@@ -922,12 +967,15 @@ async def _judge_batch(competency_key: str, items: list, llm,
             _lvx: Dict[str, Any] = {}
             if _s5:
                 # (P26-1) 5점 척도 — Lv.4·Lv.5 는 인용 원문(유형에 따라 기간·주기·기록, Lv.5 는 팀 밖 대상 낱말까지)을 확인한다. 사유문 낱말 검증(scope_fix)은 쓰지 않는다
-                verified, _sfix, _snote, _lvx = s5_level_check(r, verified, it["sub_name"], _half_sources(it), _half_own_sources(it))
+                verified, _sfix, _snote, _lvx = s5_level_check(r, verified, it["sub_name"], _half_sources(it), _half_own_sources(it), _chap_src)
                 if _sfix:
                     logger.info("🔧 레벨게이트 Lv.4 이상 확인 [%s/%s] %s", competency_key, it["sub_name"], _snote)
                 # 사이 표시 — Lv.1~4 에 붙는다. Lv.4 + 표시의 팀 밖 대상 낱말은 확산형·실행력에서만 확인한다
                 _half = half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it),
                                   best_in_scope=s5_type(it["sub_name"]) not in S5_MARK4_OUTSIDE, top=5)
+                _force = _lvx.pop("force_upper", None)
+                if _force:                 # (P26-4 수정 5) 자기인식·회복탄력성 — 주기와 기록·기간이 없어 Lv.3 으로 내린 칸에는 3.5 표시를 붙인다
+                    _half = {"upper_partial": True, "upper_quote": _force, "upper_forced": "cycle"}
             else:
                 # (P22 B-1) 범위 내 최선형(스위치가 켜져 있을 때만) — Lv.4 에 팀 밖 범위를 요구하지 않고, 리더 발화의 기간·주기·기록을 본다
                 _best = _half_on() and _is_best(it["sub_name"])
