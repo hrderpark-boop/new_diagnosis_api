@@ -83,9 +83,10 @@ def test_p26_criteria_follow_the_common_frame():
         if t == "defn":
             assert rows["5.0"] == ind[sub]["levels"][4].rstrip("."), sub
         if t != "self":
-            assert "스스로 되풀이해" in rows["2.5"] and "발화에 없음" in rows["2.5"], sub
-            assert "직접" in rows["3.0"] and "팀원에게 넓히려는 행동은 발화에 없음" in rows["3.0"], sub
-            assert "팀원들이 계속 따르고 있다는 내용은 없음" in rows["3.5"] or "돌아가는 데까지는 확인되지 않음" in rows["3.5"], sub
+            assert "되풀이해" in rows["2.5"] and "발화에 없음" in rows["2.5"], sub
+        if t in ("spread", "repeat3", "defn", "digital"):                      # (P26-2) 3.0 = 직접 만듦 · 3.5 의 뒤 문장
+            assert "직접" in rows["3.0"], sub
+            assert rows["3.5"].endswith("는 발화에 없음") and "계속 따르" not in rows["3.5"], sub
         if t in ("spread", "repeat3"):
             assert "팀 밖으로 나감" in rows["4.5"] and "그치면 4.0" in rows["4.5"], sub
     for sub in ("코칭 및 피드백", "의사소통"):
@@ -408,3 +409,84 @@ def test_p26_dialogue_and_course_modules_do_not_read_the_switch():
     for mod in (coach_v2, course_recommender, curriculum):
         src = inspect.getsource(mod)
         assert "scale5" not in src and "FM_SCALE5" not in src and "marks_on" not in src, mod.__name__
+
+
+# ── (2026-12-10 P26-2) 판정 반영 — 기준 문장 s5-v2 와 규칙 6·9·10·12 ────────────────────────────────
+def test_p26_2_criteria_v2_sentences():
+    from diag_project.data import scale5 as S
+    from diag_project.data.competencies import COMPETENCY_FRAMEWORK as F
+    ind = {i["name"]: i for ck, cv in F.items() if ck != "supplementary" for i in cv["indicators"].values()}
+    C = S.CRITERIA
+    assert S.SCALE5_VERSION.endswith("s5-v2") and S.PROVISIONAL_SUBS == frozenset()      # 전략적 사고는 정의서 기준으로 확정
+    assert S.TEAM_FACING_SUBS == {"목표설정 및 공유", "권한위임", "코칭 및 피드백", "인재육성", "갈등관리", "팀워크 촉진(협업)", "업무분장"}
+    tail = "팀이 그 방식을 받아들여 쓰게 됐는지는 발화에 없음"
+    for sub, t in S.SUB_TYPES.items():
+        assert "계속 따르" not in "".join(C[sub].values()), sub
+        if sub in S.TEAM_FACING_SUBS:                                          # 판정 2
+            assert "한 사람 또는 한 건에 적용해 봄" in C[sub]["3.0"] and "팀원에게 넓히려는" not in C[sub]["3.0"], sub
+            assert C[sub]["3.5"] == "직접 만든 기준·방식을 두 사람 이상 또는 두 번 이상 적용했거나, 팀에 기준으로 알림. 팀의 정해진 방식이 됐는지는 발화에 없음", sub
+        elif t in ("spread", "repeat3", "defn"):                               # 판정 1·3
+            assert C[sub]["3.5"].endswith(tail), sub
+            assert ("시범 적용" in C[sub]["3.5"]) == (sub not in ("혁신적 사고", "업무 개선 관리(표준화)")), sub
+    assert C["디지털 활용 능력"]["3.5"].endswith("팀이 그 도구를 받아들여 쓰게 됐는지는 발화에 없음") and "쓰기 시작한 것 포함" not in C["디지털 활용 능력"]["3.5"]
+    # 판정 4 — 실행력 한 줄기
+    assert C["실행력"]["2.5"] == "계획한 일을 되풀이해 추진하고 있으나 장애 상황에 대응한 사례는 발화에 없음"
+    assert C["실행력"]["3.0"] == "장애가 생겼을 때 직접 대응했으나 목표를 그대로 달성하지는 못함"
+    assert C["실행력"]["3.5"] == "장애를 치웠고, 일정이나 범위를 조정해 목표를 달성함"
+    assert C["실행력"]["4.0"] == ind["실행력"]["levels"][3].rstrip(".")
+    # 판정 5 — 신뢰형성·공감 3.0 은 종전 문장, 세 역량 3.5 는 되풀이 실천
+    assert C["신뢰형성"]["3.0"] == ind["신뢰형성"]["levels"][3].rstrip(".")
+    assert C["공감(감성지능)"]["3.0"].startswith(ind["공감(감성지능)"]["levels"][3].rstrip(".") + ", 또는 ")
+    assert "직접 만들었고" in C["동기부여"]["3.0"]
+    for sub in ("신뢰형성", "동기부여", "공감(감성지능)"):
+        assert "되풀이해(여러 번 또는 여러 사람에게) 실천하고 있으나 주기·기록은 드러나지 않음" in C[sub]["3.5"], sub
+    # 판정 6 — 자리를 잃었던 옛 문장은 3.0 의 '또는' 조건
+    for sub, frag in (("성과지표 관리(KPI)", "또는 미달 원인을 따져 고친 행동"), ("문제해결", "또는 실행 후 결과를 점검한 행동"),
+                      ("권한위임", "또는 결정 권한과 책임까지 넘겼지만 성장을 위한 과업 선정이나 끝난 뒤 피드백은 확인되지 않음"),
+                      ("공감(감성지능)", "안부를 이어 간 행동이나 일을 조정해 준 행동"),
+                      ("인재육성", "맡기면서 무엇을 해내야 하는지 기대를 구체적으로 설명한 행동이 확인됨")):
+        assert frag in C[sub]["3.0"], sub
+    # 판정 7 — 신뢰형성 5.0 · 자기인식 3.5·4.0
+    assert "팀 안팎" not in C["신뢰형성"]["5.0"] and "여러 사람과의 관계가 달라진 것" in C["신뢰형성"]["5.0"]
+    assert "가운데 적어도 하나가" in C["자기인식"]["4.0"] and "(하나든 둘이든) 주기·기록은 드러나지 않음" in C["자기인식"]["3.5"]
+
+
+def test_p26_2_gate_rules_level4_and_cap(monkeypatch):
+    """규칙 6 — Lv.4 는 팀이 받아들여 쓰게 된 것이면 충분(기간·'계속' 불요) · 규칙 9 의 팀 안 상한은 Lv.5 이야기이고 유형 예외가 적혀 있다."""
+    from diag_project import llm_service as L
+    from diag_project.services import level_gate as LG
+    _on(monkeypatch)
+    g = LG.gate_system()
+    assert "팀이 그 방식을 받아들여 쓰게 됐다는 내용이 리더 발화에 있으면 충분하다" in g and "증거는 요구하지 않는다" in g
+    assert "팀원들이 계속" not in g and "계속 따르" not in g
+    assert "이 상한은 Lv.5 를 두고 하는 말이다" in g and "규칙 9 의 상한은 이 표시를 막지 않는다" in g
+    assert "'여러 사람'은 3명 이상 또는 팀 전체" in g and "두 사람 이상 또는 두 번 이상 적용했거나 팀에 기준으로 알린 것" in g
+    assert "Lv.3 에 기준 수립을, Lv.4 에 팀 정착을 요구하지 않는다" in g
+    assert "받아들여 쓰게 됐다는 내용이 발화에 있으면 충분하다" in L.S5_LEVEL_RULE
+    assert LG.S5_GATE_VERSION.endswith("gate-v2") and L.S5_DEEP_VERSION.endswith("deep-v2")
+
+
+def test_p26_2_team_cap_does_not_block_in_team_marks_or_own_scope_top(monkeypatch):
+    """(판정 8) 코드 — 비전·디지털의 4.5(팀 안 조건)와 자기관리·최선형의 4.5·5.0 은 팀 밖 대상 낱말 없이 통과한다. 확산형은 종전대로 본다."""
+    from diag_project.services import level_gate as LG
+    _on(monkeypatch)
+    q = "분기마다 팀원들과 방향을 다시 맞추는 자리를 열고 기록해 두었습니다."
+    mark = {"upper_partial": True, "upper_quote": q, "upper_target": ""}
+    for sub in ("비전 제시 및 공유", "전략적 사고", "디지털 활용 능력", "자기인식", "신뢰형성"):
+        got = LG.half_mark(mark, 4, False, [q], best_in_scope=LG.s5_type(sub) not in LG.S5_MARK4_OUTSIDE, top=5)
+        assert got["upper_partial"] is True, sub
+    got = LG.half_mark(mark, 4, False, [q], best_in_scope=LG.s5_type("문제해결") not in LG.S5_MARK4_OUTSIDE, top=5)
+    assert got["upper_rejected"] == "scope"
+    for sub in ("비전 제시 및 공유", "자기인식", "회복탄력성", "중심성", "신뢰형성", "동기부여", "공감(감성지능)"):
+        v, fixed, _n, extra = LG.s5_level_check({"level_quote": q, "level_target": ""}, 5, sub, [q])
+        assert (v, fixed) == (5, False) and extra["level_quote"], sub
+    assert LG.s5_level_check({"level_quote": q, "level_target": ""}, 5, "문제해결", [q])[0] == 4
+
+
+def test_p26_2_concession_fix_new_upper_words(monkeypatch):
+    from diag_project.services import level_gate as LG
+    _on(monkeypatch)
+    assert LG.concession_fix(3, "기준을 직접 만들어 설명했다. 팀이 그 방식을 받아들여 쓰게 됐다는 내용은 없지만 설명은 했다.", "문제해결")[0] == 3
+    assert LG.concession_fix(3, "틀을 만들어 한 건에 적용했다. 두 사람 이상에게 적용했다는 내용은 없지만 한 건에는 썼다.", "권한위임")[0] == 3
+    assert LG.concession_fix(3, "장애에 직접 대응했다. 목표를 그대로 달성하지는 못했지만 대응은 했다.", "실행력")[0] == 3
+    assert LG.concession_fix(3, "기준을 만들었다. 목표를 달성하지는 못했지만 적용은 했다.", "문제해결")[0] == 2      # 실행력이 아니면 종전대로
