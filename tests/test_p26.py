@@ -418,7 +418,7 @@ def test_p26_2_criteria_v2_sentences():
     from diag_project.data.competencies import COMPETENCY_FRAMEWORK as F
     ind = {i["name"]: i for ck, cv in F.items() if ck != "supplementary" for i in cv["indicators"].values()}
     C = S.CRITERIA
-    assert S.SCALE5_VERSION.endswith("s5-v4") and S.PROVISIONAL_SUBS == frozenset()      # 전략적 사고는 정의서 기준으로 확정
+    assert S.SCALE5_VERSION.endswith("s5-v5") and S.PROVISIONAL_SUBS == frozenset()      # 전략적 사고는 정의서 기준으로 확정
     assert S.TEAM_FACING_SUBS == {"목표설정 및 공유", "권한위임", "코칭 및 피드백", "인재육성", "갈등관리", "팀워크 촉진(협업)", "업무분장"}
     tail = "팀이 그 방식을 받아들여 쓰게 됐는지는 발화에 없음"
     for sub, t in S.SUB_TYPES.items():
@@ -466,7 +466,7 @@ def test_p26_2_gate_rules_level4_and_cap(monkeypatch):
     assert "'여러 사람'은 3명 이상 또는 팀 전체" in g and "두 사람 이상 또는 두 번 이상 적용했거나 팀에 기준으로 알린 것" in g
     assert "Lv.3 에 기준 수립을, Lv.4 에 팀 정착을 요구하지 않는다" in g
     assert "받아들여 쓰게 됐다는 내용이 발화에 있으면 충분하다" in L.S5_LEVEL_RULE
-    assert LG.S5_GATE_VERSION.endswith("gate-v4") and L.S5_DEEP_VERSION.endswith("deep-v4")
+    assert LG.S5_GATE_VERSION.endswith("gate-v5") and L.S5_DEEP_VERSION.endswith("deep-v4")
 
 
 def test_p26_2_team_cap_does_not_block_in_team_marks_or_own_scope_top(monkeypatch):
@@ -619,3 +619,69 @@ def test_p26_4_self_level4_needs_cycle_and_record_or_period(monkeypatch):
     assert v["verified_level"] == 4
     v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_CYCLE_ONLY), comp="people_management", sub="신뢰형성", claimed=4, texts=(Q_CYCLE_ONLY,))
     assert v["verified_level"] == 4
+
+
+# ── (P26-5) s5-v5 — 주기·기간 두 번 세지 않기 · 자기인식·회복탄력성의 수준 인용 두 문장 · '다른 부서가 실제로 쓴다'의 뜻 · '팀원 여럿이 그 방식으로 일함'의 뜻 ──
+Q_RECORD_ONLY = "되짚은 내용은 작은 수첩에 적어 두고 있습니다."
+Q_CHANGE = "그러고 나서 옆자리 동료 둘이 회의에서 먼저 의견을 내기 시작했습니다."
+
+
+def test_p26_5_one_word_is_not_counted_as_both_cycle_and_period():
+    from diag_project.services import level_gate as LG
+    assert LG.s5_cycle_parts("지금도 반년마다 동료 셋에게 같은 것을 다시 묻습니다.") == (True, False, False)        # '반년마다'는 주기 하나
+    assert not LG.s5_cycle_ok("지금도 반년마다 동료 셋에게 같은 것을 다시 묻습니다.")
+    assert LG.s5_cycle_parts("몇 년마다 한 번씩 크게 돌아봅니다.") == (True, False, False)
+    assert LG.s5_cycle_ok("반년마다 묻는 일을 두 해째 하고 있습니다.")                                        # 주기 낱말과 따로 있는 기간 낱말은 센다
+    assert LG.s5_cycle_ok("반년마다 물은 것을 수첩에 적어 둡니다.") and LG.s5_cycle_ok(Q_HABIT)
+    assert LG.s5_cycle_parts("석 달 전 일을 일곱 달 동안 붙들고 있었습니다.") == (False, False, True)
+
+
+def test_p26_5_self_level_quote_may_be_two_sentences(monkeypatch):
+    """자기인식·회복탄력성 — 주기 문장과 기록(또는 기간) 문장이 서로 다른 문장이어도 된다(level_quote + level_quote2 를 합쳐서 확인). 변화 문장은 표시 인용 쪽."""
+    from diag_project.services import level_gate as LG
+    from diag_project.llm_schemas import level_gate_schema
+    _on(monkeypatch)
+    texts = (Q_CYCLE_ONLY, "그 사이에 다른 이야기를 한 문장입니다.", Q_RECORD_ONLY, Q_CHANGE)
+    for sub in ("자기인식", "회복탄력성"):
+        v, calls = _run_gate(monkeypatch, _res(4, level_quote=Q_CYCLE_ONLY, level_quote2=Q_RECORD_ONLY), comp="self_management", sub=sub, claimed=4, texts=texts)
+        assert v["verified_level"] == 4 and not v.get("level_fix") and Q_CYCLE_ONLY in v["level_quote"] and Q_RECORD_ONLY in v["level_quote"], sub
+        # Lv.4 + 표시 — 변화가 드러난 문장은 upper_quote
+        v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_CYCLE_ONLY, level_quote2=Q_RECORD_ONLY, upper_partial=True, upper_quote=Q_CHANGE),
+                         comp="self_management", sub=sub, claimed=4, texts=texts)
+        assert v["verified_level"] == 4 and v["upper_partial"] is True and v["upper_quote"] == Q_CHANGE and LG.vote_value(v) == 4.5, sub
+        # Lv.5 — 표시는 없고 변화 문장은 인용으로만 남는다(버린 표시로 세지 않는다)
+        v, _ = _run_gate(monkeypatch, _res(5, level_quote=Q_CYCLE_ONLY, level_quote2=Q_RECORD_ONLY, upper_quote=Q_CHANGE),
+                         comp="self_management", sub=sub, claimed=5, texts=texts)
+        assert v["verified_level"] == 5 and v["upper_partial"] is False and v["upper_quote"] == Q_CHANGE and "upper_rejected" not in v, sub
+        assert LG.vote_value(v) == 5
+        # 둘째 문장이 원문에 없으면 그 문장만 버린다 → 주기뿐이라 Lv.3 + 표시
+        v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_CYCLE_ONLY, level_quote2="되짚은 내용은 두꺼운 공책에 적어 둡니다."),
+                         comp="self_management", sub=sub, claimed=4, texts=texts)
+        assert v["verified_level"] == 3 and v["level_rejected"] == "cycle" and v["upper_partial"] is True, sub
+        # 변화 문장을 수준 인용에 넣으면 종전처럼 내려간다
+        v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_CHANGE), comp="self_management", sub=sub, claimed=4, texts=texts)
+        assert v["verified_level"] == 3 and v["level_rejected"] == "cycle", sub
+    # 다른 하위역량은 둘째 문장을 읽지 않는다
+    v, _ = _run_gate(monkeypatch, _res(4, level_quote=Q_TEAM, level_quote2=Q_RECORD_ONLY), claimed=4, texts=(Q_TEAM, Q_RECORD_ONLY))
+    assert v["verified_level"] == 4 and v["level_quote"] == Q_TEAM
+    assert '"level_quote2"' in calls[0][0]
+    props = level_gate_schema(scale5=True)["properties"]["results"]["items"]["properties"]
+    assert "level_quote2" in props and "level_quote2" not in level_gate_schema(half=True)["properties"]["results"]["items"]["properties"]
+
+
+def test_p26_5_gate_rules(monkeypatch):
+    from diag_project.data import scale5 as S
+    from diag_project.services import level_gate as LG
+    _on(monkeypatch)
+    g = LG.gate_system()
+    r6 = g[g.index("6. (다섯 수준의 뜻)"):g.index("7. (사례 단위 판정)")]
+    assert "'팀원 여럿이 그 방식으로 일함'은 팀원들이 그 방식을 따라 일하는 것을 말하며, 리더가 여러 팀원에게 일을 나눠 준 것만으로는 해당하지 않는다." in r6
+    r10 = g[g.index("10. (사이 표시)"):g.index("11. (팀 밖 근거의 출발)")]
+    assert "그 부서가 그 방식을 자기 업무나 이후의 공동 업무에 계속 쓰게 된 것을 말한다" in r10
+    assert "공동 과업 한 건에서 일정을 공유하거나 역할을 나눠 진행한 것은 협업이며 Lv.4 의 범위다" in r10
+    r13 = g[g.index("13. (Lv.4 이상의 인용)"):]
+    assert "하나는 level_quote 에, 다른 하나는 level_quote2 에 넣는다(두 문장까지 — 사례 안에서 서로 떨어져 있어도 된다)" in r13
+    assert "변화가 드러난 문장은 level_quote·level_quote2 에 넣지 않고 upper_quote 에 넣는다" in r13
+    assert "그 부서가 그 방식을 자기 업무나 이후의 공동 업무에 계속 쓰게 된 것" in (S.__doc__ or "")
+    _off(monkeypatch)
+    assert "level_quote2" not in LG.gate_system() and "공동 과업 한 건" not in LG.gate_system()

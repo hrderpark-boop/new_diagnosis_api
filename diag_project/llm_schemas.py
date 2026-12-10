@@ -85,7 +85,7 @@ def level_gate_schema(half: bool = False, scale5: bool = False) -> Dict[str, Any
         "reason": _STR,
         # (P23-2) upper_target — Lv.3 + 표시의 팀 밖 대상(인용 안의 낱말 그대로)
         **({"upper_partial": _BOOL, "upper_quote": _STR, "upper_target": _STR} if (half or scale5) else {}),
-        **({"level_quote": _STR, "level_target": _STR} if scale5 else {}),
+        **({"level_quote": _STR, "level_quote2": _STR, "level_target": _STR} if scale5 else {}),      # (P26-5) level_quote2 — 자기인식·회복탄력성의 둘째 수준 인용
     })
     return _obj({"results": _arr(item)})
 
