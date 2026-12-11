@@ -328,9 +328,13 @@ _S5_CYCLE_RE = re.compile(r"(?<!저)(?<!사람)(?<!팀원)(?<!구성원)(?<!직�
                           r"정기적|정기\s*(회의|점검|면담|미팅|모임)|주기적|주기로|분기에\s*한|반기에\s*한|(한|두)\s*달에\s*(한|두|\d)|일\s*년에\s*(한|두|\d)|"
                           r"(일|한)?\s*주(일)?에\s*(한|두|세|\d)\s*(번|차례|회)|하루에\s*(한|두|\d)\s*(번|차례|회)")
 _S5_RECORD_RE = re.compile(r"기록|적어\s*(두|놓|왔|서)|적어둔|메모|일지|일기|노트|수첩|점검표|체크리스트|문서|양식|"
-                           r"(진행|관리|일정|계획)표|(?<![가-힣])표(를|로|에|가|는)")
+                           r"(진행|관리|일정|계획)표|(?<![가-힣])표(를|로|에|가|는)"
+                           # (2026-12-11 P26-10 8) 적은 것을 장 수로 말한 꼴('한 장으로 적고', '열네 장을 모아') — p269h 회복탄력성의 인용이 이 목록에 걸리지 않았다
+                           r"|(?<![가-힣])(?:[한두세네]|다섯|여섯|일곱|여덟|아홉|열(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)?|스무|\d{1,3})\s*장(?:으로|에|씩|을|째)")
 _S5_PERIOD_RE = re.compile(r"((?<!\d)\d{1,2}|[한두세네]|다섯|여섯|일곱|여덟|아홉|열|몇|수)\s*(달|개월|해|년)\s*(째|동안|치|넘게|간|전부터|이상|가까이)|"
-                           r"몇\s*(달|개월|해|년)|수\s*(개월|년)|반년|(작년|지난해|재작년|올해\s*초|연초)부터")
+                           r"몇\s*(달|개월|해|년)|수\s*(개월|년)|반년|(작년|지난해|재작년|올해\s*초|연초)부터"
+                           # (P26-10 8) 한자어 수사로 센 해('이 년째', '일 년 반째') — 종전 목록은 고유어 수사와 숫자만 봤다
+                           r"|(?<![가-힣])(?:일|이|삼|사|오|육|칠|팔|구|십)\s*년\s*(?:반\s*)?(?:째|동안|넘게|간|전부터|이상|가까이)")
 
 
 def _s5_on() -> bool:
@@ -679,9 +683,11 @@ def s5_cycle_parts(quote: str | None) -> tuple:
 
 
 def s5_cycle_ok(quote: str | None) -> bool:
-    """(P26-4 수정 5) 수준 인용에 주기 낱말과 (기록 또는 기간) 낱말이 둘 다 있는가. (P26-5 수정 2) 인용이 두 문장이면 합친 글로 본다."""
-    cyc, rec, per = s5_cycle_parts(quote)
-    return cyc and (rec or per)
+    """(P26-4 수정 5) 수준 인용에 주기 낱말과 (기록 또는 기간) 낱말이 둘 다 있는가. (P26-5 수정 2) 인용이 두 문장이면 합친 글로 본다.
+    (2026-12-11 P26-10 8) 주기 낱말 확인을 뺐다 — 기록 또는 기간 낱말만 본다. 주기('○○이 끝나면 사흘 안에' 같은 정해진 계기 포함)는 게이트가 판정한다.
+      p269h 회복탄력성: '과정이 끝나면 사흘 안에 한 장 · 이 년째 · 열네 장'이 주기 낱말 목록에 없어 코드에서 내려갔다(4.0 → 3.5)."""
+    _cyc, rec, per = s5_cycle_parts(quote)
+    return bool(rec or per)
 
 
 def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sources: list[str],
@@ -727,7 +733,7 @@ def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sou
     quote = " ".join(kept)
     if sub_name in S5_CYCLE_SUBS:
         if not s5_cycle_ok(quote):
-            return 3, True, f"Lv.{verified} 주기와 기록·기간 미충족 → Lv.3 + 표시", {"level_rejected": "cycle", "level_quote_raw": raw_q[:400],
+            return 3, True, f"Lv.{verified} 기록·기간 미충족 → Lv.3 + 표시", {"level_rejected": "cycle", "level_quote_raw": raw_q[:400],
                                                                           "force_upper": quote[:300]}
         return verified, False, "", {"level_quote": quote[:400]}
     elif typ in S5_CONCRETE and not any(_CONCRETE_RE.search(t or "") for t in (sources or [])):

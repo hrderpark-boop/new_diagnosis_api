@@ -2650,7 +2650,7 @@ def test_p16_2_no_echo_once_per_case_short_summary_and_early_receives(monkeypatc
     assert asyncio.run(V.render_align_gist(None, leader_answer=d_ans, persona_name="Lucas")) == (None, "stub")
     # 5. 턴 핸들러 — 물은 것을 사례 원장에 적어 넘기고, 물을 것이 없으면 마무리 턴을 내지 않고, 새 방식에서만 라포·영역 정의의 받는 말을 바꾼다
     src = inspect.getsource(D._submit_message_phase3a)
-    assert 'asked=list(ep_v2.get("v2_asked") or [])' in src and src.count('_cv2.asked_kinds(') == 3
+    assert 'asked=list(ep_v2.get("v2_asked") or [])' in src and src.count('_cv2.note_asked(') == 3      # (P26-10) 세 자리 모두 note_asked 로 — 꺼져 있으면 asked_kinds 와 같은 값
     assert 'ep["wrap_skip"] = 1' in src and '_tm["v2_skip"]' in src and '_tm["v2"] = "wrap_confirm"' not in src
     assert 'if ep.get("wrap_asked") or ep.get("wrap_skip"):' in src
     assert "(None if _v2_on else _rer3(_pn_s3, request.content)) or _rfr3(_pn_s3)" in src and '_tm["rapport_recv"] = f"{kind}:fixed_v2"' in src

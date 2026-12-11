@@ -608,7 +608,9 @@ def test_p26_4_self_level4_needs_cycle_and_record_or_period(monkeypatch):
     from diag_project.services import level_gate as LG
     _on(monkeypatch)
     assert LG.s5_cycle_ok(Q_HABIT) and not LG.s5_cycle_ok(Q_NOCYCLE) and not LG.s5_cycle_ok(Q_CYCLE_ONLY)
-    assert LG.s5_cycle_ok("분기 첫 주에 돌아보는 일을 매 분기 하고 있고 네 해째입니다.") and not LG.s5_cycle_ok("팀원마다 다른 점검표를 씁니다.")
+    # (P26-10 8) 주기 낱말 확인을 뺐다 — 기록 또는 기간 낱말만 본다(주기는 게이트가 판정). 기록 낱말만 있어도 통과한다
+    assert LG.s5_cycle_ok("분기 첫 주에 돌아보는 일을 매 분기 하고 있고 네 해째입니다.") and LG.s5_cycle_ok("팀원마다 다른 점검표를 씁니다.")
+    assert LG.s5_cycle_ok("과정이 끝나면 사흘 안에 잘못 짚은 점을 한 장으로 적고 있습니다.") and LG.s5_cycle_ok("이 년째 하고 있습니다.")
     for sub in ("자기인식", "회복탄력성"):
         for lv in (4, 5):
             v, _ = _run_gate(monkeypatch, _res(lv, level_quote=Q_CYCLE_ONLY, upper_partial=True, upper_quote=Q_CYCLE_ONLY),

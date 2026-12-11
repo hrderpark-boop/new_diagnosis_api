@@ -1293,7 +1293,8 @@ async def _submit_message_phase3a(
                 # (2026-12-01 P19-2) 이 영역에서 팀 밖을 물은 마무리 질문 수 — 확산에서 리더가 한 일을 묻는 줄은 영역당 횟수 안에서만 넣는다
                 beyond_n=sum(1 for _e_v2 in _bei.episodes(session.self_assessment_data or {}, chapter) if _e_v2.get("wrap_beyond")),
                 # (2026-12-09 P25 A-6) 같은 일에 대해 앞선 대화에서 팀 밖 답을 이미 들었다 — 다시 묻지 않는다
-                spread_heard=bool(ep_v2.get("spread_ref")))
+                spread_heard=bool(ep_v2.get("spread_ref")),
+                then_qs=_cv2.session_then_qs(session.self_assessment_data))      # (P26-10) 앞의 사례들에서 쓴 '그 뒤' 질문 — 꺼져 있으면 빈 목록
             _tm["v2_meta"] = {**_meta_v2, "how": _out_s[1]}
             return _out_s
         _out_v2 = await _cv2.render(
@@ -1322,7 +1323,8 @@ async def _submit_message_phase3a(
                                    coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
                                    persona_name=(state.get("coach_persona") or {}).get("name"), trace=_d_s, meta=_m_s,
                                    asked=list(ep_s.get("v2_asked") or []), can_close=_cv2.can_close(ep_s),
-                                   spread_heard=bool(ep_s.get("spread_ref")))      # (P25 A-6)
+                                   spread_heard=bool(ep_s.get("spread_ref")),      # (P25 A-6)
+                                   then_qs=_cv2.session_then_qs(session.self_assessment_data))      # (P26-10)
         return _o_s[0], _o_s[1], _m_s, _d_s, round(_time.perf_counter() - _t0_s, 2)
 
     if chapter and instruction_used in ("COMPETENCY_ALIGN", "EPISODE_PROBE"):
@@ -1521,7 +1523,7 @@ async def _submit_message_phase3a(
             ep["wrap_asked"] = 1
             if (_tm.get("v2_meta") or {}).get("beyond"):
                 ep["wrap_beyond"] = 1          # (P16-1d) 이 사례의 마무리 질문이 팀 밖을 물었다 — 영역당 두 번까지
-            ep["v2_asked"] = sorted(set(ep.get("v2_asked") or []) | _cv2.asked_kinds(_txt_w))      # (P16-2) 사례당 한 번씩
+            _cv2.note_asked(ep, _txt_w, _tm.get("v2_meta"))      # (P16-2) 사례당 한 번씩 · (P26-10) 5점 척도에서는 겨냥한 것·'그 뒤' 질문도
             _store = _bei.update_episode(_store, chapter, ep)
             _bei_ep = ep; instruction_used = follow_instr; _tm["bei"] = "wrap"; _v2_text = _txt_w; _tm["v2"] = "wrap"
             return "asked"
@@ -1558,7 +1560,7 @@ async def _submit_message_phase3a(
                 _tm["v2"] = f"mid_fallback:{_how_m}"
                 return None
             ep["v2_mid_n"] = int(ep.get("v2_mid_n") or 0) + 1
-            ep["v2_asked"] = sorted(set(ep.get("v2_asked") or []) | _cv2.asked_kinds(_txt_m))      # 사례당 한 번씩 — 마무리 턴의 대상에서도 빠진다
+            _cv2.note_asked(ep, _txt_m, _tm.get("v2_meta"))      # 사례당 한 번씩 — 마무리 턴의 대상에서도 빠진다 · (P26-10) 겨냥한 것·'그 뒤' 질문도
             _store = _bei.update_episode(_store, chapter, ep)
             _v2_text = _txt_m; _tm["v2"] = "mid"
             return "asked"
@@ -2346,7 +2348,7 @@ async def _submit_message_phase3a(
                 from sqlalchemy.orm.attributes import flag_modified as _fm_v2
                 _bei_ep["v2_mid_n"] = int(_bei_ep.get("v2_mid_n") or 0) + 1
                 # (P16-2) 이 턴이 팀의 방식이 됐는지·팀 밖으로 이어졌는지를 물었으면 사례에 적는다 — 사례당 한 번씩, 마무리 턴의 대상에서도 빠진다
-                _bei_ep["v2_asked"] = sorted(set(_bei_ep.get("v2_asked") or []) | _cv2.asked_kinds(_v2_text))
+                _cv2.note_asked(_bei_ep, _v2_text, _tm.get("v2_meta"))      # (P26-10) 5점 척도에서는 겨냥한 것·'그 뒤' 질문도
                 session.self_assessment_data = _bei.update_episode(dict(session.self_assessment_data or {}), chapter, _bei_ep)
                 _fm_v2(session, "self_assessment_data")
         if instruction_used == "CHAPTER_READY_TO_END":
@@ -2537,12 +2539,16 @@ async def _submit_message_phase3a(
                         sub_names=list(state.get("all_subcompetencies") or []), trace=_call_drops, meta=_meta_s1,
                         # (P24-4 6) 이 영역의 앞선 넘어가는 턴들이 잇는 말을 시작한 낱말 — 한 틀로 몰리지 않게 넘긴다
                         prior_leads=[_cs1.bridge_lead(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")
-                                     and getattr(m, "instruction_used", None) in ("EPISODE_OPEN", "SWEEP_ANCHOR")])
+                                     and getattr(m, "instruction_used", None) in ("EPISODE_OPEN", "SWEEP_ANCHOR")],
+                        # (P26-10 6) 넘김말의 같은 틀은 영역당 한 번, 세션 두 번까지 — 이미 다 쓴 틀(꺼져 있으면 None)
+                        avoid_frames=_cs1.frames_to_avoid(session.self_assessment_data, chapter, _bei_ep))
                     _tm["s1"] = f"bridge:{_how_s1}"
                     if _s1_text and _meta_s1.get("question"):
                         # (P24-5 2) 이 턴의 질문 문장을 사례에 적어 둔다 — 같은 답 안내 턴이 잇는 말 없이 이 문장만 다시 붙인다
                         from sqlalchemy.orm.attributes import flag_modified as _fm_oq
                         _bei_ep["open_q"] = str(_meta_s1["question"])
+                        if _meta_s1.get("frames"):
+                            _bei_ep["bridge_frame"] = list(_meta_s1["frames"])      # (P26-10 6) 이 넘김말이 쓴 틀
                         session.self_assessment_data = _bei.update_episode(dict(session.self_assessment_data or {}), chapter, _bei_ep)
                         _fm_oq(session, "self_assessment_data")
                 _tm["s1_meta"] = _meta_s1

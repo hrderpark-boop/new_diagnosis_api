@@ -195,8 +195,19 @@ def bridge_issues(o: dict, *, leader_last: str, prior_recv: list[str], sub_names
 _BRIDGE_HARD = {"parse", "no_question", "two_q", "register", "leak", "fixed", "sub_name", "empty", "closed_tag", "self"}
 
 
-def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None) -> str:
+_BRIDGE_SHAPES_LINE = ("턴마다 같은 말머리로 시작하지 않는다. 꼴은 여러 가지다 — ‘○○ 이야기가 나온 김에,’ · ‘방향을 조금 틀어 보면,’ · ‘○○와는 결이 다른 일로 가 보면,’ 같은 뼈대를 "
+                       "그대로 옮기지 말고 방금 이야기와 다음 물음에 맞는 말로 쓴다.\n")
+# (2026-12-11 P26-10 6) 5점 척도 — 뼈대 보기를 그대로 베껴 한 틀로 몰렸다(p269h: '눈을 돌려' 6 · '물러나' 3 · '쪽으로 가/옮겨' 7). 보기 없이 원칙만 주고,
+#   이미 다 쓴 틀은 입력의 [bridge 에 쓰지 않을 말]로 넘긴다. 방금 이야기를 가리킬 때는 리더가 쓴 낱말로(코치가 새 이름을 붙이지 않는다 — 기준 낱말이 여기서 나왔다).
+_BRIDGE_SHAPES_LINE_S5 = ("턴마다 같은 말머리, 같은 틀로 쓰지 않는다. 정해 둔 꼴은 없다 — 방금 이야기와 다음 물음에 맞는 말로 그때마다 새로 쓴다. "
+                          "방금 이야기를 가리킬 때는 리더가 쓴 낱말로 가리키고, 코치가 그 일에 새 이름을 붙이지 않는다. "
+                          "입력에 [bridge 에 쓰지 않을 말]이 있으면 그 말이 든 틀로 쓰지 않는다. 마땅한 말이 없으면 bridge 는 빈 문자열로 둔다.\n")
+
+
+def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None, avoid_frames=None) -> str:
+    """avoid_frames — (P26-10 6) None 이면 종전 지시문 그대로. 목록(비어 있어도)이면 5점 척도의 지시문."""
     leads = [x for x in (prior_leads or []) if x]
+    s5 = avoid_frames is not None
     return (
         f"[방금 끝난 이야기 — 마지막 줄이 리더의 마지막 답]\n{_convo(case)}\n\n"
         "[이번 턴] 한 이야기를 끝내고 다음 화제로 넘어가는 턴. 세 토막을 쓴다.\n"
@@ -210,8 +221,7 @@ def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None) 
         "- bridge: 다음 화제로 잇는 말. 한 문장 또는 한 구절. 다른 일을 묻겠다는 식의 정해진 말로 때우지 않는다 — "
         "방금 이야기에서 다음 물음으로 넘어가는 까닭이나 결을 한마디로 잇는다. "
         # (2026-12-09 P24-4 6) 잇는 말이 한 틀('이번에는 …')로 몰렸다(p243) — 다른 꼴의 뼈대 셋(빈칸 꼴, 시뮬 입력과 겹치지 않게)과 앞에서 쓴 말머리
-        "턴마다 같은 말머리로 시작하지 않는다. 꼴은 여러 가지다 — ‘○○ 이야기가 나온 김에,’ · ‘방향을 조금 틀어 보면,’ · ‘○○와는 결이 다른 일로 가 보면,’ 같은 뼈대를 "
-        "그대로 옮기지 말고 방금 이야기와 다음 물음에 맞는 말로 쓴다.\n"
+        + (_BRIDGE_SHAPES_LINE_S5 if s5 else _BRIDGE_SHAPES_LINE) +
         "- question: [다음에 물을 것]의 뜻을 지키되 말을 바꿔 쓴다. 물음은 하나. 앞의 여는 질문들과 같은 문장 틀을 되풀이하지 않는다.\n"
         "- 다음 물음은 방금 이야기와 다른 새 일을 묻는다. bridge 와 question 은 방금 이야기 속의 일이 다음 물음의 일로 이어진 것처럼 사실로 잇지 않는다. "
         "question 에는 방금 이야기를 가리키는 말을 넣지 않는다.\n"
@@ -220,6 +230,7 @@ def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None) 
         + ("[앞의 여는 질문들]\n" + "\n".join(f"- {x}" for x in prior_opens[-4:]) + "\n\n" if prior_opens else "")
         + C.recv_avoid_block(prior_recv).replace("[이번 받는 말에 쓰지 않을 꼴", "[closing 에 쓰지 않을 꼴")
         + (f"[앞의 넘어가는 턴이 bridge 를 시작한 말 — 이번에는 다른 말로 시작한다] {', '.join(dict.fromkeys(leads[-4:]))}\n\n" if leads else "")
+        + (f"[bridge 에 쓰지 않을 말] {' · '.join(avoid_frames)}\n\n" if avoid_frames else "")
         + (f"[다시 쓰기] {note}\n\n" if note else "")
         + '출력: {"closing": "…", "bridge": "…", "question": "…"}'
     )
@@ -227,8 +238,11 @@ def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None) 
 
 async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, persona_name: str | None, coach_said: list[str] | None = None,
                         prior_opens: list[str] | None = None, sub_names: list[str] | None = None, trace: list | None = None,
-                        meta: dict | None = None, prior_leads: list[str] | None = None, q_lead: str | None = None) -> tuple[str | None, str]:
+                        meta: dict | None = None, prior_leads: list[str] | None = None, q_lead: str | None = None,
+                        avoid_frames: list[str] | None = None) -> tuple[str | None, str]:
     """(넘어가는 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'stub' | 'miss:<사유>').
+    avoid_frames — (P26-10 6) 5점 척도에서 호출자가 넘기는 '이미 다 쓴 넘김말 틀'(frames_to_avoid — 꺼져 있으면 None). None 이 아니면 5점 척도의 검사
+      (기준 낱말 · 점검 상태를 드러낸 말 · 깨진 끝맺음 · 다 쓴 틀)도 건다.
     q_lead — (P26-9) 여는 질문 앞에 코드가 붙이는 고정 절(다른 일을 청하는 한 절 — Q_LEADS). 모델은 쓰지 않고, 검사에도 넣지 않는다. 없으면 종전과 같다."""
     meta = meta if meta is not None else {}
     if q_lead:
@@ -243,7 +257,8 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
     note, first, why = None, None, "empty"
     for attempt in (0, 1):
         try:
-            o = await _call(llm, system, _bridge_user(case, next_q, list(prior_opens or []), prior_recv, note, prior_leads), "coach_s1_bridge")
+            o = await _call(llm, system, _bridge_user(case, next_q, list(prior_opens or []), prior_recv, note, prior_leads, avoid_frames),
+                            "coach_s1_bridge")
         except Exception as e:  # noqa: BLE001
             logger.warning("coach s1 bridge failed: %s", e)
             why = "error"
@@ -254,22 +269,25 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
             o["bridge"] = C.fit_register(C.formal_alias(persona_name), _join_mark(o["bridge"]))      # (P24-4 6) 구절이면 쉼표로 끝낸다
         issues = bridge_issues(o, leader_last=leader_last, prior_recv=prior_recv, sub_names=list(sub_names or []), persona_name=persona_name,
                                leader_texts=leader_texts)
+        if avoid_frames is not None:
+            issues += bridge_issues_s5(o, leader_texts=leader_texts, next_q=next_q, avoid_frames=avoid_frames)      # (P26-10 1·5·6)
         if issues and trace is not None:
             trace.append(["coach_s1:bridge", "+".join(issues), " ".join(str(o.get(k) or "") for k in ("closing", "bridge", "question"))[:240]])
         hard = [x for x in issues if x in _BRIDGE_HARD]
         if issues and attempt == 0:
             if not hard:
                 first = (o, issues)
-            note = " ".join(dict.fromkeys(NOTES.get(_NOTE_ALIAS.get(x, x)) or C.RETRY_NOTES.get(x, "") for x in issues))
+            note = " ".join(dict.fromkeys(_s5_note(x, o, leader_texts, avoid_frames) or NOTES.get(_NOTE_ALIAS.get(x, x)) or C.RETRY_NOTES.get(x, "")
+                                          for x in issues))
             meta["rewrite"] = "+".join(issues)
             why = hard[0] if hard else issues[0]
             continue
         if hard:
             why = hard[0]
             break
-        return _bridge_finish(o, issues, meta), ("llm_retry" if attempt else "llm")
+        return _bridge_finish(o, issues, meta, leader_texts if avoid_frames is not None else None, next_q), ("llm_retry" if attempt else "llm")
     if first:
-        return _bridge_finish(first[0], first[1], meta), "llm_first"
+        return _bridge_finish(first[0], first[1], meta, leader_texts if avoid_frames is not None else None, next_q), "llm_first"
     return None, f"miss:{why}"
 
 
@@ -295,10 +313,86 @@ def with_lead(lead: str | None, question: str | None) -> str:
     return f"{lead.strip()} {q}".strip() if (lead or "").strip() and q else q
 
 
-def _bridge_finish(o: dict, issues: list[str], meta: dict) -> str:
+# ── (2026-12-11 P26-10 6) 넘김말의 틀 — 같은 틀은 영역당 한 번, 세션 두 번까지(5점 척도) ─────────────────────────────────────────
+BRIDGE_FRAMES: tuple[tuple[str, "re.Pattern"], ...] = (
+    ("눈을 돌리다", re.compile(r"눈(?:을|길을)?\s*돌|시선을")),
+    ("물러나다·비켜 서다", re.compile(r"물러나|물러서|비켜\s*서|떨어져서")),
+    ("…쪽으로 가다·옮기다", re.compile(r"(?:쪽|편)으로\s*(?:가|넘어가|옮겨|옮기|건너가|나가|들어가)|(?:로|으로)\s*(?:가|넘어가|옮겨|건너가)\s*(?:보|서)")),
+    ("…김에", re.compile(r"김에")),
+    ("결이 다른", re.compile(r"결이\s*다른|결을\s*달리|결이\s*조금")),
+    ("방향을 틀다", re.compile(r"방향을\s*(?:조금\s*)?(?:틀|바꿔|바꾸|돌려|돌리)|화제를")),
+    ("이번에는", re.compile(r"이번에는|이번엔")),
+)
+BRIDGE_FRAME_AREA_MAX = 1
+BRIDGE_FRAME_SESSION_MAX = 2
+
+
+def bridge_frames(bridge: str | None) -> list[str]:
+    """이 넘김말이 쓴 틀의 이름들."""
+    return [name for name, rx in BRIDGE_FRAMES if rx.search(bridge or "")]
+
+
+def frames_to_avoid(store: dict | None, chapter: str | None, cur: dict | None = None) -> list[str] | None:
+    """이번 넘김말에 쓰지 않을 틀 — 이 영역에서 이미 한 번, 또는 이 세션에서 이미 두 번 쓴 것. 5점 척도가 꺼져 있으면 None(종전 지시문·검사 그대로).
+    cur — 지금 여는 사례(아직 틀이 적히지 않았다 — 세지 않는다)."""
+    if not C.s5_on():
+        return None
+    area: dict[str, int] = {}
+    total: dict[str, int] = {}
+    for ch, eps in ((store or {}).get("episodes") or {}).items():
+        for e in (eps or []):
+            if not isinstance(e, dict) or e is cur:
+                continue
+            for k in (e.get("bridge_frame") or []):
+                total[k] = total.get(k, 0) + 1
+                if ch == chapter:
+                    area[k] = area.get(k, 0) + 1
+    return [name for name, _ in BRIDGE_FRAMES if area.get(name, 0) >= BRIDGE_FRAME_AREA_MAX or total.get(name, 0) >= BRIDGE_FRAME_SESSION_MAX]
+
+
+def bridge_issues_s5(o: dict, *, leader_texts: list[str], next_q: str, avoid_frames: list[str]) -> list[str]:
+    """(P26-10 1·5·6) 5점 척도의 넘어가는 턴에서 다시 쓰게 할 것 — crit_word(끝난 이야기에 건넨 한마디·넘김말에 든 기준 낱말, 질문은 사전 질문에 없는 낱말일 때만) ·
+    state_talk(무엇이 확인됐고 남았는지를 드러낸 말) · broken_end(한마디의 깨진 끝맺음) · bridge_frame(이미 다 쓴 틀)."""
+    closing, bridge, q = str(o.get("closing") or ""), str(o.get("bridge") or ""), str(o.get("question") or "")
+    out: list[str] = []
+    if C.crit_words(f"{closing} {bridge}", leader_texts) or C.crit_words(q, list(leader_texts or []) + [next_q or ""]):
+        out.append("crit_word")
+    if C.state_talk(f"{closing} {bridge}"):
+        out.append("state_talk")
+    if C.broken_end(closing):
+        out.append("broken_end")
+    if any(f in (avoid_frames or []) for f in bridge_frames(bridge)):
+        out.append("bridge_frame")
+    return out
+
+
+def _s5_note(issue: str, o: dict, leader_texts: list[str], avoid_frames: list[str] | None) -> str:
+    if avoid_frames is None:
+        return ""
+    if issue == "bridge_frame":
+        return f"bridge 가 이미 쓴 틀({' · '.join(f for f in bridge_frames(o.get('bridge')) if f in avoid_frames)})로 쓰였다. 그 말 없이 다른 말로 잇거나 bridge 를 비운다."
+    if issue in C.S5_NOTES:
+        return C.s5_note(issue, " ".join(str(o.get(k) or "") for k in ("closing", "bridge", "question")), leader_texts)
+    return ""
+
+
+def _bridge_finish(o: dict, issues: list[str], meta: dict, s5_leader: list[str] | None = None, next_q: str = "") -> str:
+    """s5_leader — (P26-10) 5점 척도일 때 방금 끝난 이야기의 리더 답들(None 이면 종전 그대로). 다시 쓴 뒤에도 남은 기준 낱말·점검 상태·깨진 끝맺음은
+    그것이 든 토막(한마디·넘김말)을 떼고, 다 쓴 틀로 쓴 넘김말도 뗀다. 질문에 남은 것은 기록 left 에 둔다."""
     closing, bridge, q = o.get("closing", ""), o.get("bridge", ""), o.get("question", "")
     q = with_lead(meta.get("q_lead"), q)      # (P26-9) 다른 일을 청하는 앞 절 — 없으면 종전 그대로
     left = list(issues or [])
+    if s5_leader is not None:
+        _hit = lambda t: bool(t) and bool(C.crit_words(t, s5_leader) or C.state_talk(t))      # noqa: E731
+        if closing and (_hit(closing) or C.broken_end(closing)):
+            meta["closing_drop_s5"] = 1
+            closing = ""
+        if bridge and (_hit(bridge) or "bridge_frame" in left):
+            meta["bridge_drop_s5"] = 1
+            bridge = ""
+        left = [x for x in left if x not in ("state_talk", "broken_end", "bridge_frame")
+                and not (x == "crit_word" and not C.crit_words(str(o.get("question") or ""), list(s5_leader) + [next_q or ""]))]
+        meta["frames"] = bridge_frames(bridge)
     if any(x in left for x in _CLOSING_DROP):
         meta["closing_drop"] = "+".join(x for x in left if x in _CLOSING_DROP)
         closing, left = "", [x for x in left if not x.startswith("recv_") and x != "closing_shape"]

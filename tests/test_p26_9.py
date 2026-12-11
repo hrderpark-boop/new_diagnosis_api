@@ -211,7 +211,7 @@ def test_p269_spread_plan_s5():
     heard, known = ["다른 부서에서도 그 양식을 씁니다."], ["제가 다른 부서에 제안해서 다른 부서에서도 그 양식을 씁니다."]
     assert V.spread_plan_s5(heard, "문제해결", mode="mid") == "own"
     assert V.spread_plan_s5(known, "문제해결", mode="mid") == "use" and V.spread_plan_s5(known, "문제해결", mode="wrap", beyond_n=5) == "use"
-    assert V.spread_plan_s5([], "문제해결", mode="wrap", beyond_n=0) == "free"
+    assert V.spread_plan_s5([], "문제해결", mode="wrap", beyond_n=0) == "none"      # (P26-10 2) 고정 마무리 질문(free)은 없앴다
     assert V.spread_plan_s5([], "문제해결", mode="wrap", beyond_n=V.FREE_BEYOND_MAX) == "none"
     assert V.spread_plan_s5([], "문제해결", mode="mid", beyond_n=0) == "none"
 
@@ -238,11 +238,12 @@ def test_p269_render_s_uses_the_5scale_prompt(monkeypatch):
     assert "[이 하위역량의 2.0~4.0 기준 — 코치만 보는 자료]" in call["prompt"] and "[권한위임 — 확산형]" in call["prompt"] and "Lv." not in call["prompt"]
     # 팀 밖으로 넓힌 일을 말한 사례의 마무리 턴 — (다)를 물을 수 있다(이 사례에서 팀 밖을 이미 물었어도)
     case2 = case + [("model", "그 뒤는 어땠습니까?"), ("user", "제가 다른 부서에 제안해서 다른 부서에서도 그 범위표를 씁니다.")]
-    llm2, meta2 = _FakeLLM(["다른 부서에까지 제안하셨군요. 그 부서에서는 지금 그 표를 어떤 일에 어떻게 쓰고 있습니까?"]), {}
+    #   (P26-10 2) '그 뒤'를 이미 물은 사례(then) — 차례의 맨 끝에 (다)가 들어가고, 고른 번호 표지는 리더에게 나가지 않는다
+    llm2, meta2 = _FakeLLM(["다른 부서에까지 제안하셨군요. 그 부서에서는 지금 그 표를 어떤 일에 어떻게 쓰고 있습니까?\n[겨냥 4]"]), {}
     text2, how2 = asyncio.run(V.render_s(llm2, mode="wrap", chapter="people_management", sub_name="권한위임", case=case2, persona_name="Jessica",
-                                         meta=meta2, asked=["beyond"], beyond_n=9))
-    assert how2 == "llm" and meta2["plan"] == "use" and meta2.get("spread") == 1 and "다른 부서" in text2
-    assert V.S5_USE_LINE in llm2.calls[0]["system_instruction"]
+                                         meta=meta2, asked=["beyond", "then"], beyond_n=9))
+    assert how2 == "llm" and meta2["plan"] == "use" and meta2.get("spread") == 1 and "다른 부서" in text2 and "겨냥" not in text2
+    assert meta2["stage"] == "ladder" and meta2["aim"] == "a_use" and V._S5_ITEM["a_use"] in llm2.calls[0]["system_instruction"]
 
 
 # ── ⑤ 여는 질문 앞 절 ─────────────────────────────────────────────────────────────────────────────────────

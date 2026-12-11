@@ -191,6 +191,12 @@ class Leader:
     # (P26-9) 코치의 여는 질문에 '앞에서 들려주신 일 말고' 류의 앞 절이 붙었는데 꺼낼 새 일이 없을 때의 답(프로필 only_reply 로 바꿀 수 있다)
     ONLY_REPLY = "그 일 말고는 딱히 없습니다. 그 일이 전부입니다."
     _LEAD_RE = re.compile(r"(들려주신|말씀하신|나온)\s*(일|이야기)\s*(말고|외에|과는\s*다른)")
+    # (2026-12-11 P26-10) 코치가 '그 뒤'를 열어서 물었을 때의 답 규칙 — 프로필에 then_open 이 있을 때만 붙는다(옛 프로필의 답은 바뀌지 않는다).
+    #   실제 리더가 "그 뒤로는요" 하고 이어 말하는 정도 — 그 일 뒤에 이어진 것 가운데 가진 것을 말하고, 묻지 않은 다른 것은 꺼내지 않는다.
+    THEN_RULE = ("코치가 그 일 뒤를 열어서 물으면(그 일 뒤로 지금은 어떻게 하고 있는지, 어떻게 이어지고 있는지, 지금 어디에서 쓰이고 있는지 — 팀이나 다른 부서를 "
+                 "짚어 묻지 않은 물음) 아래 항목 가운데 '그 방식이 지금 팀에서 쓰이는 모습', '그 방식을 그 뒤에 또 쓴 일', '팀 밖(다른 부서·전사)으로 이어졌는지', "
+                 "'팀 밖의 그 부서가 지금 그것을 쓰는 모습', '그것을 언제 어떻게 하고 있는지'에 해당하는 것을 가진 대로 이어서 말한다 — 가진 항목마다 한두 문장씩, "
+                 "모두 합쳐 다섯 문장 이내. 이 물음에는 그 밖의 항목(때·자리, 그렇게 정한 까닭, 어디서 나왔는지, 배운 점 등)을 꺼내지 않는다. ")
 
     async def _answer_matched(self, coach_text: str) -> str:
         from diag_project.llm_service import GeminiService
@@ -206,16 +212,18 @@ class Leader:
             "해당 항목의 내용은 한 가지도 빠뜨리지 않는다. 질문이 두 가지를 물으면 해당하는 항목을 각각 답한다. "
             f"질문이 묻는 것에 해당하는 항목이 하나도 없으면 '{self.NO_MATERIAL}' 한 문장만 답한다(다른 항목으로 대신 답하지 않는다). "
             "항목에 없는 내용을 지어내지 않는다. 묻지 않은 항목을 먼저 꺼내지 않는다. 항목의 이름(때·자리 같은 말)은 말하지 않는다. "
+            + (self.THEN_RULE if self.p.get("then_open") else "") +
             f"코치의 말을 되풀이하지 않는다. {self.p.get('speech') or '존댓말, 구어체'}. 질문하지 않는다. '음,'·'네,'·'그랬죠' 같은 추임새로 문장을 시작하지 않는다. "
             + (f"최대 {self.p['max_sentences']}문장." if self.p.get("max_sentences") else "두세 문장 안팎.")
         )
         recent = "\n".join(f"{'코치' if r == 'model' else '나'}: {t}" for r, t in self.history[-6:])
         prompt = f"[최근 대화]\n{recent}\n\n[코치의 이번 질문]\n{coach_text}\n\n[이 일에 대해 내가 아는 것]\n{mats}\n\n답변:"
         try:
-            out = await self._svc._generate_with_retry(prompt=prompt, system_instruction=system, max_tokens=300, thinking_budget=0,
+            _wide = bool(self.p.get("then_open"))      # (P26-10) '그 뒤' 답은 항목 여럿을 이어 말한다 — 잘리지 않게 넉넉히
+            out = await self._svc._generate_with_retry(prompt=prompt, system_instruction=system, max_tokens=(500 if _wide else 300), thinking_budget=0,
                                                        call_type="sim_leader", temperature=0.0)
             self.usage["calls"] += 1
-            return (out or self.NO_MATERIAL).strip().split("\n")[0][:400] or self.NO_MATERIAL
+            return (out or self.NO_MATERIAL).strip().split("\n")[0][:(700 if _wide else 400)] or self.NO_MATERIAL
         except Exception as e:  # noqa: BLE001
             print(f"!! 시뮬 리더 LLM 실패({e}) → 기억나는 게 없다는 답")
             return self.NO_MATERIAL
