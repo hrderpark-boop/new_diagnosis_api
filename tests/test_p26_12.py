@@ -119,8 +119,10 @@ def test_p2612_then_lines_by_nature(monkeypatch):
     base = sy(SUB)
     head, tail = V.S5_THEN_LINES.split(V._S5_THEN_SLOT)
     assert head in base and tail in base and V._S5_THEN_SLOT not in base and "이 영역에서는 다음 틀을" not in base
-    assert "정해 두고 되풀이하는 일이면" in base and "어느 때 한 번 벌어진 일이나 한 번 내린 결정이면" in base and "지어서 짚지 않는다" in base
-    assert "분기나 반기처럼 때를 묶어 부르는 말은 리더가 이 일에서 쓴 것만 쓴다" in base and "대상을 좁히는 말도 넣지 않는다" in base
+    # (P26-14 2) 갈래를 버리고 꼴 하나로 — 전제를 깔지 않고, 다음 번은 조건을 달아, 한 상대·한 건으로 좁히지 않는다
+    assert "정해 두고 되풀이하는 일이면" not in base and "어느 때 한 번 벌어진 일이나 한 번 내린 결정이면" not in base and "지어서 짚지 않는다" in base
+    assert "묻는 꼴은 하나다" in base and "전제를 깔지 않는다" in base and "조건을 달아 묻는다" in base and "한 상대, 한 사람, 그 한 건으로 물음을 좁히지 않는다" in base
+    assert "분기나 반기처럼 때를 묶어 부르는 말은 리더가 이 일에서 쓴 것만 쓴다" in base
     # 문안 보기는 넣지 않는다 — 갈래와 방향만(물음표로 끝나는 완성 문장이 없다)
     assert "?" not in V.S5_THEN_LINES and "?" not in V.S5_THEN_EXEC_LINES and "?" not in V.then_pick_lines([n for n, _ in V.THEN_FRAMES])
     # 닫힌 틀이 있으면 그 틀의 이름이 아니라 뜻으로 알린다
@@ -183,12 +185,16 @@ def test_p2612_then_checks_exec_time_narrow():
 def test_p2612_render_s_then_turn(monkeypatch):
     _on(monkeypatch)
     recv = "차례표를 전날 돌리셨군요."
-    # 이 영역에서 닫힌 틀로 썼다 → 다시 쓴다(지시문에 닫힌 틀을 알렸다)
+    # (P26-14 2) 이 영역에서 같은 틀을 썼어도 닫지 않는다 — 꼴은 하나이고, 쏠림은 리더가 말한 구체적인 것을 짚어 푼다
     area = ["그 표는 요즘은 어떻게 쓰고 계십니까?"]
-    llm = _FakeLLM([f"{recv} 그 차례표는 요즘은 어떻게 돌리고 계십니까?", f"{recv} 그 일 뒤로 회의에서 무엇이 달라졌습니까?"])
+    llm = _FakeLLM([f"{recv} 그 차례표는 요즘은 어떻게 돌리고 계십니까?"])
     text, how, meta = _render(llm, mode="mid", case=TWO, then_area=area)
-    assert how == "llm_retry" and meta["rewrite"] == "then_frame" and meta["then_full"] == ["계속"] and meta["then_kind"] == "달라짐" and meta["then_branch"] == "nature"
-    assert V.then_pick_lines(["계속"]) in llm.calls[0]["system_instruction"] and "left" not in meta
+    assert how == "llm" and meta["then_kind"] == "계속" and not meta.get("then_full") and meta["then_branch"] == "nature"
+    assert "이 영역에서는 다음 틀을" not in llm.calls[0]["system_instruction"] and "left" not in meta
+    #   달라진 것이 있다고 깔고 물으면 다시 쓴다
+    llm = _FakeLLM([f"{recv} 그 일 뒤로 회의에서 무엇이 달라졌습니까?", f"{recv} 그 차례표는 요즘은 어떻게 돌리고 계십니까?"])
+    text, how, meta = _render(llm, mode="mid", case=TWO, then_area=area)
+    assert how == "llm_retry" and meta["rewrite"] == "then_presup" and V.S5_NOTES["then_presup"] in llm.calls[1]["prompt"] and text.endswith("돌리고 계십니까?")
     # 첫 질문에는 닫힌 틀이 없다
     llm = _FakeLLM([f"{recv} 그 차례표는 요즘은 어떻게 돌리고 계십니까?"])
     text, how, meta = _render(llm, mode="mid", case=TWO, then_area=[])
@@ -202,7 +208,7 @@ def test_p2612_render_s_then_turn(monkeypatch):
     # 대상을 좁혔다('팀원 한 사람에게') → 다시 쓴다
     llm = _FakeLLM([f"{recv} 그 차례표는 요즘 팀원 한 사람에게 어떻게 돌리고 계십니까?", f"{recv} 그 차례표는 요즘 어떻게 돌리고 계십니까?"])
     text, how, meta = _render(llm, mode="mid", case=TWO)
-    assert how == "llm_retry" and meta["rewrite"] == "then_narrow" and "한 사람" not in text
+    assert how == "llm_retry" and "then_narrow" in meta["rewrite"].split("+") and "한 사람" not in text      # (P26-14 2) 한 사람으로 좁힌 꼴(then_one)에도 함께 걸린다
     # 실행력 — '요즘은 어떻게'를 물으면 다시 쓴다. 마무리를 물으면 통과하고, 영역의 닫힌 틀과 무관하다
     llm = _FakeLLM([f"{recv} 그 차례표는 요즘은 어떻게 돌리고 계십니까?", f"{recv} 그 회의는 결국 어떻게 마무리됐습니까?"])
     text, how, meta = _render(llm, mode="mid", case=TWO, sub_name="실행력", chapter="work_management", then_area=["그 일은 어떻게 마무리됐습니까?"])

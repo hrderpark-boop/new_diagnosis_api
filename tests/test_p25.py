@@ -380,7 +380,8 @@ def test_p25_final_ask_and_close_use_fixed_first_sentence():
 def test_p25_route_passes_area_and_last_to_closing_turns():
     from diag_project.routes import diagnoses as D
     src = inspect.getsource(D._submit_message_phase3a)
-    assert "last=not _get_next_chapter(chapter))" in src and "meta=_meta_c1, chapter=chapter)" in src
+    # (P26-14) 두 호출에 n_heard 인자가 더해졌다 — 닫는 괄호까지 단정하지 않는다
+    assert "last=not _get_next_chapter(chapter)," in src and "meta=_meta_c1, chapter=chapter," in src
 
 
 # ── A-6. 팀 밖 확산 질문 ──────────────────────────────────────────────────────────────────────────────────

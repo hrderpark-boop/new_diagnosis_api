@@ -13,6 +13,8 @@
  "only_reply": "그 일 말고는 딱히 없습니다. 그 일이 전부입니다.",
  "then_open": true,
  "brief_ref": true,
+ "no_invent": true,
+ "_note_no_invent": "(2026-12-11 P26-14) 시뮬 리더가 재료에 없는 말을 짓지 않게(코치가 깔고 물은 때에 맞춰 지어내지 않고 '그 뒤로는 따로 없습니다'), 재료 항목의 이름을 말하지 않게, 다시 물으면 처음부터 되풀이하지 않고 짧게, 횟수·주기 재료를 빠뜨리지 않게 한다(tools/sim_leader.py 의 NO_INVENT_RULE). 사례 문장과 의도 점수는 그대로다.",
  "_note_then_open": "(2026-12-11 P26-13) high_team_lead_s5 와 같게 넣었다 — 코치가 그 일 뒤를 열어서 물으면 또 쓴 일(again)·팀이 쓰는 모습(team_use)·팀 밖(beyond_team)·언제 어떻게 하는지(cadence) 가운데 가진 것을 이어서 말한다(tools/sim_leader.py 의 THEN_RULE). 이 프로필에서는 그 칸들이 2.5 셋의 again 말고는 모두 없다고 답하는 문장이다.",
  "_note_brief_ref": "(2026-12-11 P26-13) high_team_lead_s5 와 같게 넣었다 — 코치의 높임말을 자기 말로 되받지 않고, 이미 말한 일(갈등 사례를 공감 차례에 다시 꺼낼 때)은 두 문장 이내로 짧게 가리킨다(SELF_RULE · BRIEF_REF_RULE · BRIEF_POINT_RULE).",
  "_note_p2613": "(2026-12-11 P26-13) 돌리기 전에 사례 문장을 기준 문장(s5-v5)과 견줘 읽고 고친 곳 — V1 action·reflection(동기 부여를 조금 구체적으로, 1.0 문장을 되풀이하던 되돌아보는 말을 바꿈) · P2 criterion·reflection(반기마다 하는 일처럼 읽히던 까닭 문장, 1.0 문장을 되풀이하던 되돌아보는 말) · P3 reflection(같은 까닭) · M6 criterion(스스로 세운 전달 기준처럼 읽히던 문장) · S2 result(2.0 문장 '일상으로 복귀'를 그대로 채우던 문장). 의도 점수는 그대로다.",

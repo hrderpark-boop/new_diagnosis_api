@@ -508,17 +508,20 @@ def final_asked(store: dict | None, chapter: str | None) -> bool:
     return bool(_list(store, "final_ask", chapter))
 
 
-def weakest_sub(store: dict | None, chapter: str | None, all_subs: list[str], *, skip_strong: bool = False) -> str | None:
+def weakest_sub(store: dict | None, chapter: str | None, all_subs: list[str], *, skip_strong: bool = False, skip_none: bool = False) -> str | None:
     """근거가 가장 약한 하위역량 — 자기 질문에 답이 없었던 것(unconfirmed) → 사례 없음(no_case_subs) → 그 하위역량으로 연 사례들의 리더 턴이 가장 적은 것.
     같으면 정의 순서의 앞쪽.
     skip_strong — (2026-12-11 P26-13 5) 5점 척도: 매핑에서 강한 근거가 이미 잡힌 하위역량(covered)은 고르지 않는다. 약한 근거뿐이거나 근거가 없는 것 가운데
-      리더 턴이 가장 적은 것(같으면 정의 순서). 모두 강한 근거가 잡혔으면 None(묻지 않고 영역을 닫는다). 넘기지 않으면 종전 그대로."""
+      리더 턴이 가장 적은 것(같으면 정의 순서). 모두 강한 근거가 잡혔으면 None(묻지 않고 영역을 닫는다). 넘기지 않으면 종전 그대로.
+    skip_none — (2026-12-11 P26-14 5) 5점 척도: 리더가 사례가 없다고 답한 하위역량(그 하위역량으로 연 사례에 said_none 표시)은 고르지 않는다.
+      남는 후보가 없으면 None. skip_strong 과 함께 쓴다."""
     subs = list(all_subs or [])
     if not subs:
         return None
     if skip_strong:
         cov = covered_set(store, chapter)
-        cands = [x for x in subs if x not in cov]
+        none = {e.get("opener_sub") for e in episodes(store, chapter) if e.get("said_none")} if skip_none else set()
+        cands = [x for x in subs if x not in cov and x not in none]
         if not cands:
             return None
         n_turns = {x: 0 for x in subs}

@@ -194,7 +194,7 @@ def test_p2610_render_s_then_question_and_ledger(monkeypatch):
     llm = _FakeLLM(["초안을 먼저 써 오게 하셨군요. 그 순서는 요즘 어떻게 쓰고 계십니까?", "초안을 먼저 써 오게 하셨군요. 그 회의 뒤로 분기를 시작할 때는 어떻게 하고 계십니까?"])
     text, how, meta = _render(llm, mode="mid", case=two, then_qs=prev)
     assert how == "llm_retry" and meta["stage"] == "then" and meta["aim"] == "then" and meta["rewrite"] == "then_same" and text.endswith("하고 계십니까?")
-    assert V.S5_THEN_LINES.split(V._S5_THEN_SLOT)[0] in llm.calls[0]["system_instruction"] and "[앞의 다른 일에서 쓴 질문 — 같은 틀로 쓰지 않는다]\n- " + prev[0] in llm.calls[0]["prompt"]
+    assert V.S5_THEN_LINES.split(V._S5_THEN_SLOT)[0] in llm.calls[0]["system_instruction"] and "[앞의 다른 일에서 쓴 질문" not in llm.calls[0]["prompt"]      # (P26-14 2) 앞 질문 블록은 넣지 않는다(검사만 한다)
     assert V.S5_NOTES["then_same"] in llm.calls[1]["prompt"]
     ep = {}
     V.note_asked(ep, text, meta)
@@ -243,8 +243,9 @@ def test_p2610_render_s_receive_is_dropped_when_it_keeps_failing(monkeypatch):
     bad = "팀원들이 받아들여 쓰고 있다는 것은 아직 듣지 못했습니다. 그 순서는 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"
     llm = _FakeLLM([bad, bad])
     text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
-    assert text == "그 순서는 처음에 누가 어떻게 정했습니까?" and len(llm.calls) == 2 and "left" not in meta
-    assert set(meta["s5_recv_drop"].split("+")) == {"crit_word", "state_talk"} and "받아들여 쓰다" in llm.calls[1]["prompt"]
+    #   (P26-14 1) 듣지 못했다고 되짚은 받는 말이기도 하다 — 떼고 짧은 한마디로 바꾼다
+    assert text == "네, 알겠습니다. 그 순서는 처음에 누가 어떻게 정했습니까?" and len(llm.calls) == 2 and "left" not in meta and meta["ack"] == "네, 알겠습니다."
+    assert set(meta["s5_recv_drop"].split("+")) == {"crit_word", "state_talk", "recv_lack"} and "받아들여 쓰다" in llm.calls[1]["prompt"]
     # 깨진 끝맺음
     llm = _FakeLLM(["분기마다 받고 계시는 거네요. 그 순서는 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"] * 2)
     text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])

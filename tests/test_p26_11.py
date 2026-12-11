@@ -233,7 +233,7 @@ def test_p2611_only_the_receive_is_rewritten(monkeypatch):
     llm = _FakeLLM([f"지난 분기에 팀 회의 방식을 차례표로 바꾸고 전날 돌리셨군요. {q}", "차례표로 바꾸셨군요. 그 차례표는 누가 짰습니까?"])
     assert _render(llm, mode="mid", case=case)[0] == f"차례표로 바꾸셨군요. {q}"
     # 다시 쓴 받는 말이 리더의 1인칭을 옮겼다 → 받는 말 없이 질문만
-    llm = _FakeLLM([f"제가 바꾼 방식이라는 말씀이시네요. {q}", "제가 바꾸셨다는 말씀이군요."])
+    llm = _FakeLLM([f"제가 바꾼 방식이라는 말씀이군요. {q}", "제가 바꾸셨다는 말씀이군요."])
     text, how, meta = _render(llm, mode="mid", case=case)
     assert text == q and meta["rewrite"] == "recv_first" and meta["s5_recv_drop"] == "recv_first" and "left" not in meta
     # 낱말 겹침만 남았으면 그대로 내고 기록에 남긴다

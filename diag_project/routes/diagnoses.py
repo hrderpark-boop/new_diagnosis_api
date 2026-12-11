@@ -1427,6 +1427,8 @@ async def _submit_message_phase3a(
                 #   (강한 근거인지는 매핑이 정한다. 여기서 강하다고 올리지 않는다)
                 labels = list(labels or []) + [{"sub": ep.get("opener_sub"), "strength": "weak", "quote": (_bei_user_text or "")[:160]}]
                 _tm["final_label"] = "added"
+            if _cv2.s5_on() and status == "no_case" and (_cv2.none_only(_bei_user_text) or _bei.is_no_case_text(_bei_user_text)):
+                ep["said_none"] = 1      # (2026-12-11 P26-14 5) 리더가 사례가 없다고 답했다 — '하나만 더'가 이 하위역량을 다시 고르지 않는다
             _store = _bei.close_episode(_store, chapter, ep, status, labels, _all_subs_b)
             # (P24-3 A-4) '하나만 더'에 사례가 없다고 답해도, 그 하위역량에 앞서 들은 근거가 있으면 미확인으로 적지 않는다(앞의 근거는 그대로다)
             if status == "no_case" and not (ep.get("final_ask") and ep.get("opener_sub") in _bei.covered_set(_store, chapter)):
@@ -1469,9 +1471,10 @@ async def _submit_message_phase3a(
                 if _no_room_f:
                     _tm["final_ask_skip"] = "budget"
                 # (P26-13 5) 5점 척도 — 강한 근거가 이미 잡힌 하위역량은 고르지 않는다(모두 잡혔으면 묻지 않고 닫는다)
-                _wk_f = None if _no_room_f else _bei.weakest_sub(_store, chapter, _all_subs_b, skip_strong=_cv2.s5_on())
+                # (P26-14 5) 리더가 사례가 없다고 답한 하위역량도 고르지 않는다 — 남는 후보가 없으면 묻지 않고 바로 다음 영역 안내
+                _wk_f = None if _no_room_f else _bei.weakest_sub(_store, chapter, _all_subs_b, skip_strong=_cv2.s5_on(), skip_none=_cv2.s5_on())
                 if not _no_room_f and not _wk_f and _cv2.s5_on():
-                    _tm["final_ask_skip"] = "all_strong"
+                    _tm["final_ask_skip"] = ("all_strong" if _bei.weakest_sub(_store, chapter, _all_subs_b, skip_strong=True) is None else "none_left")
                 if _wk_f:
                     _store, _ep_f = _bei.open_final_ask(_store, chapter, _wk_f, _fsk_b(chapter, _wk_f))
                     _ep_f["opened_at"] = len(_ch_msgs_b)
@@ -2566,7 +2569,10 @@ async def _submit_message_phase3a(
                     _s1_text, _how_s1 = await _cs1.render_final_ask(
                         llm, chapter=chapter, sub_name=current_target_sub, convo=_conv_s1, fallback_q=str(_bei_anchor_text), asked_qs=_asked_s1,
                         sub_names=list(state.get("all_subcompetencies") or []), persona_name=_pn_s1, trace=_call_drops, meta=_meta_s1, heard=_heard_s1,
-                        last=not _get_next_chapter(chapter))      # (P25 A-4) 마지막 영역에는 '넘어가기 전에' 문구를 쓰지 않는다
+                        last=not _get_next_chapter(chapter),      # (P25 A-4) 마지막 영역에는 '넘어가기 전에' 문구를 쓰지 않는다
+                        # (P26-14 4) 이 영역에서 들은 일의 수 — 적으면 요약 없이 잘 들었다는 말만(5점 척도에서만 쓰인다)
+                        n_heard=sum(1 for e in _bei.episodes(session.self_assessment_data or {}, chapter)
+                                    if e.get("status") not in ("open", "no_case", "repeat") and not e.get("final_ask")))
                     _tm["s1"] = f"final_ask:{_how_s1}"
                 else:
                     _case_s1 = _ep_transcript(_bei_closed[-1]) if _bei_closed else []
@@ -3146,8 +3152,10 @@ async def _submit_message_phase3a(
             _eps_c = []
             _pn_c1 = (state.get("coach_persona") or {}).get("name")
             if any(e.get("final_ask") for e in _bei_closed):
-                _s1_recv, _how_c1 = await _cs1_c.render_final_receive(llm, question=_prev_coach_text or "", answer=request.content or "",
-                                                                     persona_name=_pn_c1, trace=_call_drops, last=not _next_ch)
+                _s1_recv, _how_c1 = await _cs1_c.render_final_receive(
+                    llm, question=_prev_coach_text or "", answer=request.content or "", persona_name=_pn_c1, trace=_call_drops, last=not _next_ch,
+                    # (P26-14 1) 짧은 한마디를 돌려 쓰는 데 본다(5점 척도에서만 쓰인다)
+                    coach_said=[(m.content or "") for m in history_messages if m.chapter == chapter and (m.role == MessageRole.MODEL or m.role == "model")])
                 _tm["s1"] = f"final_recv:{_how_c1}"
             else:
                 _conv_c1 = [("model" if (m.role == MessageRole.MODEL or m.role == "model") else "user", m.content or "")
@@ -3155,8 +3163,11 @@ async def _submit_message_phase3a(
                 if not _conv_c1 or _conv_c1[-1] != ("user", request.content or ""):
                     _conv_c1.append(("user", request.content or ""))
                 _meta_c1: dict = {}
-                _s1_recv, _how_c1 = await _cs1_c.render_area_close(llm, convo=_conv_c1, persona_name=_pn_c1, last=not _next_ch,
-                                                                  trace=_call_drops, meta=_meta_c1, chapter=chapter)
+                _s1_recv, _how_c1 = await _cs1_c.render_area_close(
+                    llm, convo=_conv_c1, persona_name=_pn_c1, last=not _next_ch, trace=_call_drops, meta=_meta_c1, chapter=chapter,
+                    # (P26-14 4) 이 영역에서 들은 일의 수 — 적으면 요약 없이 잘 들었다는 말만(5점 척도에서만 쓰인다)
+                    n_heard=sum(1 for e in _bei.episodes(session.self_assessment_data or {}, chapter)
+                                if e.get("status") not in ("open", "no_case", "repeat") and not e.get("final_ask")))
                 _tm["s1"] = f"area_close:{_how_c1}"
                 _tm["s1_meta"] = _meta_c1
         _n_eps_c = len(_eps_c)

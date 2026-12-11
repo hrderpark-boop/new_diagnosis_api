@@ -105,10 +105,10 @@ def test_p2613_render_s_honorific_and_define(monkeypatch):
     _on(monkeypatch)
     two = OPEN + [("model", "그때 무엇을 하셨습니까?"), ("user", "차례표를 제가 짜서 회의 전날 돌렸습니다.")]
     # 받는 말이 리더를 규정 → 받는 말만 다시 쓴다(질문은 처음 것 그대로)
-    llm = _FakeLLM(["차례표를 미리 돌리시는 분이시네요. 그 회의 뒤로 무엇이 달라졌습니까?", "차례표를 회의 전날 돌리셨군요."])
+    llm = _FakeLLM(["차례표를 미리 돌리시는 분이시네요. 그 차례표는 요즘 어떻게 돌리고 계십니까?", "차례표를 회의 전날 돌리셨군요."])
     text, how, meta = _render(llm, mode="mid", case=two)
-    assert how == "llm_retry" and meta["rewrite"] == "recv_define" and meta.get("rewrite_recv") == 1
-    assert text == "차례표를 회의 전날 돌리셨군요. 그 회의 뒤로 무엇이 달라졌습니까?" and V.S5_NOTES["recv_define"] in llm.calls[1]["prompt"]
+    assert how == "llm_retry" and "recv_define" in meta["rewrite"].split("+") and meta.get("rewrite_recv") == 1      # (P26-14 7) '분이시네요'는 이름씨 + 이시네요에도 걸린다
+    assert text == "차례표를 회의 전날 돌리셨군요. 그 차례표는 요즘 어떻게 돌리고 계십니까?" and V.S5_NOTES["recv_define"] in llm.calls[1]["prompt"]
     # 질문에 높임 어긋남 → 통째로 다시 쓰고, 그래도 남으면 한 번 더(세 번째)
     llm = _FakeLLM(["차례표를 회의 전날 돌리셨군요. 그 회의 뒤로 차례표는 어떻게 쓰이고 계십니까?",
                     "차례표를 회의 전날 돌리셨군요. 그 회의 뒤로 차례표는 어떻게 쓰이고 계십니까?",
@@ -116,9 +116,9 @@ def test_p2613_render_s_honorific_and_define(monkeypatch):
     text, how, meta = _render(llm, mode="mid", case=two)
     assert len(llm.calls) == 3 and meta["rewrite"] == "hon_other" and meta["rewrite2"] == "hon_other" and text.endswith("쓰이고 있습니까?")
     # 다시 쓴 받는 말에도 남으면 받는 말을 뗀다
-    llm = _FakeLLM(["차례표를 미리 돌리시는 분이시네요. 그 회의 뒤로 무엇이 달라졌습니까?", "회의를 미리 챙기시는 팀이시네요."])
+    llm = _FakeLLM(["차례표를 미리 돌리시는 분이시네요. 그 차례표는 요즘 어떻게 돌리고 계십니까?", "회의를 미리 챙기시는 팀이시네요."])
     text, how, meta = _render(llm, mode="mid", case=two)
-    assert text == "그 회의 뒤로 무엇이 달라졌습니까?" and "recv_define" in meta["s5_recv_drop"]
+    assert text == "그 차례표는 요즘 어떻게 돌리고 계십니까?" and "recv_define" in meta["s5_recv_drop"]
 
 
 # ── 2. 주어 어긋남 ────────────────────────────────────────────────────────────────────────────────────────
@@ -147,7 +147,7 @@ def test_p2613_short_then_is_not_narrowed_to_the_one_case(monkeypatch):
             "그 팀원이 이유를 알려 달라고 한 뒤로 결정이 바뀔 때 어떻게 하십니까?"]
     assert all(V.then_one(q) for q in one) and not any(V.then_one(q) for q in wide)
     kw = dict(stage="then", leader_texts=["조를 짜서 과정을 맡겼습니다."], case_qs=[], then_qs=[], recv_again=False)
-    assert "then_one" in V.s5_issues(one[0], short=True, **kw) and "then_one" not in V.s5_issues(one[0], short=False, **kw)
+    assert "then_one" in V.s5_issues(one[0], short=True, **kw) and "then_one" in V.s5_issues(one[0], short=False, **kw)      # (P26-14 2) 깊은 사례에도 건다
     assert "then_one" not in V.s5_issues("그 과정은 결과가 어떻게 됐습니까?", short=True, exec_then=True, **kw)      # 실행력만 그 건의 마무리
     # 지시문 — 짧은 사례의 꼬리 질문은 좁히지 않는 줄, 깊은 사례는 종전 줄
     sy = lambda **k: V.build_system_s("mid", "Jessica", sub_name=SUB, plan="none", hard=False, s5_ctx={"stage": "then", "items": []}, **k)      # noqa: E731
