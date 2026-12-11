@@ -112,7 +112,9 @@ def test_p2610_system_lines_by_stage(monkeypatch):
     then = sy("mid", plan="none", hard=False, s5_ctx=ctx("then"))
     assert then_head in then and "그다음에 물을 것" not in then and "먼저 물을 것은 리더 본인" not in then and V.S5_PICK_HEAD not in then
     tail = sy("mid", single_tail=True, plan="none", hard=False, s5_ctx=ctx("then"))
-    assert then_head in tail and V.SINGLE_TAIL_LINE in tail and V.S5_TAIL_LEVELS_LINE not in tail
+    # (P26-13 3) 짧은 사례의 꼬리 질문은 그 건·그 사람으로 좁히지 않는 줄(S5_THEN_SHORT_LINES)로 바뀌었다
+    short_head = V.S5_THEN_SHORT_LINES.split(V._S5_THEN_SLOT)[0]
+    assert short_head in tail and then_head not in tail and V.SINGLE_TAIL_LINE in tail and V.S5_TAIL_LEVELS_LINE not in tail
     wrap_then = sy("wrap", plan="none", hard=False, s5_ctx=ctx("then"))
     assert then_head in wrap_then and "아직 드러나지 않은 것 하나를 짧게" not in wrap_then
     items = V.s5_items(sub, "own", {"then"})
@@ -210,7 +212,7 @@ def test_p2610_render_s_ladder_marker_and_third_try(monkeypatch):
     _on(monkeypatch)
     three = CASE + [("model", "그때 무엇을 하셨습니까?"), ("user", "순서를 짰습니다."), ("model", "그 순서는 요즘 어떻게 쓰고 계십니까?"), ("user", "분기마다 팀원들이 초안을 써 옵니다.")]
     # 표지는 리더에게 나가지 않고, 고른 것이 사례 원장에 적힌다
-    llm = _FakeLLM(["분기마다 초안을 받고 계시군요. 그 순서는 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"])
+    llm = _FakeLLM(["분기마다 팀원들이 초안을 써 오는군요. 그 순서는 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"])
     text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
     assert how == "llm" and "겨냥" not in text and meta["stage"] == "ladder" and meta["aim"] == "a_origin" and meta["aim_of"] == 3
     ep = {"v2_asked": ["then"]}
@@ -218,9 +220,9 @@ def test_p2610_render_s_ladder_marker_and_third_try(monkeypatch):
     assert ep["v2_asked"] == ["a_origin", "then"]
     assert [k for k, _ in V.s5_items("목표설정 및 공유", "none", ep["v2_asked"])] == ["a_again", "a_team"]      # 다음 턴의 차례에서 빠진다
     # 예·아니오 끝맺음 — 다시 쓰고, 그래도 남으면 한 번 더(세 번째)
-    llm = _FakeLLM(["분기마다 초안을 받고 계시군요. 그 순서를 다른 회의에서도 쓰신 적이 있습니까?\n[겨냥 2]",
-                    "분기마다 초안을 받고 계시군요. 그 순서를 그 뒤에 또 쓰신 일이 있습니까?\n[겨냥 2]",
-                    "분기마다 초안을 받고 계시군요. 그 순서를 그 뒤에 또 쓰신 자리는 어디였습니까?\n[겨냥 2]"])
+    llm = _FakeLLM(["분기마다 팀원들이 초안을 써 오는군요. 그 순서를 다른 회의에서도 쓰신 적이 있습니까?\n[겨냥 2]",
+                    "분기마다 팀원들이 초안을 써 오는군요. 그 순서를 그 뒤에 또 쓰신 일이 있습니까?\n[겨냥 2]",
+                    "분기마다 팀원들이 초안을 써 오는군요. 그 순서를 그 뒤에 또 쓰신 자리는 어디였습니까?\n[겨냥 2]"])
     text, how, meta = _render(llm, mode="mid", case=three, asked=["then", "a_origin"])
     assert how == "llm_retry" and len(llm.calls) == 3 and meta["rewrite"] == "yn_end" and meta["rewrite2"] == "yn_end" and meta["aim"] == "a_team"
     assert text.endswith("어디였습니까?") and "left" not in meta and V.S5_NOTES["yn_end"] in llm.calls[2]["prompt"]
@@ -229,7 +231,7 @@ def test_p2610_render_s_ladder_marker_and_third_try(monkeypatch):
     text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
     assert len(llm.calls) == 3 and "yn_end" in meta["left"]
     # 이 일의 앞 질문과 거의 같은 질문 — 다시 쓴다
-    llm = _FakeLLM(["분기마다 초안을 받고 계시군요. 그 순서는 요즘은 어떻게 쓰고 계십니까?", "분기마다 초안을 받고 계시군요. 그 순서는 처음에 누가 정했습니까?\n[겨냥 1]"])
+    llm = _FakeLLM(["분기마다 팀원들이 초안을 써 오는군요. 그 순서는 요즘은 어떻게 쓰고 계십니까?", "분기마다 팀원들이 초안을 써 오는군요. 그 순서는 처음에 누가 정했습니까?\n[겨냥 1]"])
     text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
     assert how == "llm_retry" and meta["rewrite"] == "same_q" and meta["aim"] == "a_origin"
 
@@ -316,6 +318,9 @@ def test_p2610_sim_leader_then_rule_is_profile_gated():
     import sim_leader as SL
     high = json.loads((ROOT / "tools/sim_profiles/high_team_lead_s5.json").read_text(encoding="utf-8"))
     assert high.get("then_open") is True
-    for name in ("detail_team_lead_s5.json", "low_team_lead_s5.json", "high_team_lead.json"):
+    for name in ("detail_team_lead_s5.json", "high_team_lead.json"):
         assert "then_open" not in json.loads((ROOT / "tools/sim_profiles" / name).read_text(encoding="utf-8"))
+    # (2026-12-11 P26-13) low_team_lead_s5 는 처음 돌리기 전에 high 와 같게 넣었다(그 뒤를 열어 물으면 가진 것을 이어 말한다 — 이 프로필에서는 거의 '없다'는 답)
+    low = json.loads((ROOT / "tools/sim_profiles/low_team_lead_s5.json").read_text(encoding="utf-8"))
+    assert low.get("then_open") is True and low.get("brief_ref") is True
     assert "그 일 뒤를 열어서 물으면" in SL.Leader.THEN_RULE and "꺼내지 않는다" in SL.Leader.THEN_RULE

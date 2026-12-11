@@ -376,7 +376,8 @@ def test_p269_stub_route_lead_and_only_reply(client, seed_data, monkeypatch, sca
         assert after_only[0] != "SWEEP_FOLLOWUP"
         return
     # 켜짐 — 첫 하위역량의 여는 질문에만 앞 절(연달아 쓰지 않는다)
-    assert C1.Q_LEADS[0] in text1 and not any(l in text2 for l in C1.Q_LEADS), anchors
+    # (P26-13 6) 앞 절을 붙이면 60자를 넘는 질문 — 앞 절은 질문 앞의 한 문장으로 놓인다
+    assert C1.Q_LEAD_SENTENCES["formal"][0] in text1 and not any(l in text2 for l in C1.Q_LEADS), anchors
     assert eps[sub1].get("other_than") == {"tag": 1, "n": 0} and not eps[sub2].get("other_than")
     # '그 일뿐' — 받아들이고(같은 일 기록 = 근거 사례 1), 다른 일을 다시 청하지 않고 꼬리 질문 하나, 그 답 뒤에 닫힘
     assert after_only[0] == "SWEEP_FOLLOWUP" and "말고" not in after_only[1], after_only

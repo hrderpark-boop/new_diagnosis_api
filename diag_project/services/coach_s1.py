@@ -223,10 +223,18 @@ _BRIDGE_HEAD_S5 = ("[이번 턴] 한 이야기를 끝내고 다음 화제로 넘
 _BRIDGE_B_OLD = "- bridge: 다음 화제로 잇는 말. 한 문장 또는 한 구절. 다른 일을 묻겠다는 식의 정해진 말로 때우지 않는다 — "
 _BRIDGE_B_S5 = ("- closing 은 주어를 바꾸지 않는다 — 팀원이나 상대가 한 일을 리더가 한 일처럼 받지 않는다. 리더가 그렇게 말하지 않았는데 남에게 시켰다거나 "
                 "하게 했다는 꼴로 받지 않는다. 리더가 자신을 가리킨 말을 그대로 옮기지 않는다.\n"
+                # (P26-13 1·2) 그 일을 한 사람이 리더가 아니면 그 주어 그대로, 높임 없이 — 확신할 수 없으면 일이 주어인 꼴. 리더를 규정하지 않는다
+                "- 리더의 마지막 답에서 그 일을 한 사람이 리더가 아니면(팀원, 팀원들, 다른 팀, 다른 부서) closing 은 그 사람을 주어로 두고 높임 없이 맺는다. "
+                "리더가 하지 않은 일을 리더가 직접 했다고 받지 않는다. 누가 했는지 분명하지 않으면 누가 했는지를 밝히지 않고, 그 일이 주어인 꼴로 맺는다. "
+                "높임 '-시-'는 리더가 한 일에만 붙인다 — 사물이나 방식, 팀, 팀원이 주어인 말에는 붙이지 않는다. "
+                "리더가 어떤 사람인지, 어떤 팀인지를 규정하는 말로 맺지 않는다.\n"
                 "- bridge: 다음 화제로 잇는 말. 마침표로 맺은 짧은 한 문장(열 어절 이하)으로 따로 쓴다 — 뒤에 붙을 질문의 앞 절처럼 쉼표로 끝내지 않는다. ")
 _BRIDGE_WHY_OLD = "방금 이야기에서 다음 물음으로 넘어가는 까닭이나 결을 한마디로 잇는다. "
-_BRIDGE_WHY_S5 = ("다음 물음이 무엇에 관한 것인지만 알린다. 방금 이야기에서 무엇을 어디까지 들었는지를 정리하거나 세는 말을 넣지 않는다. "
-                  "왜 묻는지를 풀이하지 않는다. ")
+# (P26-13 6) 넘김말에 하위역량 이름이나 그에 가까운 말을 쓰지 않는다 — p2612h: "추진력에 관한 일을 여쭙고 싶습니다." · "위임 쪽으로 넘어가겠습니다."
+#   ('다음 물음이 무엇에 관한 것인지만 알린다'가 주제의 이름을 부르게 했다 — 어떤 일을 물을지를 일상의 말로 가리키게 바꿨다)
+_BRIDGE_WHY_S5 = ("다음에 어떤 일을 물을지만 일상의 말로 알린다. 역량이나 주제에 이름을 붙여 부르지 않는다 — 무엇에 관한 일, 어느 쪽 이야기라고 "
+                  "이름으로 가리키지 않고, 입력의 [다음에 물을 것]이 묻는 장면을 풀어서 가리킨다. "
+                  "방금 이야기에서 무엇을 어디까지 들었는지를 정리하거나 세는 말을 넣지 않는다. 왜 묻는지를 풀이하지 않는다. ")
 _BRIDGE_Q_OLD = "- question: [다음에 물을 것]의 뜻을 지키되 말을 바꿔 쓴다. 물음은 하나. 앞의 여는 질문들과 같은 문장 틀을 되풀이하지 않는다.\n"
 _BRIDGE_Q_S5 = "- 물음은 closing 에도 bridge 에도 넣지 않는다. [다음에 물을 것]의 문장을 옮겨 쓰지 않는다.\n"
 _BRIDGE_NEW_OLD = ("- 다음 물음은 방금 이야기와 다른 새 일을 묻는다. bridge 와 question 은 방금 이야기 속의 일이 다음 물음의 일로 이어진 것처럼 사실로 잇지 않는다. "
@@ -335,6 +343,7 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
                                leader_texts=leader_texts, q_fixed=avoid_frames is not None)
         if avoid_frames is not None:
             issues += bridge_issues_s5(o, leader_texts=leader_texts, next_q=next_q, avoid_frames=avoid_frames)      # (P26-10 1·5·6)
+            issues = list(dict.fromkeys(issues))
         if issues and trace is not None:
             trace.append(["coach_s1:bridge", "+".join(issues), " ".join(str(o.get(k) or "") for k in ("closing", "bridge", "question"))[:240]])
         hard = [x for x in issues if x in _BRIDGE_HARD]
@@ -349,9 +358,9 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
         if hard:
             why = hard[0]
             break
-        return _bridge_finish(o, issues, meta, leader_texts if avoid_frames is not None else None, next_q), ("llm_retry" if attempt else "llm")
+        return _bridge_finish(o, issues, meta, leader_texts if avoid_frames is not None else None, next_q, persona_name), ("llm_retry" if attempt else "llm")
     if first:
-        return _bridge_finish(first[0], first[1], meta, leader_texts if avoid_frames is not None else None, next_q), "llm_first"
+        return _bridge_finish(first[0], first[1], meta, leader_texts if avoid_frames is not None else None, next_q, persona_name), "llm_first"
     return None, f"miss:{why}"
 
 
@@ -415,6 +424,20 @@ def frames_to_avoid(store: dict | None, chapter: str | None, cur: dict | None = 
     return [name for name, _ in BRIDGE_FRAMES if area.get(name, 0) >= BRIDGE_FRAME_AREA_MAX or total.get(name, 0) >= BRIDGE_FRAME_SESSION_MAX]
 
 
+# (P26-13 6) 역량·주제의 이름이나 그에 가까운 말 — 하위역량 이름에서 나온 낱말과 그 줄임말. 리더가 이 일에서 쓴 낱말과 다음 질문의 낱말은 세지 않는다
+_TOPIC_WORDS = ("비전", "전략적", "변화관리", "변화 관리", "혁신", "목표설정", "목표 설정", "성과지표", "성과 지표", "성과평가", "성과 평가", "성과관리", "문제해결", "문제 해결",
+                "실행력", "추진력", "갈등관리", "갈등 관리", "신뢰형성", "신뢰 형성", "팀워크", "협업", "코칭", "피드백", "권한위임", "위임", "동기부여", "동기 부여",
+                "공감", "감성지능", "의사소통", "소통", "인재육성", "육성", "업무계획", "조직력", "자원관리", "시간관리", "업무분장", "분장", "업무 개선", "표준화",
+                "디지털", "자기인식", "자기 인식", "회복탄력성", "회복탄력", "중심성", "리더십", "역량", "조직관리", "사람관리", "일관리", "자기관리")
+
+
+def bridge_topic(bridge: str | None, said: list[str] | str | None = None) -> list[str]:
+    """넘김말에 든 역량·주제의 이름(또는 그에 가까운 말) — 리더가 이 일에서 쓴 낱말, 다음 질문에 있는 낱말은 뺀다."""
+    b = bridge or ""
+    heard = re.sub(r"\s+", "", said if isinstance(said, str) else " ".join(said or []))
+    return [w for w in _TOPIC_WORDS if w in b and w.replace(" ", "") not in heard]
+
+
 def bridge_issues_s5(o: dict, *, leader_texts: list[str], next_q: str, avoid_frames: list[str]) -> list[str]:
     """(P26-10 1·5·6) 5점 척도의 넘어가는 턴에서 다시 쓰게 할 것 — crit_word(끝난 이야기에 건넨 한마디·넘김말에 든 기준 낱말, 질문은 사전 질문에 없는 낱말일 때만) ·
     state_talk(무엇이 확인됐고 남았는지를 드러낸 말) · broken_end(한마디의 깨진 끝맺음) · bridge_frame(이미 다 쓴 틀)."""
@@ -449,6 +472,17 @@ def bridge_issues_s5(o: dict, *, leader_texts: list[str], next_q: str, avoid_fra
             out.append("bridge_settle")
         if _BRIDGE_WHY_END_RE.search(_b):
             out.append("bridge_why")
+        if bridge_topic(bridge, list(leader_texts or []) + [next_q or ""]):
+            out.append("bridge_topic")      # (P26-13 6) 넘김말에 역량 이름이나 그에 가까운 말
+    # (P26-13 1·2·6) 높임 어긋남 · 리더를 규정하는 한마디 · 값 매김 · 하지 않은 일을 '직접'
+    if C.hon_other(f"{closing} {bridge}"):
+        out.append("hon_other")
+    if closing and C.recv_define(closing):
+        out.append("recv_define")
+    if closing and C.s5_verdict(closing):
+        out.append("recv_eval")
+    if closing and "recv_subj" not in out and C.recv_direct(closing, _last):
+        out.append("recv_subj")
     return out
 
 
@@ -484,30 +518,75 @@ _S5_BRIDGE_NOTES = {
     "bridge_long": "bridge 가 길었다. 열 어절 이하의 한 문장으로 쓴다.",
     "bridge_settle": "bridge 가 방금 이야기에서 무엇을 어디까지 들었는지를 정리했다. 그런 말 없이, 다음 물음이 무엇에 관한 것인지만 짧게 알린다.",
     "bridge_why": "bridge 가 왜 묻는지를 풀이하다 끝났다. 까닭을 대지 말고, 다음 물음이 무엇에 관한 것인지만 짧게 알리거나 bridge 를 비운다.",
-    "recv_subj": "closing 이 팀원이나 상대가 한 일을 리더가 한 일처럼 받았다. 리더 본인이 한 일 한 가지만 받는다.",
+    "recv_subj": ("closing 이 팀원이나 상대가 한 일을 리더가 한 일처럼 받았다. 그 일을 한 사람을 주어로 두고 높임 없이 맺거나, "
+                  "누가 했는지를 밝히지 않고 그 일이 주어인 꼴로 맺는다."),
+    # (P26-13)
+    "hon_other": "closing 이나 bridge 가 리더가 아닌 것(사물이나 방식, 팀, 팀원)이 주어인 말에 높임을 붙였다. 높임은 리더가 한 일에만 붙인다.",
+    "recv_define": "closing 이 리더가 어떤 사람인지, 어떤 팀인지를 규정했다. 규정하지 않고 리더가 한 일 한 가지를 받는다.",
+    "recv_eval": "closing 이 값을 매겼다. 평가하지 않고 리더가 한 일 한 가지를 그대로 받는다.",
+    "bridge_topic": ("bridge 가 다음 물음을 역량이나 주제의 이름으로 불렀다. 이름으로 부르지 않고 [다음에 물을 것]이 묻는 장면을 일상의 말로 풀어서 가리키거나, "
+                     "bridge 를 비운다."),
     "recv_first": "closing 이 리더가 자신을 가리킨 말을 그대로 옮겼다. 그 말 없이 리더가 한 일 한 가지를 받는다.",
     "recv_caus": "closing 이 리더가 말하지 않은 사실(남에게 시켰다, 하게 했다)을 얹었다. 리더가 말한 그대로만 받는다.",
 }
 
 
-def _bridge_finish(o: dict, issues: list[str], meta: dict, s5_leader: list[str] | None = None, next_q: str = "") -> str:
+# (2026-12-11 P26-13 6) 앞 절이 붙어 60자를 넘는 여는 질문 — 앞 절을 질문 앞에 붙이지 않고 넘김말 자리의 한 문장으로 옮긴다(p2612h: 앞 절이 붙은 여는 질문이 60자를 넘었다).
+#   넘김말(모델이 쓴 것)은 그 문장으로 바뀐다. 60자 안이면 종전대로 질문 앞에 붙인다.
+Q_LEAD_SENTENCES = {
+    "formal": ("앞에서 들려주신 일 말고 다른 일을 하나 듣고 싶습니다.", "이미 말씀하신 일과는 다른 장면을 듣고 싶습니다.",
+               "앞서 나온 이야기 말고 다른 일을 듣고 싶습니다.", "지금까지 들려주신 일 외에 다른 일을 듣고 싶습니다."),
+    "polite": ("앞에서 들려주신 일 말고 다른 일을 하나 듣고 싶어요.", "이미 말씀하신 일과는 다른 장면을 듣고 싶어요.",
+               "앞서 나온 이야기 말고 다른 일을 듣고 싶어요.", "지금까지 들려주신 일 외에 다른 일을 듣고 싶어요."),
+}
+
+
+def lead_sentence(lead: str | None, persona_name: str | None) -> str:
+    """앞 절(Q_LEADS)의 문장꼴 — 넘김말 자리에 놓는다. 모르는 절이면 빈 문자열."""
+    lead = (lead or "").strip()
+    return Q_LEAD_SENTENCES[_reg(persona_name)][Q_LEADS.index(lead)] if lead in Q_LEADS else ""
+
+
+def lead_moves(lead: str | None, question: str | None) -> bool:
+    """5점 척도에서 앞 절을 붙인 여는 질문이 60자를 넘는가 — 넘으면 앞 절을 넘김말 문장으로 옮긴다."""
+    return bool(C.s5_on() and (lead or "").strip() in Q_LEADS and C.q_long(with_lead(lead, question)))
+
+
+def lead_open(lead: str | None, question: str | None, persona_name: str | None) -> str:
+    """앞 절과 여는 질문 — 60자 안이면 질문 앞에 붙이고, 넘으면 앞 절의 문장꼴을 질문 앞 문장으로 놓는다(넘어가는 턴을 쓰지 못한 턴의 사전 질문에 쓴다)."""
+    if lead_moves(lead, question):
+        return f"{lead_sentence(lead, persona_name)} {(question or '').strip()}".strip()
+    return with_lead(lead, question)
+
+
+def _bridge_finish(o: dict, issues: list[str], meta: dict, s5_leader: list[str] | None = None, next_q: str = "",
+                   persona_name: str | None = None) -> str:
     """s5_leader — (P26-10) 5점 척도일 때 방금 끝난 이야기의 리더 답들(None 이면 종전 그대로). 다시 쓴 뒤에도 남은 기준 낱말·점검 상태·깨진 끝맺음은
     그것이 든 토막(한마디·넘김말)을 떼고, 다 쓴 틀로 쓴 넘김말도 뗀다. 질문에 남은 것은 기록 left 에 둔다."""
     closing, bridge, q = o.get("closing", ""), o.get("bridge", ""), o.get("question", "")
-    q = with_lead(meta.get("q_lead"), q)      # (P26-9) 다른 일을 청하는 앞 절 — 없으면 종전 그대로
+    _moved = s5_leader is not None and lead_moves(meta.get("q_lead"), q)      # (P26-13 6) 앞 절을 붙이면 60자를 넘는다 — 넘김말 문장으로 옮긴다
+    q = q if _moved else with_lead(meta.get("q_lead"), q)      # (P26-9) 다른 일을 청하는 앞 절 — 없으면 종전 그대로
     left = list(issues or [])
     if s5_leader is not None:
         _hit = lambda t: bool(t) and bool(C.crit_words(t, s5_leader) or C.state_talk(t))      # noqa: E731
         _said = list(s5_leader) + [next_q or ""]
-        _subj = [x for x in ("recv_first", "recv_caus", "recv_subj") if x in left]      # (P26-12 2) 다시 쓴 뒤에도 남은 1인칭·얹은 사동·주어 어긋남 — 한마디를 뗀다
+        _subj = [x for x in ("recv_first", "recv_caus", "recv_subj", "recv_define") if x in left]      # (P26-12 2) 다시 쓴 뒤에도 남은 1인칭·얹은 사동·주어 어긋남 · (P26-13) 규정 — 한마디를 뗀다
+        if "hon_other" in left and closing and C.hon_other(closing):
+            _subj.append("hon_other")
         if closing and (_hit(closing) or C.broken_end(closing) or C.mark_leak(closing, _said) or _subj):
             meta["closing_drop_s5"] = "+".join(_subj) or 1
             closing = ""
-        _bshape = [x for x in ("bridge_clause", "bridge_long", "bridge_settle", "bridge_why") if x in left]      # (P26-12 3) 남은 넘김말의 꼴·정산·풀이 — 넘김말을 뗀다
+        _bshape = [x for x in ("bridge_clause", "bridge_long", "bridge_settle", "bridge_why", "bridge_topic") if x in left]      # (P26-12 3) 남은 넘김말의 꼴·정산·풀이 · (P26-13) 역량 이름 — 넘김말을 뗀다
+        if "hon_other" in left and bridge and C.hon_other(bridge):
+            _bshape.append("hon_other")
         if bridge and (_hit(bridge) or "bridge_frame" in left or C.broken_end(bridge) or C.mark_leak(bridge, _said) or _bshape):
             meta["bridge_drop_s5"] = "+".join(_bshape) or 1
             bridge = ""
-        left = [x for x in left if x not in ("recv_first", "recv_caus", "recv_subj", "bridge_clause", "bridge_long", "bridge_settle", "bridge_why")]
+        if _moved:
+            bridge = lead_sentence(meta.get("q_lead"), persona_name)      # 모델이 쓴 넘김말 자리에 앞 절의 문장꼴
+            meta["q_lead_moved"] = 1
+        left = [x for x in left if x not in ("recv_first", "recv_caus", "recv_subj", "recv_define", "hon_other", "bridge_clause", "bridge_long", "bridge_settle",
+                                             "bridge_why", "bridge_topic")]
         if C.mark_leak(q, _said):
             q = C.strip_marks(q)      # (P26-11 1) 질문에 남은 표지는 뗀다 — 그래도 남으면 기록 left 에 둔다
             meta["mark_strip"] = 1
@@ -760,7 +839,9 @@ def final_thanks(chapter: str | None, persona_name: str | None, idx: int | None 
     name = (COMPETENCY_FRAMEWORK.get(chapter or "") or {}).get("name")
     if not name:
         return FINAL_THANKS_FALLBACK[_reg(persona_name)]
-    return rows[(area_index(chapter) if idx is None else idx) % len(rows)].format(name=name)
+    out = rows[(area_index(chapter) if idx is None else idx) % len(rows)].format(name=name)
+    # (P26-13 6) 5점 척도 — '충분히 들었습니다'는 들은 것을 재는 말이다. '잘 들었습니다'로 쓴다
+    return out.replace("충분히 들었", "잘 들었") if C.s5_on() else out
 
 
 FINAL_RECV_FALLBACK = {"formal": "말씀 잘 들었습니다.", "polite": "말씀 잘 들었어요."}
@@ -803,6 +884,9 @@ _FINAL_REASK_RE = re.compile(
     r"|다시\s*(?:한\s*번\s*)?(?:말씀해|들려|이야기해|얘기해|설명해)\s*주")
 
 
+FINAL_Q_SHORT_LINE = "  · 질문은 한 번 듣고 알아들을 길이의 한 문장으로 쓴다. 쉰 자 안팎으로, 꾸미는 절을 겹치지 않는다.\n"
+
+
 async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tuple[str, str]], fallback_q: str, asked_qs: list[str] | None,
                            sub_names: list[str], persona_name: str | None, trace: list | None = None, meta: dict | None = None,
                            heard: list[tuple[str, str]] | None = None, last: bool = False) -> tuple[str, str]:
@@ -827,6 +911,7 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
                 "- question: 하나만 가볍게 더 묻는 질문. [더 확인할 것]에 견주어, 지금까지의 대화에서 아직 드러나지 않은 리더 본인의 행동을 묻는다. 물음은 하나.\n"
                 "  · 앞에서 이미 물어 답을 들은 것은 다시 묻지 않는다. 앞에서 들은 일을 가리키며 그 대목을 더 말해 달라고 되묻지 않는다.\n"
                 "  · 리더가 새로 떠올려 답할 수 있게, 앞의 이야기를 가리키는 말 없이 묻는다.\n"
+                + (FINAL_Q_SHORT_LINE if C.s5_on() else "") +      # (P26-13 5) 5점 척도 — 질문은 60자 안의 한 문장
                 "(direction 앞에는 이 영역의 이야기를 잘 들었다는 정해진 말이, 질문 앞에는 하나만 더 묻겠다는 정해진 말이 들어간다 — 쓰지 않는다.)\n\n"
                 f"[더 확인할 것 — 코치만 보는 자료, 이름은 말하지 않는다]\n"
                 + (f"  확인할 행동: {cue}\n" if cue else "") + f"{lv or sub_name}\n\n"
@@ -857,7 +942,8 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
             if trace is not None:
                 trace.append(["coach_s1:final", "/".join(f"{k}:{v}" for k, v in bad.items() if v), f"{d} | {qq}"[:300]])
             how = "fallback:" + "/".join(f"{k}:{v}" for k, v in bad.items() if v)
-            note = " ".join(dict.fromkeys(NOTES.get(x) or C.RETRY_NOTES.get(x, "") for x in bad.values() if x))
+            note = " ".join(dict.fromkeys(NOTES.get(x) or C.RETRY_NOTES.get(x, "") or (C.S5_NOTES.get(x, "") if C.s5_on() else "")
+                                          for x in bad.values() if x))      # (P26-13 5) 60자 메모는 5점 척도의 것
     elif skip:
         how = skip
     head = " ".join(x for x in (thanks, direction) if x)
@@ -878,6 +964,8 @@ def final_question_why(q: str, persona_name: str | None, leader_texts: list[str]
         return "sub_name"
     if C.self_sense(q):
         return "self"
+    if C.s5_on() and C.q_long(q):
+        return "q_long"      # (P26-13 5) '하나만 더' 질문에도 60자 검사
     return "reask" if _FINAL_REASK_RE.search(q) else None      # (P24-4 2) 앞 이야기의 같은 대목을 되묻는 꼴
 
 

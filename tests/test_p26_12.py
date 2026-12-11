@@ -300,8 +300,10 @@ def test_p2612_bridge_question_is_the_dictionary_sentence(monkeypatch):
     assert how == "llm" and text == f"본부 목표를 화면에 띄워 두셨군요. 이번에는 팀원 한 사람에 관한 일입니다. {NEXT_Q}"
     assert meta["question"] == NEXT_Q and meta["q_chars"] == len(NEXT_Q) == meta["q_chars_all"] and "q_long" not in meta and "rewrite" not in meta
     # 앞 절(다른 일을 청하는 절)은 길이 검사에 넣지 않고 따로 적는다
+    # (P26-13 6) 앞 절을 붙이면 60자를 넘는 질문 — 앞 절은 넘김말 자리의 한 문장으로 옮겨 가고 질문은 사전 문안 그대로다
     text, how, meta, llm = _bridge([good], q_lead=C1.Q_LEADS[0])
-    assert text.endswith(f"{C1.Q_LEADS[0]} {NEXT_Q}") and meta["q_chars"] == len(NEXT_Q) and meta["q_chars_all"] == len(NEXT_Q) + len(C1.Q_LEADS[0]) + 1
+    assert text == f"본부 목표를 화면에 띄워 두셨군요. {C1.Q_LEAD_SENTENCES['formal'][0]} {NEXT_Q}" and meta["q_lead_moved"] == 1
+    assert meta["q_chars"] == len(NEXT_Q) == meta["q_chars_all"] and meta["question"] == NEXT_Q
     # 사전 문안에 든 낱말(하위역량 이름 · 연결 문구)은 질문 검사에 걸지 않는다
     assert C1.bridge_issues({"closing": "", "bridge": "", "question": "그 숫자로 팀을 어떻게 이끄셨습니까?"}, leader_last="", prior_recv=[], sub_names=[],
                             persona_name="Jessica", leader_texts=[], q_fixed=True) == []

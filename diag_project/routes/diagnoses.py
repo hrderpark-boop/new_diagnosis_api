@@ -1445,6 +1445,16 @@ async def _submit_message_phase3a(
             _tm["closed"] = f"{ep.get('kind', 'episode')}{ep.get('idx')}:{status}"
             _tm["closed_turns"] = int(ep.get("leader_turns") or 0)
 
+        def _then_result_fill(ep_t: dict) -> None:
+            """(2026-12-11 P26-13 4) '그 뒤' 답만 있는 짧은 사례가 '사례 없음'으로 닫히지 않게 — 칸이 하나도 차지 않았는데 리더가 '그 뒤' 질문에
+            지금 하고 있는 모습을 말했으면 그 문장을 결과 칸의 근거로 적는다(5점 척도에서만. 없다·모른다·그 한 번뿐이라는 답은 그대로 사례 없음)."""
+            if not _cv2.s5_on() or _bei.filled_slots(ep_t):
+                return
+            _q_t = _cv2.then_result(ep_t, _bei_user_text)
+            if _q_t:
+                ep_t["slots"] = {**(ep_t.get("slots") or {}), "result": {"status": "filled", "quote": _q_t}}
+                _tm["then_result"] = 1
+
         def _next_after_close() -> None:
             nonlocal _bei_ep, instruction_used, _store, current_target_sub
             plan = _bei.plan_after_episode(_store, chapter, _all_subs_b)
@@ -1458,7 +1468,10 @@ async def _submit_message_phase3a(
                 _no_room_f = _bei.bei_turns(_store, chapter) >= _bei.chapter_budget(chapter) + 1
                 if _no_room_f:
                     _tm["final_ask_skip"] = "budget"
-                _wk_f = None if _no_room_f else _bei.weakest_sub(_store, chapter, _all_subs_b)
+                # (P26-13 5) 5점 척도 — 강한 근거가 이미 잡힌 하위역량은 고르지 않는다(모두 잡혔으면 묻지 않고 닫는다)
+                _wk_f = None if _no_room_f else _bei.weakest_sub(_store, chapter, _all_subs_b, skip_strong=_cv2.s5_on())
+                if not _no_room_f and not _wk_f and _cv2.s5_on():
+                    _tm["final_ask_skip"] = "all_strong"
                 if _wk_f:
                     _store, _ep_f = _bei.open_final_ask(_store, chapter, _wk_f, _fsk_b(chapter, _wk_f))
                     _ep_f["opened_at"] = len(_ch_msgs_b)
@@ -1845,6 +1858,7 @@ async def _submit_message_phase3a(
                     # (2026-12-01 P18) 같은 일을 다시 꺼낸 사례 — 지금 하위역량의 눈으로 질문 하나를 했고 그 답을 들었다. 깊은 사례 자리였어도 여기서 닫는다
                     #   (리더 턴이 둘뿐이라 깊은 사례로 세지 않는다 — 다음 하위역량에서 깊은 사례를 다시 연다). 매핑은 한다(새 근거를 찾으려고 물었다).
                     _ep["promote_end"] = "repeat"
+                    _then_result_fill(_ep)      # (P26-13 4)
                     await _close_and_map(_ep, "sweep_done" if _bei.filled_slots(_ep) else "no_case")
                     _next_after_close()
                 elif _v2_on and _ep.get("wrap_asked"):
@@ -1875,6 +1889,7 @@ async def _submit_message_phase3a(
                             _bei_ep = _ep; instruction_used = "SWEEP_FOLLOWUP"; _tm["bei"] = "short_tail"
                         else:
                             _ep["promote_end"] = "short"
+                            _then_result_fill(_ep)      # (P26-13 4)
                             await _close_and_map(_ep, "sweep_done" if _bei.filled_slots(_ep) else "no_case")
                             _next_after_close()
                     else:
@@ -2696,7 +2711,8 @@ async def _submit_message_phase3a(
     if _tm.get("q_lead") and not _s1_text and _bei_anchor_text:
         # (P26-9) 넘어가는 턴을 쓰지 못해 사전 질문이 나가는 턴 — 앞 절을 그 질문 앞에 붙인다
         from diag_project.services import coach_s1 as _cs1_ql
-        _bei_anchor_text = _cs1_ql.with_lead(str(_tm["q_lead"]), str(_bei_anchor_text))
+        # (P26-13 6) 앞 절을 붙이면 60자를 넘는 질문은 앞 절을 질문 앞의 한 문장으로 놓는다(5점 척도 — 꺼져 있으면 앞 절 자체가 없다)
+        _bei_anchor_text = _cs1_ql.lead_open(str(_tm["q_lead"]), str(_bei_anchor_text), (state.get("coach_persona") or {}).get("name"))
     _tp.set_stage(str(session.id), "polishing")
 
     # 8. 제어 태그 처리 (감사 위험 #4 해결)
