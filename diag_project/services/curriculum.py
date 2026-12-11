@@ -88,7 +88,7 @@ def build_curriculum(details_list: Iterable[Dict[str, Any]],
     per_person = [p for p in per_person if p]
     n = len(per_person)
     base = {
-        "n_reports": n, "min_reports": MIN_REPORTS, "tracks": course_pool.tracks(),
+        "n_reports": n, "min_reports": MIN_REPORTS, "tracks": course_pool.tracks(scale5),      # (P26-7) 5점 척도 집계는 5점 척도용 트랙 표시
         "rules": {"focus_top": FOCUS_TOP, "focus_max_avg": FOCUS_MAX_AVG, "required_ratio": REQUIRED_RATIO,
                   "elective_ratio": ELECTIVE_RATIO, "strength_min_n": STRENGTH_MIN_N, "strength_ratio": STRENGTH_RATIO},
     }

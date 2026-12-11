@@ -15,6 +15,7 @@ import logging
 from diag_project.data.course_matrix import (
     CATEGORY_LABELS,
     TRACK_META,
+    TRACK_META_S5,
     get_track_course,
 )
 from diag_project.data.competencies import COMPETENCY_FRAMEWORK
@@ -110,7 +111,46 @@ def _half_on() -> bool:
 
 # ── (2026-12-10 P26-6) 5점 척도의 트랙 연결(사용자 결정) ─────────────────────────────────────────
 #   1.0~1.5 → A · 2.0~3.5 → B(기준을 만들어 팀에 정착) · 4.0~4.5 → C(팀 밖으로 넓히고 운영) · 5.0 → D. 강점 과정 조건은 4.0 이상.
-#   과정 자료(과정 이름·부제)와 카드 문장('현재 Lv.○ 수준에서 Lv.○ …')은 고치지 않았다 — 새 단계와 어긋나는 곳은 검토 대상 목록으로만 보고한다.
+#   과정 자료(과정 이름·부제)는 고치지 않았다 — 사용자의 교육 설계 검토 대상.
+# (2026-12-11 P26-7, 사용자 결정) 5점 척도 리포트의 카드 문장 — 옛 리포트와 스위치가 꺼진 경로의 문장은 글자까지 그대로다.
+#   · 성장 카드: 목표 단계 = 현재 단계 + 1. "현재 Lv.3 수준에서 Lv.4(팀 정착)(으)로 …" / "도달 목표(Lv.4 팀 정착): {단계 공통 문장}"
+#     (과정 부제는 '수료 후 기대 행동' 줄에만 둔다 — 카드의 subtitle 칸).
+#   · 강점 카드(4.0·4.5, C 트랙): "이미 팀에 정착한 강점입니다. 이제 이 방식을 팀 밖(다른 팀·부서)에서도 쓰도록 넓힐 때입니다." / "넓히기 과제: {C 과정 부제}" / 목표 단계 5.
+#     5.0(D 트랙)은 종전 문구(멘토·스폰서, 전수) 그대로.
+#   · 자기관리 셋과 신뢰형성·동기부여·공감의 강점 카드: 목표 '긍정적 영향' · "이 실천에서 비롯된 변화가 팀이나 주변 여러 사람에게 이어지게 할 때입니다."
+#   · 머리말: "이미 강점인 역량을 팀 밖으로 넓힐 기회".
+SECTION_INTRO_S5 = (
+    "리더님의 진단 데이터를 심층 분석하여, 지금보다 한 단계 더 도약할 수 있는 "
+    "성장 과제와, 이미 강점인 역량을 팀 밖으로 넓힐 기회를 도출하였습니다. "
+    "아래 과정을 통해 다음 레벨의 리더십으로 나아가시기 바랍니다."
+)
+# 단계 공통 문장(사용자가 정한 문구) — 성장 카드의 '도달 목표' 줄
+STAGE_GOAL_S5 = {
+    2: "기본 행동을 스스로 수행함",
+    3: "기준이나 방식을 직접 만들어 적용함",
+    4: "직접 만든 기준·방식을 팀이 받아들여 쓰게 함",
+    5: "그 방식을 팀 밖으로 넓혀 조직의 제도가 되게 함",
+}
+# 이름표가 체계적 실천 / 긍정적 영향인 여섯(자기관리 셋·신뢰형성·동기부여·공감)의 Lv.4·5 — 위 문장의 '팀이 받아들여 씀'·'조직의 제도'가 맞지 않아
+#   기준 표(data/scale5.py)의 4.0·5.0 서술에서 옮겨 적었다(사용자 문구 아님 — 보고 대상).
+STAGE_GOAL_S5_OWN = {
+    4: "실천하는 방식을 구체적으로 세우고 정해진 주기로 이어 감",
+    5: "그 실천에서 비롯된 변화가 팀이나 주변 여러 사람에게 이어짐",
+}
+OWN_STRENGTH_TARGET_S5 = "긍정적 영향"
+
+
+def _is_own_s5(sub_name: str) -> bool:
+    """5점 척도에서 이름표가 Lv.4 체계적 실천 / Lv.5 긍정적 영향인 하위역량(자기관리 셋·신뢰형성·동기부여·공감)."""
+    from diag_project.data.scale5 import SUB_TYPES
+    return SUB_TYPES.get(sub_name or "") in ("self", "best")
+
+
+def _stage_name_s5(sub_name: str, level: int) -> str:
+    """단계의 이름(이름표에서 'Lv.n ' 을 뗀 것) — 예: 4 → '팀 정착', 자기관리 4 → '체계적 실천'."""
+    from diag_project.services.report_scale import sub_label
+    label = sub_label(sub_name, float(level)) or ""
+    return label.split(" ", 1)[1] if " " in label else label
 STRENGTH_MIN_SCORE_S5 = 4.0
 STRENGTH_MAX_S5 = 3
 STRENGTH_EMPTY_NOTE_S5 = "지금은 성장 과제에 집중할 때입니다. 다음 진단에서 4.0 이상이 확인되면 강점 과정이 함께 제안됩니다."
@@ -181,13 +221,52 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
     comp_key, sub_name = item["comp_key"], item["sub_name"]
     course = get_track_course(comp_key, sub_name, track) or {}
     category = CATEGORY_LABELS.get(comp_key, comp_key)
-    meta = TRACK_META.get(track, {})
+    meta = (TRACK_META_S5 if scale5 else TRACK_META).get(track, {})      # (P26-7) 5점 척도 리포트는 5점 척도용 트랙 자료(학습 형식은 같다)
     citation = _pick_citation(item["evidence"], used_citations)
+    own_s5 = scale5 and _is_own_s5(sub_name)
 
     # (2026-12-03 P23-2·3) 자기관리 역량의 강점 — 조직의 멘토·스폰서로 전수하라는 문구와 목표 수준 '전수·확산'을 쓰지 않는다
     #   (자기관리의 가장 높은 수준은 본인의 계획·습관이 체계적으로 세워져 실천되는 것 — 사용자 결정). 중간 점수 경로에서만. 과정 자료(이름·부제)는 그대로.
     self_scope = is_strength and comp_key == "self_management" and (_half_on() or scale5)      # (P26-6) 5점 척도에서도 같다
-    if self_scope:
+    target_out = None
+    if scale5 and is_strength and own_s5:
+        # (P26-7) 자기관리 셋과 신뢰형성·동기부여·공감의 강점 — 목표는 '긍정적 영향'
+        self_scope = True
+        target_out = OWN_STRENGTH_TARGET_S5
+        overview = (
+            f"'{sub_name}'은(는) 이미 리더님의 대표 강점입니다. 이 실천에서 비롯된 "
+            "변화가 팀이나 주변 여러 사람에게 이어지게 할 때입니다."
+        )
+        bullets = [
+            f"과정에서 다루는 것: {course.get('subtitle', '')}",
+            f"제안 형식: {meta.get('format', '')} — {meta.get('format_desc', '')}",
+        ]
+    elif scale5 and is_strength and track == "C":
+        # (P26-7) 4.0·4.5 의 강점 — 이미 팀에 정착, 다음은 팀 밖으로 넓히기(목표 단계 5)
+        target_out = 5
+        overview = (
+            f"'{sub_name}'은(는) 이미 팀에 정착한 강점입니다. 이제 이 방식을 "
+            "팀 밖(다른 팀·부서)에서도 쓰도록 넓힐 때입니다."
+        )
+        bullets = [
+            f"넓히기 과제: {course.get('subtitle', '')}",
+            f"제안 형식: {meta.get('format', '')} — {meta.get('format_desc', '')}",
+        ]
+    elif scale5 and not is_strength:
+        # (P26-7) 성장 카드 — 목표 단계 = 현재 단계 + 1, 도달 목표는 단계 공통 문장(과정 부제는 '수료 후 기대 행동' 줄에만)
+        target = min(5, int(item["level"]) + 1)
+        target_out = target
+        t_name = _stage_name_s5(sub_name, target)
+        goal = (STAGE_GOAL_S5_OWN.get(target) if own_s5 else None) or STAGE_GOAL_S5.get(target, "")
+        overview = (
+            f"현재 Lv.{item['level']} 수준에서 Lv.{target}({t_name})(으)로 한 단계 "
+            f"도약하면, '{sub_name}'의 리더십 임팩트가 크게 확장됩니다."
+        )
+        bullets = [
+            f"도달 목표(Lv.{target} {t_name}): {goal}",
+            f"학습 형식: {meta.get('format', '')} — {meta.get('format_desc', '')}",
+        ]
+    elif self_scope:
         overview = (
             f"'{sub_name}'은(는) 이미 리더님의 대표 강점입니다. 지금의 계획과 "
             "습관을 지키면서, 점검하는 항목을 넓혀 갈 때입니다."
@@ -228,7 +307,7 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
         "sub_competency": sub_name,
         "score": round(item["score"], 1),
         "level": item["level"],
-        "target_level": "체계적 실천" if self_scope else meta.get("target_level"),
+        "target_level": target_out if target_out is not None else ("체계적 실천" if self_scope else meta.get("target_level")),
         "course": course.get("course", f"{sub_name} 과정"),
         "subtitle": course.get("subtitle", ""),
         "vod_url": course.get("vod_url", ""),
@@ -333,7 +412,7 @@ async def build_course_recommendation(
         logger.warning("⚠️ 추천 카드 본문 중복 발견 — 콘텐츠 다양화 필요: %s",
                        [c["sub_competency"] for c in _cards])
 
-    result = {"intro": SECTION_INTRO, "growth": growth}
+    result = {"intro": SECTION_INTRO_S5 if scale5 else SECTION_INTRO, "growth": growth}      # (P26-7) 5점 척도 리포트의 머리말
     if strength_entry:
         result["strength"] = strength_entry
     if _half:

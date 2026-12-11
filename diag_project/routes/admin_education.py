@@ -299,10 +299,14 @@ async def education_catalog(
             subs.append({"name": sub_name, "courses": courses})
         comps.append({"key": ck, "name": _NAMES[ck], "subs": subs})
 
+    # (P26-7) 새 척도 집계(스위치 켜짐)에서는 5점 척도용 트랙 자료 — 표시(level_text)가 함께 실린다. 꺼져 있으면 종전 그대로
+    from diag_project.data.course_matrix import track_meta
+    from diag_project.services.report_scale import aggregate_scale
     tracks = [{
         "track": t, "from_level": m.get("diagnosed_level"), "to_level": m.get("target_level"),
         "format": m.get("format"), "format_desc": m.get("format_desc"),
-    } for t, m in TRACK_META.items()]
+        **({"level_text": m["level_text"]} if m.get("level_text") else {}),
+    } for t, m in track_meta(bool(aggregate_scale())).items()]
     return {"tracks": tracks, "competencies": comps, "completed": len(reports), "cohort_min": COHORT_MIN, **_scale_meta(reports)}
 
 
@@ -427,7 +431,7 @@ async def export_curriculum(
     cell.fill, cell.font, cell.alignment = fill(MID), Font(bold=True, color="FFFFFF", size=12), center
     for i, t in enumerate(tracks):
         m = tmeta.get(t, {})
-        lv = f"Lv.{m.get('from_level')}→{m.get('to_level')}" if m.get("from_level") else ""
+        lv = m.get("level_text") or (f"Lv.{m.get('from_level')}→{m.get('to_level')}" if m.get("from_level") else "")      # (P26-7) 5점 척도 집계는 새 표시
         cell = ws.cell(row=hr2, column=3 + i, value=f"{t} · {tname[t]}  {lv}\n{m.get('format') or ''}")
         cell.fill, cell.font, cell.alignment, cell.border = fill(SOFT), Font(bold=True, color=NAVY, size=10), center, box
     ws.row_dimensions[hr1].height = 26
@@ -442,7 +446,7 @@ async def export_curriculum(
         start = r
         for row in rows:
             dist = row["dist"]
-            sub_cell = ws.cell(row=r, column=2, value=f"{row['sub']}\n측정 {row['measured']}명 · Lv1 {dist['1']} · Lv2 {dist['2']} · Lv3 {dist['3']} · Lv4 {dist['4']}")
+            sub_cell = ws.cell(row=r, column=2, value=f"{row['sub']}\n측정 {row['measured']}명 · Lv1 {dist['1']} · Lv2 {dist['2']} · Lv3 {dist['3']} · Lv4 {dist['4']}" + (f" · Lv5 {dist['5']}" if "5" in dist else ""))      # (P26-7) 5점 척도 집계에는 Lv5 칸이 있다
             sub_cell.fill, sub_cell.font, sub_cell.border = fill("FAFBFC"), Font(bold=True, size=10, color="0F172A"), box
             sub_cell.alignment = Alignment(vertical="center", wrap_text=True, indent=1)
             by_track = {i["track"]: i for i in row["items"]}

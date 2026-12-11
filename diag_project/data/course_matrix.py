@@ -61,6 +61,22 @@ TRACK_META = {
 }
 
 
+# (2026-12-11 P26-7, 사용자 결정) 5점 척도용 트랙 자료 — A Lv.1→2 · B Lv.2·3→4 · C Lv.4→5 · D Lv.5 전수·확산.
+#   5점 척도 리포트의 추천 카드와 새 척도 집계(관리자 체계도·개인별 화면·엑셀 머리)에만 쓴다. 학습 형식은 TRACK_META 와 같다.
+#   옛 리포트와 스위치가 꺼진 경로는 TRACK_META 를 그대로 쓴다. 과정 자료(과정 이름·부제 104개)는 고치지 않았다 — 교육 설계 검토 대상.
+TRACK_META_S5 = {
+    "A": {**TRACK_META["A"], "diagnosed_level": 1, "target_level": 2, "level_text": "Lv.1→2"},
+    "B": {**TRACK_META["B"], "diagnosed_level": "2·3", "target_level": 4, "level_text": "Lv.2·3→4"},
+    "C": {**TRACK_META["C"], "diagnosed_level": 4, "target_level": 5, "level_text": "Lv.4→5"},
+    "D": {**TRACK_META["D"], "diagnosed_level": 5, "target_level": "전수·확산", "level_text": "Lv.5 전수·확산"},
+}
+
+
+def track_meta(scale5: bool = False) -> dict:
+    """트랙 자료 — scale5 면 5점 척도용, 아니면 종전 것."""
+    return TRACK_META_S5 if scale5 else TRACK_META
+
+
 def _c(course: str, subtitle: str) -> dict:
     return {"course": course, "subtitle": subtitle}
 

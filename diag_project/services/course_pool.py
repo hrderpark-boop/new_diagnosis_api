@@ -5,7 +5,7 @@
 """
 from typing import Dict, List, Optional
 
-from diag_project.data.course_matrix import COURSE_CATALOG, TRACK_META
+from diag_project.data.course_matrix import COURSE_CATALOG, TRACK_META, track_meta
 
 
 def get_course(comp_key: str, sub_name: str, track: str) -> Optional[Dict[str, str]]:
@@ -23,6 +23,8 @@ def subs_of(comp_key: str) -> List[str]:
     return [sub for (k, sub) in COURSE_CATALOG.keys() if k == comp_key]
 
 
-def tracks() -> List[Dict[str, object]]:
+def tracks(scale5: bool = False) -> List[Dict[str, object]]:
+    """(P26-7) scale5 면 5점 척도용 트랙 자료 — 화면·엑셀 머리가 쓰는 표시(level_text)가 함께 실린다. 아니면 종전 그대로(칸도 종전 그대로)."""
     return [{"track": t, "from_level": m.get("diagnosed_level"), "to_level": m.get("target_level"),
-             "format": m.get("format")} for t, m in TRACK_META.items()]
+             "format": m.get("format"), **({"level_text": m["level_text"]} if m.get("level_text") else {})}
+            for t, m in track_meta(scale5).items()]
