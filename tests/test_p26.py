@@ -403,13 +403,16 @@ def test_p26_coverage_carries_scale(monkeypatch):
     assert '_cov["scale"] = 5' in src and 'elif _half_level_on():\n            _cov["half_level"] = True' in src
 
 
-def test_p26_dialogue_and_course_modules_do_not_read_the_switch():
-    """대화 쪽은 아직 손대지 않았다(③ 단계) — FM_SCALE5 를 보지 않는다. (P26-6) 추천 교육·교육 집계는 ② 표시 단계에서 척도를 보게 됐다."""
+def test_p26_dialogue_haiku_path_does_not_read_the_switch():
+    """(P26-9 로 고침) ③ 대화 단계 1단계부터 Sonnet 경로(사례 중간·마무리 턴)는 FM_SCALE5 를 본다. Haiku 경로는 고치지 않았다 — 스위치를 보지 않는다.
+    종전 이름: test_p26_dialogue_and_course_modules_do_not_read_the_switch(대화 쪽 전체가 스위치를 보지 않는다는 확인이었다)."""
     import inspect
     from diag_project.services import coach_v2
-    for mod in (coach_v2,):
-        src = inspect.getsource(mod)
-        assert "scale5" not in src and "FM_SCALE5" not in src and "marks_on" not in src, mod.__name__
+    for fn in (coach_v2.build_system, coach_v2.build_user, coach_v2.render, coach_v2.level_block, coach_v2.tail_levels_block, coach_v2.spread_plan,
+               coach_v2._plan_line, coach_v2.best_in_scope):
+        src = inspect.getsource(fn)
+        assert "scale5" not in src and "s5_on" not in src and "FM_SCALE5" not in src and "marks_on" not in src, fn.__name__
+    assert "getenv(\"FM_SCALE5\")" not in inspect.getsource(coach_v2)      # 스위치는 scoring.scale5_on 한 곳으로만 읽는다(coach_v2.s5_on)
 
 
 # ── (2026-12-10 P26-2) 판정 반영 — 기준 문장 s5-v2 와 규칙 6·9·10·12 ────────────────────────────────

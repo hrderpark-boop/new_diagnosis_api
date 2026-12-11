@@ -146,6 +146,11 @@ class Leader:
             self._no_case_open = ep is None and bool(target_sub) and target_sub in (self.p.get("no_case_subs") or [])
             if ep is None:
                 return self._no_case_reply()
+            if reuse and self._LEAD_RE.search(coach_text or ""):
+                # (P26-9) 코치가 다른 일을 청했는데 이 하위역량으로 꺼낼 새 일이 없다 — 그 일뿐이라고 답한다(뒤의 꼬리 질문에는 그 일의 재료로 답한다)
+                self.said.add("context")
+                self.n_only = getattr(self, "n_only", 0) + 1
+                return str(self.p.get("only_reply") or self.ONLY_REPLY)
             if reuse:   # 이미 말한 사례 — 상황은 다시 말하지 않고 '아까 그 일에서' 한 행동을 말한다
                 self.said.add("context")
                 return await self._say("action", coach_text, reopening=True)
@@ -178,7 +183,14 @@ class Leader:
     _MATERIAL_LABELS = (("context", "때·자리"), ("action", "내가 직접 한 말·조치"), ("reaction", "다른 사람들이 보인 반응"), ("result", "그 뒤 달라진 것"),
                         ("criterion", "그렇게 정한 까닭·기준"), ("reflection", "다시 한다면·배운 점"),
                         # (2026-11-24 P16-1 판정) 마무리 턴이 새 근거를 끌어내는지 보려고 넣은 재료 — 프로필에 있을 때만 준다
-                        ("team_use", "그 방식이 지금 팀에서 쓰이는 모습"), ("beyond_team", "팀 밖(다른 부서·전사)으로 이어졌는지"))
+                        ("team_use", "그 방식이 지금 팀에서 쓰이는 모습"), ("beyond_team", "팀 밖(다른 부서·전사)으로 이어졌는지"),
+                        # (2026-12-11 P26-9) 5점 척도용 프로필(*_s5.json)의 재료 — 물었을 때만 내놓는다(코치의 질문이 점수를 가르는지 보려는 것). 프로필에 있을 때만 준다
+                        ("origin", "그 기준·방식이 어디서 나왔는지(누가 어떻게 정했는지)"), ("again", "그 방식을 그 뒤에 또 쓴 일(누구에게·몇 번)"),
+                        ("dept_use", "팀 밖의 그 부서가 지금 그것을 쓰는 모습"), ("cadence", "그것을 언제 어떻게 하고 있는지"),
+                        ("record", "그렇게 해 온 기간·하고 나서 남겨 두는 것"), ("others_change", "그 뒤 주변 사람에게 생긴 변화"))
+    # (P26-9) 코치의 여는 질문에 '앞에서 들려주신 일 말고' 류의 앞 절이 붙었는데 꺼낼 새 일이 없을 때의 답(프로필 only_reply 로 바꿀 수 있다)
+    ONLY_REPLY = "그 일 말고는 딱히 없습니다. 그 일이 전부입니다."
+    _LEAD_RE = re.compile(r"(들려주신|말씀하신|나온)\s*(일|이야기)\s*(말고|외에|과는\s*다른)")
 
     async def _answer_matched(self, coach_text: str) -> str:
         from diag_project.llm_service import GeminiService

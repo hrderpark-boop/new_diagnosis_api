@@ -1334,8 +1334,14 @@ async def _submit_message_phase3a(
             _sub = _bei.pick_opener(_store, chapter, _all_subs_b) if kind == "episode" else _bei.sweep_target(_store, chapter, _all_subs_b)
             if not _sub:
                 return None
+            # (2026-12-11 P26-9) 여는 질문 앞 절 — 같은 영역에서 이미 들은 사례가 이 하위역량의 강한 근거로 잡혀 있을 때만(5점 척도 · Sonnet 경로).
+            #   영역당 두 번까지, 바로 앞 여는 질문에 썼으면 쓰지 않는다. 표시는 사례 원장에 적고, 절은 넘어가는 턴이 질문 앞에 붙인다.
+            from diag_project.services.scoring import scale5_on as _s5_on_o
+            _ot_o = _bei.other_than_mark(_store, chapter, _sub) if (_v2_on and _cv2.sonnet() and _s5_on_o()) else None
             _store, _ep_new = _bei.new_episode(_store, chapter, _sub, _fsk_b(chapter, _sub), kind=kind)
             _ep_new["opened_at"] = len(_ch_msgs_b)
+            if _ot_o:
+                _ep_new["other_than"] = _ot_o
             _mqp_o = dict(_store.get("michael_q_pending") or {}); _mqp_o.pop(chapter, None); _store["michael_q_pending"] = _mqp_o   # 사례 경계에서 대기 해제
             _store = _bei.update_episode(_store, chapter, _ep_new)
             _store = _bei.set_chapter_state(_store, chapter, _bei.STATE_EPISODE if kind == "episode" else _bei.STATE_SWEEP)
@@ -1729,6 +1735,18 @@ async def _submit_message_phase3a(
                         _last_model_r = max((i for i, m in enumerate(_ch_msgs_b) if (m.role == MessageRole.MODEL or m.role == "model")), default=None)
                         if _last_model_r is not None:
                             _ep["opened_at"] = _last_model_r
+                # (2026-12-11 P26-9) 앞 절('앞에서 들려주신 일 말고')을 붙여 물었는데 없다·그 일뿐이라는 답 — 다른 일을 다시 청하지 않고, 강한 근거로 잡혀 있던
+                #   앞의 그 일을 받아들인다(P18 과 같은 길: 지금 하위역량의 눈으로 질문 하나를 하고 그 답을 들은 뒤 닫는다). 같은 일을 다시 꺼낸 답은 위의 P18 경로 그대로.
+                _ot_r = _ep.get("other_than") if isinstance(_ep.get("other_than"), dict) else None
+                if (_v2_on and _ot_r and _opening_turn and _no_case and _ep.get("repeat_of") is None and not _repeat_ask_now
+                        and not _ep.get("repeat_asked") and not state.get("bei_anomaly_repeat") and _closed_r.get(_ot_r.get("tag"))):
+                    _no_case = False
+                    _ep["repeat_of"] = _ot_r.get("tag")
+                    _v2_prior["text"] = _closed_r.get(_ot_r.get("tag")) or ""
+                    _tm["repeat_accept"] = 1
+                    _tm["other_than"] = "only"
+                elif _ot_r and _opening_turn:
+                    _tm["other_than"] = "same" if _ep.get("repeat_of") is not None else ("none" if _no_case else "new")
                 # (2026-12-09 P25 A-6) 이 일에 대해 팀 밖 답을 이미 들었는가 — ① 이번 영역의 앞 사례를 다시 꺼낸 것이면 그 사례의 기록(또는 그 사례가 가리킨 기록)
                 #   ② 판정 호출이 다른 영역의 기록 후보를 같은 일로 골랐으면 그 기록(스텁·판정 실패 때는 같은 영역과 같은 낱말 기준). 사례 원장에 가리킴만 적는다.
                 if _v2_on and _opening_turn and not _no_case and not _repeat_ask_now:
@@ -2508,8 +2526,13 @@ async def _submit_message_phase3a(
                         _case_s1 = [("model" if (m.role == MessageRole.MODEL or m.role == "model") else "user", m.content or "") for m in _ch_msgs_b[-4:]]
                         if not _case_s1 or _case_s1[-1] != ("user", request.content or ""):
                             _case_s1.append(("user", _bei_user_text))
+                    # (P26-9) 이 사례에 앞 절 표시가 있으면 질문 앞에 붙인다(코드가 붙이는 고정 절 — 모델은 쓰지 않는다). 쓰지 못한 턴은 아래에서 사전 질문 앞에 붙인다
+                    _ot_s1 = _bei_ep.get("other_than") if isinstance(_bei_ep.get("other_than"), dict) else None
+                    _q_lead_s1 = _cs1.q_lead(int(_ot_s1.get("n") or 0)) if _ot_s1 else ""
+                    if _q_lead_s1:
+                        _tm["q_lead"] = _q_lead_s1
                     _s1_text, _how_s1 = await _cs1.render_bridge(
-                        llm, case=_case_s1, next_q=str(_bei_anchor_text), persona_name=_pn_s1, coach_said=_coach_s1,
+                        llm, case=_case_s1, next_q=str(_bei_anchor_text), persona_name=_pn_s1, coach_said=_coach_s1, q_lead=(_q_lead_s1 or None),
                         prior_opens=[q for q in (_open_q_s1(e) for e in _eps_s1) if q],
                         sub_names=list(state.get("all_subcompetencies") or []), trace=_call_drops, meta=_meta_s1,
                         # (P24-4 6) 이 영역의 앞선 넘어가는 턴들이 잇는 말을 시작한 낱말 — 한 틀로 몰리지 않게 넘긴다
@@ -2633,6 +2656,10 @@ async def _submit_message_phase3a(
         if instruction_used == "EPISODE_OPEN" and _opener_result:
             _bei_anchor_text, _op_mode = _opener_result
             _tm["opener"] = _op_mode
+    if _tm.get("q_lead") and not _s1_text and _bei_anchor_text:
+        # (P26-9) 넘어가는 턴을 쓰지 못해 사전 질문이 나가는 턴 — 앞 절을 그 질문 앞에 붙인다
+        from diag_project.services import coach_s1 as _cs1_ql
+        _bei_anchor_text = _cs1_ql.with_lead(str(_tm["q_lead"]), str(_bei_anchor_text))
     _tp.set_stage(str(session.id), "polishing")
 
     # 8. 제어 태그 처리 (감사 위험 #4 해결)
@@ -4815,6 +4842,9 @@ async def _submit_message_phase3a(
             "first_probe_who": _tm.get("first_probe_who"), "recv_keep_long": _tm.get("recv_keep_long"),
             # (P12e) same_judge '같은 사건' 판정(후보 표지·판정 결과) · reframe_fixed 재질문을 사전 문안으로 조립
             "same_judge": _tm.get("same_judge"), "reframe_fixed": _tm.get("reframe_fixed"), "close_clause_cut": _tm.get("close_clause_cut"),
+            # (P26-9) q_lead 여는 질문 앞에 붙인 절 · other_than 앞 절이 붙은 여는 질문의 답: only(그 일뿐 — 받아들임) | same(같은 일을 다시 꺼냄) | new(새 일) | none(사례 없음)
+            #   쓰인 턴에만 적는다(5점 척도가 꺼져 있으면 항목의 열쇠가 종전과 같다)
+            **({"q_lead": _tm.get("q_lead"), "other_than": _tm.get("other_than")} if (_tm.get("q_lead") or _tm.get("other_than")) else {}),
         })
         _gl_store["guard_log"] = _gl
         if _gl_store.get("llm_error_streak"):

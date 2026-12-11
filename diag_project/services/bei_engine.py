@@ -424,6 +424,26 @@ def covered_set(store: dict | None, chapter: str | None) -> set[str]:
     return set((((store or {}).get("covered") or {}).get(chapter or "", {}) or {}).keys())
 
 
+OTHER_THAN_AREA_MAX = 2      # (P26-9) 여는 질문 앞 절('앞에서 들려주신 일 말고') — 영역당 이 수까지
+
+
+def other_than_mark(store: dict | None, chapter: str | None, sub: str | None, *, area_max: int = OTHER_THAN_AREA_MAX) -> dict | None:
+    """(2026-12-11 P26-9) 이 하위역량의 여는 질문 앞에 '앞에서 들려주신 일 말고' 절을 붙일 것인가 — 붙이면 {tag, n}, 아니면 None.
+      · 같은 영역에서 이미 들은 사례가 이 하위역량의 강한 근거로 잡혀 있을 때만(covered — tag 는 그 가운데 가장 뒤의 사례)
+      · 영역당 area_max 번까지 · 바로 앞 여는 질문에 썼으면 쓰지 않는다
+      · n = 이 세션에서 앞 절을 이미 쓴 횟수(표현을 돌려 쓰는 순번 — 영역을 넘어 센다)
+    새 사례를 원장에 넣기 전에 부른다(순수 함수 — 원장을 바꾸지 않는다)."""
+    cov = ((((store or {}).get("covered") or {}).get(chapter or "", {}) or {}).get(sub or "") or [])
+    tags = [x.get("episode") for x in cov if isinstance(x, dict) and x.get("strength") == "strong" and x.get("episode") is not None]
+    if not tags:
+        return None
+    eps = episodes(store, chapter)
+    if sum(1 for e in eps if e.get("other_than")) >= int(area_max) or (eps and eps[-1].get("other_than")):
+        return None
+    n = sum(1 for ch_eps in ((store or {}).get("episodes") or {}).values() for e in (ch_eps or []) if isinstance(e, dict) and e.get("other_than"))
+    return {"tag": tags[-1], "n": n}
+
+
 def weak_map(store: dict | None, chapter: str | None) -> dict[str, list[int]]:
     return dict((((store or {}).get("weak") or {}).get(chapter or "", {}) or {}))
 

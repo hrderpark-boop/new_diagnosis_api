@@ -227,9 +227,12 @@ def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None) 
 
 async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, persona_name: str | None, coach_said: list[str] | None = None,
                         prior_opens: list[str] | None = None, sub_names: list[str] | None = None, trace: list | None = None,
-                        meta: dict | None = None, prior_leads: list[str] | None = None) -> tuple[str | None, str]:
-    """(넘어가는 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'stub' | 'miss:<사유>')."""
+                        meta: dict | None = None, prior_leads: list[str] | None = None, q_lead: str | None = None) -> tuple[str | None, str]:
+    """(넘어가는 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'stub' | 'miss:<사유>').
+    q_lead — (P26-9) 여는 질문 앞에 코드가 붙이는 고정 절(다른 일을 청하는 한 절 — Q_LEADS). 모델은 쓰지 않고, 검사에도 넣지 않는다. 없으면 종전과 같다."""
     meta = meta if meta is not None else {}
+    if q_lead:
+        meta["q_lead"] = q_lead
     skip = _usable(llm)
     if skip or not case or not (next_q or "").strip():
         return None, skip or "miss:no_material"
@@ -275,8 +278,26 @@ _NOTE_ALIAS = {"recv_long": "closing_long", "bridge_self": "self", "recv_self": 
 _CLOSING_DROP = ("recv_eval", "recv_other", "closing_shape", "recv_self", "recv_invent", "recv_neg")
 
 
+# (2026-12-11 P26-9) 여는 질문 앞 절 — 같은 영역에서 이미 들은 사례가 그 하위역량의 강한 근거로 잡혀 있을 때만 코드가 붙인다(턴이 늘지 않는다).
+#   12/9 실세션에서 지적된 '되풀이 멘트'가 되지 않게 네 가지를 세션 전체에서 차례로 돌려 쓴다. 말투와 무관한 절이라 코치마다 따로 두지 않는다.
+Q_LEADS = ("앞에서 들려주신 일 말고,", "이미 말씀하신 일과는 다른 장면으로,", "앞서 나온 이야기 말고 다른 일로,", "지금까지 들려주신 일 외에,")
+Q_LEAD_AREA_MAX = 2      # 영역당 두 번까지
+
+
+def q_lead(n: int) -> str:
+    """n — 이 세션에서 앞 절을 이미 쓴 횟수. 그다음 차례의 절."""
+    return Q_LEADS[int(n) % len(Q_LEADS)]
+
+
+def with_lead(lead: str | None, question: str | None) -> str:
+    """질문 앞에 절을 붙인다 — 절이 없으면 질문 그대로."""
+    q = (question or "").strip()
+    return f"{lead.strip()} {q}".strip() if (lead or "").strip() and q else q
+
+
 def _bridge_finish(o: dict, issues: list[str], meta: dict) -> str:
     closing, bridge, q = o.get("closing", ""), o.get("bridge", ""), o.get("question", "")
+    q = with_lead(meta.get("q_lead"), q)      # (P26-9) 다른 일을 청하는 앞 절 — 없으면 종전 그대로
     left = list(issues or [])
     if any(x in left for x in _CLOSING_DROP):
         meta["closing_drop"] = "+".join(x for x in left if x in _CLOSING_DROP)

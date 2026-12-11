@@ -1764,15 +1764,206 @@ def formal_alias(persona_name: str | None) -> str | None:
     return "Jessica" if (_formal_line(persona_name) and register_of(persona_name) != "formal") else persona_name
 
 
+# ── (2026-12-11 P26-9) ③ 대화 단계 1단계 — 5점 척도(FM_SCALE5=1)에서 코치가 보는 기준과 묻는 방향 ─────────────────────────────
+#   Sonnet 경로(사례 중간 턴·마무리 턴)에만 건다. 스위치가 꺼져 있으면 이 묶음의 어느 것도 쓰이지 않는다 — 지시문·입력이 글자까지 종전과 같다.
+#   Haiku 경로(build_system·build_user·render)는 고치지 않았다(운영은 Sonnet 경로).
+#   ① 입력의 [수준 기준] = 5점 척도 기준 표(data/scale5.py 의 그 하위역량 2.0~5.0 문장 + 유형), 조건 줄 둘은 5점 경계 문장, 짧은 사례 입력은 2.0~4.0 문장
+#   ② 확산 질문 자리에 '아래 단계부터 아직 드러나지 않은 첫 단계 하나를 묻는다' + 유형별 묻는 방향
+#        (가) 기준·방식이 어디서 나왔는지  (나) 그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지  (다) 그 부서가 지금 그것을 어떻게 쓰고 있는지
+#        (라) 언제 어떻게 하고 있는지 → 해 온 기간이나 남겨 두는 것  (마) 그 방식을 그 뒤에 또 쓴 일
+#      어느 단계가 이미 드러났는지는 코치(Sonnet)의 판단에 맡긴다(코드 판별을 더하지 않았다 — 2단계 보류).
+#   ③ 열린 꼴 — 공통 줄에 '예·아니오로 답이 끝나는 꼴로 묻지 않는다', 마무리 턴의 '확인 질문' → 무엇을·어떻게·누가·언제로 답하게 되는 질문.
+#      금지하는 끝맺음의 보기는 넣지 않았다(금지 예시도 베낀다 — CLAUDE.md).
+#   ④ 주기·기록을 묻는 줄의 대상 = 여섯(자기관리 셋 + 신뢰형성·동기부여·공감). 괄호의 낱말(계획·주기·기록)은 뺐다.
+#   새 검사·다시 쓰기 사유는 더하지 않았다.
+def s5_on() -> bool:
+    from diag_project.services.scoring import scale5_on
+    return scale5_on()
+
+
+def s5_type(sub_name: str | None) -> str:
+    """5점 척도 기준 표의 유형 열쇠(spread·repeat3·best·self·defn·exec·digital). 하위역량이 정해지지 않았거나 표에 없으면 'spread'."""
+    from diag_project.data.scale5 import SUB_TYPES
+    return SUB_TYPES.get(sub_name or "", "spread")
+
+
+def s5_six(sub_name: str | None) -> bool:
+    """주기·기록을 묻는 여섯 — 자기관리 셋(유형 self)과 신뢰형성·동기부여·공감(유형 best). 팀 밖 확산을 묻지 않는다."""
+    return bool(sub_name) and s5_type(sub_name) in ("self", "best")
+
+
+def s5_team_facing(sub_name: str | None) -> bool:
+    from diag_project.data.scale5 import TEAM_FACING_SUBS
+    return bool(sub_name) and sub_name in TEAM_FACING_SUBS
+
+
+_S5_COND_HEAD = "  - 리더가 실제로 한 구체 행동(때·상황·한 일)이어야 근거가 된다. 태도·일반론·그런 일이 없다는 답은 근거가 아니다."
+_S5_COND_TAIL = "  - 어느 수준이든 그 수준의 핵심 행동이 발화에 실제로 있어야 한다. 하나라도 빠지면 한 단계 아래로 본다."
+_S5_COND_OWN = "  - 2.5 와 3.0: 있던 기준을 따라 스스로 되풀이해 했으면 2.5. 위 3.0 문장의 기준이나 방식을 리더가 직접 만들어 실제로 적용했으면 3.0(한 번이어도 된다)."
+_S5_COND_TEAM = ("  - 3.5 와 4.0: 팀에 알리거나 설명·설득·점검한 데서 그치면 3.5. 팀이 그 방식을 받아들여 쓰게 된 것"
+                 "(팀이 그렇게 하기로 함, 회의·점검·업무가 그 방식으로 진행됨)이 발화에 있으면 4.0. 기간의 증거는 요구하지 않는다.")
+_S5_COND_BEYOND = ("  - 4.0 과 4.5: 4.5 는 다른 부서가 그 방식을 자기 업무에 계속 쓰게 됐거나 한두 부서의 공식 제도가 됐을 때만. "
+                   "결과를 알리거나 자료를 전달한 데서 그쳤으면, 공동 과업 한 건을 함께 한 것이면 4.0.")
+_S5_COND_45 = "  - 4.0 과 4.5: 위 4.5 문장에 적힌 것이 발화에 있을 때만 4.5."
+_S5_COND_MANY = "  - 3.0 과 3.5: 한 사람 또는 한 건에 적용했으면 3.0. 두 사람 이상 또는 두 번 이상 적용했거나 팀에 기준으로 알렸으면 3.5."
+_S5_COND_REPEAT = "  - 3.0 과 3.5: 위 3.0 문장의 행동이 한 번(한 사람·한 건)이면 3.0. 여러 번 또는 여러 상대에게 했거나 팀에 기준으로 알렸으면 3.5."
+_S5_COND_EXEC = ("  - 2.5 부터 4.0 까지는 장애에 어떻게 대응했고 목표를 달성했는지로 갈린다 — 장애에 대응한 일이 없으면 2.5, 직접 대응했으나 달성하지 못했으면 3.0, "
+                 "일정이나 범위를 조정해 달성했으면 3.5, 장애를 치우고 달성했으면 4.0.")
+_S5_COND_SIX = (
+    "  - 3.0 과 3.5: 한 번의 행동이면 3.0. 그 행동을 자기 방식으로 지금도 되풀이해 하고 있으면 3.5.",
+    "  - 3.5 와 4.0: 위 4.0 문장에 적힌 것이 리더의 발화에 있을 때만 4.0. 애쓰고 있다거나 이어 가고 있다는 말만 있으면 3.5.",
+    "  - 4.0 과 4.5: 4.0 을 채운 위에, 그 실천에서 비롯된 주변 사람의 변화가 발화에 있을 때만 4.5.",
+)
+
+
+def _s5_cond_lines(sub_name: str | None) -> list[str]:
+    """[수준을 가르는 조건]의 가운데 줄 — 유형별 5점 경계 문장(공통 틀은 data/scale5.py 머리말)."""
+    typ = s5_type(sub_name)
+    if typ in ("self", "best"):
+        return list(_S5_COND_SIX)
+    if typ == "exec":
+        return [_S5_COND_EXEC, _S5_COND_45]
+    if typ == "repeat3":
+        return [_S5_COND_REPEAT, _S5_COND_TEAM, _S5_COND_BEYOND]
+    if typ in ("defn", "digital"):
+        return [_S5_COND_OWN, _S5_COND_TEAM, _S5_COND_45]
+    return [_S5_COND_OWN] + ([_S5_COND_MANY] if s5_team_facing(sub_name) else []) + [_S5_COND_TEAM, _S5_COND_BEYOND]
+
+
+def _s5_subs(chapter: str, sub_name: str | None) -> list[str]:
+    from diag_project.data.competencies import COMPETENCY_FRAMEWORK
+    from diag_project.data.scale5 import CRITERIA
+    names = [v.get("name") for v in ((COMPETENCY_FRAMEWORK.get(chapter) or {}).get("indicators") or {}).values()]
+    return [n for n in ([sub_name] if sub_name in names else names) if n in CRITERIA]
+
+
+def level_block_s5(chapter: str, sub_name: str | None) -> str:
+    """(P26-9) 5점 척도의 수준 기준 — 그 하위역량의 2.0~5.0 문장과 유형(data/scale5.py), 수준을 가르는 조건(5점 경계 문장).
+    하위역량이 정해지지 않았으면 그 영역의 하위역량 전체."""
+    from diag_project.data.scale5 import CRITERIA, TYPE_LABELS
+    out: list[str] = []
+    for name in _s5_subs(chapter, sub_name):
+        out.append(f"[{name} — {TYPE_LABELS.get(s5_type(name), '')}]")
+        out += [f"  {p}: {t}" for p, t in CRITERIA[name].items() if float(p) >= 2.0]
+    out.append("[수준을 가르는 조건]")
+    out.append(_S5_COND_HEAD)
+    out += _s5_cond_lines(sub_name)
+    out.append(_S5_COND_TAIL)
+    return "\n".join(out)
+
+
+def tail_levels_block_s5(chapter: str | None, sub_name: str | None) -> str:
+    """(P26-9) 짧은 사례의 꼬리 질문 입력 — 그 하위역량의 2.0~4.0 문장. 하위역량이 정해지지 않았으면 빈 문자열(지시문 줄도 넣지 않는다)."""
+    from diag_project.data.scale5 import CRITERIA
+    if not sub_name or sub_name not in _s5_subs(chapter or "", sub_name):
+        return ""
+    rows = "\n".join(f"  {p}: {t}" for p, t in CRITERIA[sub_name].items() if 2.0 <= float(p) <= 4.0)
+    return f"[이 하위역량의 2.0~4.0 기준 — 코치만 보는 자료]\n{rows}\n\n"
+
+
+S5_NO_YN_LINE = "- 질문은 리더가 무엇을, 어떻게, 누가, 언제로 답하게 되는 꼴로 쓴다. 예·아니오로 답이 끝나는 꼴로 묻지 않는다.\n"
+_S5_COMMON_TAIL = "- 코치가 할 말만 쓴다."
+assert _S5_COMMON_TAIL in S_COMMON
+S_COMMON_S5 = S_COMMON.replace(_S5_COMMON_TAIL, S5_NO_YN_LINE + _S5_COMMON_TAIL)
+_S5_MID_OLD, _S5_MID_NEW = "그 방식이 팀에 남았는지", "그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지"
+_S5_WRAP_OLD = ("- 두 토막을 쓴다: 받는 말 한 문장, 이어서 확인 질문 한 문장.\n", "- 질문은 아직 확인되지 않은 것 하나를 짧게 묻는다. 물음은 하나다.\n")
+_S5_WRAP_NEW = ("- 두 토막을 쓴다: 받는 말 한 문장, 이어서 무엇을·어떻게·누가·언제로 답하게 되는 질문 한 문장.\n",
+                "- 질문은 아직 드러나지 않은 것 하나를 짧게 묻는다. 물음은 하나다. 예·아니오로 답이 끝나는 꼴로 쓰지 않는다.\n")
+assert _S5_MID_OLD in S_KIND["mid"] and all(x in S_KIND["wrap"] for x in _S5_WRAP_OLD)
+S_KIND_S5 = {
+    "mid": S_KIND["mid"].replace(_S5_MID_OLD, _S5_MID_NEW),
+    "wrap": S_KIND["wrap"].replace(_S5_WRAP_OLD[0], _S5_WRAP_NEW[0]).replace(_S5_WRAP_OLD[1], _S5_WRAP_NEW[1]),
+}
+# 짧은 사례의 꼬리 질문 — '리더 본인이 직접 한 말·행동을 묻는다'는 (나)(그 일 뒤에 팀이 어떻게 하고 있는지)와 부딪혀 뺐다. 반응을 묻지 않는다는 금지는 남긴다.
+S5_SHORT_TAIL_LINE = "- 이 꼬리 질문은 팀원이나 상대가 그때 어떻게 반응했는지, 어떻게 받아들였는지를 묻지 않는다.\n"
+# 같은 일을 다시 꺼냈거나 '그 일뿐'이라고 답했을 때 — 받아들이고, 지금 하위역량의 눈으로 아래의 묻는 방향 가운데 하나(P18 판정 유지 — 다른 일을 다시 청하지 않는다)
+S5_PRIOR_LINE = ("- 리더가 앞에서 이미 들려준 일을 다시 꺼냈거나, 그 일 말고는 없다고 답했다. 그 일을 그대로 받아들인다. "
+                 "이미 들은 내용을 되풀이해 간추리지 않는다. 다른 일을 들려 달라고 다시 청하지 않는다. "
+                 "물을 것은 지금 다루는 하위역량의 눈으로 본 그 일에서, 아래의 묻는 방향 가운데 아직 드러나지 않은 것 하나다.\n")
+# 아래 단계부터 — 확산 질문 자리의 머리 줄. 짧은 사례의 꼬리 질문은 그 턴 입력의 2.0~4.0 기준을 본다.
+S5_LADDER_LINE = ("- 리더 본인이 한 일이 드러난 뒤에 물을 것은 입력의 [수준 기준]으로 고른다. 낮은 단계부터 위로 차례로 견주어, "
+                  "리더의 답에서 아직 드러나지 않은 가장 아래 단계 하나를 찾고 그것이 답에서 드러나게 묻는다. 그 위 단계의 것은 이번에 묻지 않는다.\n")
+S5_TAIL_LEVELS_LINE = ("- 입력의 [이 하위역량의 2.0~4.0 기준]을 낮은 단계부터 위로 차례로 견주어, 리더의 답에서 아직 드러나지 않은 가장 아래 단계 하나가 "
+                       "답에서 드러나게 묻는다. 그 위 단계의 것은 이번에 묻지 않는다. 특정한 행동을 했는지를 묻지 않고, 그 대목을 어떻게 했는지를 묻는다.\n")
+S5_WORDS_LINE = "- 기준에 적힌 낱말을 질문에 옮겨 쓰지 않는다. 리더가 쓴 말과 일상의 말로 묻는다.\n"
+# 묻는 방향 — 유형별로 한 줄(대상이 있을 때만 들어간다)
+_S5_GA = "리더가 따른 기준이나 방식이 어디서 나왔는지(누가 어떻게 정했는지)가 드러나지 않았으면 그것을 묻는다 — 직접 만들었느냐고 묻지 않는다."
+_S5_NA = "그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지를 묻는다 — 팀의 것이 됐는지를 확인하는 꼴로 묻지 않는다."
+_S5_MA = "그 뒤에 또 쓴 일을 청한다 — 누구에게 몇 번인지가 답에서 드러나게 하되, 몇 번 했느냐고 세어 묻지 않는다."
+S5_DIR_SPREAD = f"- 묻는 방향: {_S5_GA} 그것이 드러났으면 {_S5_NA}\n"
+S5_DIR_TEAM_FACING = f"- 묻는 방향: {_S5_GA} 그것이 드러났으면 그 방식을 {_S5_MA} 그것도 드러났으면 {_S5_NA}\n"
+S5_DIR_REPEAT = f"- 묻는 방향: 리더가 한 그 행동을 {_S5_MA} 그것이 드러났으면 {_S5_NA}\n"
+S5_BEST_LINE = ("- 이 일에서는 팀 밖으로 이어졌는지를 묻지 않는다. 묻는 방향: 리더 본인이 지금도 이어 가는 방식이 드러나지 않았으면 그것을 언제 어떻게 하고 있는지를 묻는다. "
+                "언제 하는지가 드러났으면 그렇게 해 온 지 얼마나 됐는지나 하고 나서 남겨 두는 것을 묻는다. 특정한 행동을 했는지를 묻지 않는다.\n")
+# (다) 리더가 팀 밖으로 넓힌 일을 이미 말했다 — 옛 '넓힌 뒤 맡은 일' 자리를 대신한다
+S5_USE_LINE = ("- 리더가 이 방식을 팀 밖으로 넓힌 일은 이미 말했다. 팀 밖에 관해 물을 것은 그 부서가 지금 그것을 어떤 일에 어떻게 쓰고 있는지 하나다 — "
+               "아직 드러나지 않았을 때만 묻는다. 누가 넓혔는지는 다시 묻지 않는다.\n")
+S5_FREE_LINE = ("- 리더는 이 일의 방식이 팀 밖에서 쓰인다고 말하지 않았다. 다른 것을 이미 다 들었을 때에만 그 방식이 지금 어디에서 쓰이고 있는지를 물을 수 있다. "
+                "누가 넓혔는지나 그 뒤에 맡은 일은 그 물음에 묶지 않는다.\n")
+
+
+def spread_plan_s5(leader_texts: list[str] | None, sub_name: str | None, *, mode: str, beyond_n: int | None = None) -> str:
+    """(P26-9) 5점 척도에서 이 턴의 팀 밖(확산)을 어떻게 다룰지 —
+      'best'  여섯(자기관리 셋·신뢰형성·동기부여·공감) — 팀 밖을 묻지 않고 (라)
+      'own'   팀 밖에서도 쓰인다는 말은 있고 누가 넓혔는지가 없다 — 그 확산에서 본인이 직접 한 일(종전 줄)
+      'use'   누가 넓혔는지까지 나왔다 — (다) 그 부서가 지금 그것을 어떻게 쓰고 있는지
+      'free'  리더가 말하지 않았다 — 깊은 사례의 마무리 턴에서 영역당 FREE_BEYOND_MAX 번까지 '지금 어디에서 쓰이고 있는지'
+      'none'  리더가 말하지 않았다 — 묻지 않는다"""
+    if s5_six(sub_name):
+        return "best"
+    st = spread_state(leader_texts)
+    if st == "heard":
+        return "own"
+    if st == "known":
+        return "use"
+    if mode == "wrap" and beyond_n is not None and int(beyond_n) < FREE_BEYOND_MAX:
+        return "free"
+    return "none"
+
+
+def _s5_dir_line(sub_name: str | None, prior: bool) -> str:
+    typ = s5_type(sub_name)
+    if typ in ("self", "best", "exec"):
+        return ""      # 여섯은 S5_BEST_LINE 이 방향을 준다 · 실행력은 머리 줄만(단계가 장애 대응과 달성으로 갈린다)
+    if typ == "repeat3":
+        return S5_DIR_REPEAT
+    # 같은 일을 다시 꺼낸 턴의 질문은 (가)·(나)만 겨냥한다(P26-9 판정) — 또 쓴 일을 청하면 '다른 일을 청하지 않는다'와 부딪힌다
+    return S5_DIR_TEAM_FACING if (s5_team_facing(sub_name) and not prior) else S5_DIR_SPREAD
+
+
+def _plan_line_s5(plan: str, sub_name: str | None, *, tail_levels: bool = False, prior: bool = False) -> str:
+    """(P26-9) 확산 질문 자리 — [아래 단계부터 하나] + [기준 낱말을 옮기지 않는다] + [유형별 묻는 방향] + [팀 밖을 어떻게 다룰지]."""
+    spread = {"best": S5_BEST_LINE, "own": MID_OWN_LINE, "use": S5_USE_LINE, "free": S5_FREE_LINE, "none": SPREAD_NONE_LINE,
+              "prior": SPREAD_PRIOR_LINE}.get(plan, "")
+    return (S5_TAIL_LEVELS_LINE if tail_levels else S5_LADDER_LINE) + S5_WORDS_LINE + _s5_dir_line(sub_name, prior) + spread
+
+
+def build_system_s5(kind: str, persona_name: str | None, *, sub_name: str | None, can_close: bool, single_tail: bool, prior: bool,
+                    tail_levels: bool, plan: str, hard: bool) -> str:
+    """(P26-9) 5점 척도의 사례 중간·마무리 턴 지시문 — 뼈대(받는 말 + 질문, 닫음 표지, 합쇼체 줄, 말투)는 build_system_s 와 같다."""
+    from diag_project.services.persona_register import register_hint, register_of
+    tail = kind == "mid" and single_tail
+    body = (S_KIND_S5[kind].replace(_RECV_SLOT, RECV_HARD_LINES if hard else RECV_PLAIN_LINES) + (S_CLOSE_LINE if (kind == "mid" and can_close) else "")
+            + (SINGLE_TAIL_LINE + S5_SHORT_TAIL_LINE if tail else "")
+            + (S5_PRIOR_LINE if (kind == "mid" and prior) else "")
+            + _plan_line_s5(plan, sub_name, tail_levels=bool(tail and tail_levels), prior=bool(kind == "mid" and prior))
+            + ((FORMAL_RECV_LINE if hard else FORMAL_PLAIN_RECV_LINE) if register_of(persona_name) == "formal" else ""))
+    return S_COMMON_S5 + body + f"\n[말투] {register_hint(persona_name)} 리더를 부를 때는 '리더님'이라고만 한다."
+
+
 def build_system_s(kind: str, persona_name: str | None, *, can_close: bool = False, single_tail: bool = False, prior: bool = False,
                    tail_levels: bool = False, spread: bool = False, tail_spread: bool = False, spread_ops: str = "", plan: str | None = None,
-                   hard: bool = True) -> str:
+                   hard: bool = True, sub_name: str | None = None) -> str:
     """plan — (P22-A1) 이 턴에서 팀 밖(확산)을 어떻게 다룰지(spread_plan 의 결과). 넘기지 않으면 종전 표지(spread · tail_spread · spread_ops)에서 옮긴다.
+    sub_name — (P26-9) 5점 척도(FM_SCALE5=1)의 사례 중간·마무리 턴에서만 쓴다(유형별 묻는 방향). 꺼져 있으면 쓰이지 않는다.
     hard — (P25 A-3) 리더의 방금 답에 어려움·반대·압박·실패를 말한 대목이 있는가(hardship_said). 있으면 그 어려움에 반응하는 받는 말,
       없으면 답의 한 가지를 말하듯 받는 말로 지시한다(사례 중간·마무리 턴).
     P16-3 실험의 지시문 — kind 'mid' | 'wrap' | 'rapport' | 'align'. 닫음 표지를 쓰는 길은 사례 중간 턴에서 can_close 일 때만 열어 준다(P16-2 조건 그대로)."""
     from diag_project.services.persona_register import register_hint, register_of
     persona_name = formal_alias(persona_name)      # (P24-3 A-5) Lucas 도 합쇼체 기준으로
+    if kind in ("mid", "wrap") and s5_on():      # (P26-9) 5점 척도 — 꺼져 있으면 아래 종전 조립 그대로
+        return build_system_s5(kind, persona_name, sub_name=sub_name, can_close=can_close, single_tail=single_tail, prior=prior,
+                               tail_levels=tail_levels, plan=(plan if plan is not None else "none"), hard=hard)
     if plan is None:
         plan = _legacy_plan(kind, single_tail, spread, tail_spread, spread_ops)
     tail = kind == "mid" and single_tail
@@ -1801,7 +1992,7 @@ def build_user_s(kind: str, *, chapter: str | None = None, sub_name: str | None 
         return (
             f"[영역] {comp.get('name', chapter)} — {comp.get('description', '')}\n"
             f"[지금 다루는 하위역량] {sub_name or '(정해지지 않음 — 이 영역의 하위역량 전체를 참고)'}\n\n"
-            f"[수준 기준 — 코치만 보는 자료]\n{level_block(chapter or '', sub_name)}\n\n"
+            f"[수준 기준 — 코치만 보는 자료]\n{(level_block_s5 if s5_on() else level_block)(chapter or '', sub_name)}\n\n"      # (P26-9)
             + ((tail_levels or "") if kind == "mid" else "")
             + _prior_block(prior if kind == "mid" else None)
             + f"[지금 다루는 일의 대화 — 마지막 줄이 리더가 방금 한 답]\n{convo}\n\n"
@@ -1911,7 +2102,8 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
     # (P22-A1) 이 턴에서 팀 밖(확산)을 어떻게 다룰지 — 리더가 팀 밖에서도 쓰인다고 말한 사례에서만 묻는다(own: 본인이 한 일 · ops: 넓힌 뒤 맡은 일).
     #   말하지 않은 사례는 깊은 사례의 마무리 턴에서 영역당 한 번만 '이어졌는지'를 물을 수 있고(free — beyond_n 은 호출자가 원장에서 읽어 넘긴다),
     #   그 밖에는 팀 밖을 쓸 수 없는 물음으로 둔다(asked 에 넣는다 — 물으면 한 번 다시 쓰고, 마무리 턴은 그래도 물으면 내지 않는다).
-    plan = spread_plan(leader_texts, sub_name, mode=mode, beyond_n=beyond_n)
+    _s5 = s5_on()      # (P26-9) 5점 척도 — 팀 밖은 own(누가 넓혔는지) → use(그 부서가 지금 어떻게 쓰는지), 여섯은 best
+    plan = (spread_plan_s5 if _s5 else spread_plan)(leader_texts, sub_name, mode=mode, beyond_n=beyond_n)
     if spread_heard and plan != "best":
         plan = "prior"      # (P25 A-6) 앞선 대화에서 이미 들은 답을 그 일의 근거로 잇는다 — 팀 밖은 이 턴에서 고를 수 있는 물음이 아니다
         meta["spread_prior"] = 1
@@ -1923,15 +2115,18 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
     if _tail_ops:
         meta["tail_ops"] = 1
     levels = tail_levels_block(chapter, sub_name) if (single_tail and plan not in ("own", "ops", "best")) else ""      # (P19-1) 그 하위역량의 Lv.2·Lv.3 서술
-    if mode == "wrap" and plan in ("own", "ops"):
+    if _s5:
+        levels = tail_levels_block_s5(chapter, sub_name) if single_tail else ""      # (P26-9) 아래 단계부터 — 팀 밖을 말한 사례에도 2.0~4.0 기준을 준다
+    if mode == "wrap" and plan in ("own", "ops", "use"):
         meta["spread"] = 1
         asked = asked - {"beyond"}      # 이 사례에서 팀 밖을 이미 물었어도 이 물음은 낼 수 있다
-    elif plan not in ("own", "ops", "free"):
+    elif plan not in ("own", "ops", "use", "free"):
         asked = asked | {"beyond"}
     last_answer = leader_texts[-1] if leader_texts else ""
     hard = hardship_said(last_answer)      # (P25 A-3) 리더의 방금 답에 어려움을 말한 대목이 있는가 — 받는 말 지시가 갈린다
     meta["hard"] = 1 if hard else 0
-    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), tail_levels=bool(levels), plan=plan, hard=hard)
+    system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), tail_levels=bool(levels), plan=plan, hard=hard,
+                            sub_name=sub_name)
     notice = None      # (P24-3) 마무리 턴은 [받는 말] + [확인 질문] — 고정 알림 문구를 끼우지 않는다
     recvs = prior_recvs(coach_said)
     why, note, first = "empty", None, None
