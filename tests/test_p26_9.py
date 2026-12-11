@@ -163,7 +163,8 @@ def test_p269_system_lines(monkeypatch):
     assert "그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지 — 이 가운데" in mid and "그 방식이 팀에 남았는지" not in mid
     assert "확인 질문" not in wrap and "무엇을·어떻게·누가·언제로 답하게 되는 질문 한 문장" in wrap
     # 지금의 대화 규칙은 그대로 — 받는 말 + 질문, 코치 자신의 감각·감정 금지, 한 턴 한 물음, 닫음 표지
-    assert V.RECV_PLAIN_LINES in mid and V.RECV_HARD_LINES in wrap and V.ONE_ASK_LINE in mid and V.FORMAL_PLAIN_RECV_LINE in mid
+    # (P26-11 4·8) 5점 척도의 받는 말 지시는 길이·낱말 수를 좁히고 주어 줄을 더한 것(S5_RECV_*)
+    assert V.S5_RECV_PLAIN_LINES in mid and V.S5_RECV_HARD_LINES in wrap and V.ONE_ASK_LINE in mid and V.FORMAL_PLAIN_RECV_LINE in mid
     assert V.S_CLOSE_LINE in V.build_system_s("mid", "Ella", can_close=True, plan="none", sub_name="문제해결")
     # 짧은 사례의 꼬리 질문 — 2.0~4.0 기준을 아래 단계부터, 반응을 묻지 않는다는 금지는 남는다
     tail = V.build_system_s("mid", "Ella", single_tail=True, tail_levels=True, plan="none", sub_name="문제해결")
@@ -172,11 +173,11 @@ def test_p269_system_lines(monkeypatch):
     # 유형별 방향 — (가)→(나) · 팀원 상대 일곱은 (가)→(마)→(나) · 3.0 이 그 행동 한 번인 둘은 (마)→(나) · 실행력은 머리 줄만
     dir_of = lambda sub, **kw: V.build_system_s("mid", "Ella", plan="none", sub_name=sub, **kw)      # noqa: E731
     assert V.S5_DIR_TEAM_FACING in dir_of("권한위임") and V.S5_DIR_SPREAD not in dir_of("권한위임")
-    assert V.S5_DIR_REPEAT in dir_of("의사소통") and "어디서 나왔는지" not in dir_of("의사소통")
+    assert V.S5_DIR_REPEAT in dir_of("의사소통") and "어떻게 나오게 됐는지" not in dir_of("의사소통")
     assert "묻는 방향" not in dir_of("실행력") and V.S5_LADDER_LINE in dir_of("실행력")
     assert V.S5_DIR_SPREAD in dir_of("디지털 활용 능력") and V.S5_DIR_SPREAD in dir_of("전략적 사고")
     for line in (V.S5_DIR_SPREAD, V.S5_DIR_TEAM_FACING):
-        assert "어디서 나왔는지(누가 어떻게 정했는지)" in line and "직접 만들었느냐고 묻지 않는다" in line and "그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지" in line
+        assert "어떻게 나오게 됐는지" in line and "코치가 먼저 넣지 않는다" in line and "직접 만들었느냐고 묻지 않는다" in line and "그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지" in line
     assert "그 뒤에 또 쓴 일을 청한다" in V.S5_DIR_TEAM_FACING and "세어 묻지 않는다" in V.S5_DIR_TEAM_FACING
     # 같은 일을 다시 꺼낸 턴 — 받아들이고 (가)·(나)만(또 쓴 일을 청하지 않는다), 다른 일을 다시 청하지 않는다
     prior = dir_of("권한위임", single_tail=True, tail_levels=True, prior=True)

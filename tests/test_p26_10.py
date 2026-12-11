@@ -106,21 +106,24 @@ def test_p2610_system_lines_by_stage(monkeypatch):
     sub = "목표설정 및 공유"
     sy = lambda kind, **kw: V.build_system_s(kind, "Jessica", sub_name=sub, **kw)      # noqa: E731
     ctx = lambda stage, items=(), again=False: {"stage": stage, "items": list(items), "recv_again": again}      # noqa: E731
+    then_head = V.S5_THEN_LINES.split(V._S5_THEN_SLOT)[0]      # (P26-11 2) 갈래 줄은 턴마다 코드가 끼운다
     act = sy("mid", plan="none", hard=False, s5_ctx=ctx("act"))
-    assert V.S5_ACT_LINE in act and V._S5_MID_NEW not in act and V.S5_THEN_LINES not in act and V.S5_PICK_HEAD not in act
+    assert V.S5_ACT_LINE in act and V._S5_MID_NEW not in act and then_head not in act and V.S5_PICK_HEAD not in act
     then = sy("mid", plan="none", hard=False, s5_ctx=ctx("then"))
-    assert V.S5_THEN_LINES in then and "그다음에 물을 것" not in then and "먼저 물을 것은 리더 본인" not in then and V.S5_PICK_HEAD not in then
+    assert then_head in then and "그다음에 물을 것" not in then and "먼저 물을 것은 리더 본인" not in then and V.S5_PICK_HEAD not in then
     tail = sy("mid", single_tail=True, plan="none", hard=False, s5_ctx=ctx("then"))
-    assert V.S5_THEN_LINES in tail and V.SINGLE_TAIL_LINE in tail and V.S5_TAIL_LEVELS_LINE not in tail
+    assert then_head in tail and V.SINGLE_TAIL_LINE in tail and V.S5_TAIL_LEVELS_LINE not in tail
     wrap_then = sy("wrap", plan="none", hard=False, s5_ctx=ctx("then"))
-    assert V.S5_THEN_LINES in wrap_then and "아직 드러나지 않은 것 하나를 짧게" not in wrap_then
+    assert then_head in wrap_then and "아직 드러나지 않은 것 하나를 짧게" not in wrap_then
     items = V.s5_items(sub, "own", {"then"})
     lad = sy("mid", can_close=True, plan="own", hard=False, s5_ctx=ctx("ladder", items))
-    assert V.S5_PICK_HEAD in lad and V.S5_PICK_MARK in lad and V.S5_PICK_NONE_SAID in lad and V.S5_PICK_ELSE["close"] in lad
+    # (P26-11 1) 고른 것은 말 안의 표지가 아니라 출력의 다른 칸으로 받는다
+    assert V.S5_PICK_HEAD in lad and V.S5_SHOWN_LINE in lad and V.S5_PICK_NONE_SAID in lad and lad.endswith(V.S5_LADDER_OUT_HEAD + V.S5_LADDER_OUT_ELSE["close"])
+    assert "겨냥" not in lad and V.S_CLOSE_LINE not in lad
     assert "  1) " + V._S5_ITEM["a_origin"] in lad and "  4) " + V._S5_ITEM["a_own"] in lad and V.MID_OWN_LINE not in lad
     assert lad.index(V._S5_ITEM["a_origin"]) < lad.index(V._S5_ITEM["a_again"]) < lad.index(V._S5_ITEM["a_team"]) < lad.index(V._S5_ITEM["a_own"])
     lad2 = sy("mid", plan="own", hard=False, s5_ctx=ctx("ladder", V.s5_items(sub, "own", {"then", "a_own"})))
-    assert V.S5_SPREAD_ASKED_LINE in lad2 and V._S5_ITEM["a_own"] not in lad2 and V.S5_PICK_ELSE["act"] in lad2
+    assert V.S5_SPREAD_ASKED_LINE in lad2 and V._S5_ITEM["a_own"] not in lad2 and V.S5_LADDER_OUT_ELSE["act"] in lad2
     done = sy("wrap", plan="none", hard=False, s5_ctx=ctx("ladder", []))
     assert V.S5_ALL_ASKED_LINE in done and V.SPREAD_NONE_LINE in done and V.S5_PICK_HEAD not in done
     # 짧은 사례의 꼬리 질문(여는 답에 '그 뒤'가 있다) — P26-9 조립 + 팀 밖은 맨 끝에
@@ -132,7 +135,9 @@ def test_p2610_system_lines_by_stage(monkeypatch):
     again = sy("mid", plan="none", hard=False, s5_ctx=ctx("ladder", items, True))
     assert "어려움을 헤아리는 말을 이미 한 번 했다" in again and "말한 대목이 없다" not in again
     # 새로 넣은 줄에는 기준 낱말을 쓰지 않는다
-    new_lines = (V.S5_NO_STATE_LINE + V.S5_ACT_LINE + V.S5_THEN_LINES + V.S5_PICK_HEAD + V.S5_PICK_NONE_SAID + V.S5_PICK_MARK + "".join(V.S5_PICK_ELSE.values())
+    new_lines = (V.S5_NO_STATE_LINE + V.S5_ACT_LINE + V.S5_THEN_LINES + V.S5_PICK_HEAD + V.S5_PICK_NONE_SAID + V.S5_SHOWN_LINE + "".join(V.S5_PICK_ELSE.values())
+                 + V.S5_LADDER_OUT_HEAD + "".join(V.S5_LADDER_OUT_ELSE.values()) + "".join(t for _, t in V.S5_THEN_ANGLES) + V.S5_THEN_FRAME_FULL_LINE
+                 + V.S5_Q_SHORT_LINE + V.S5_RECV_SUBJECT_LINE + "".join(V.S5_PLAIN_NOTES.values()) + V.S5_RECV_ONLY_HEAD + C1._BRIDGE_WHY_S5 + C1._BRIDGE_Q_S5
                  + V.S5_ALL_ASKED_LINE + V.S5_SPREAD_ASKED_LINE + V.S5_SPREAD_LAST_LINE + "".join(V.S5_NOTES.values()) + C1._BRIDGE_SHAPES_LINE_S5)
     assert not [w for w in CRITERION_WORDS if w in new_lines]
 
@@ -186,7 +191,7 @@ def test_p2610_render_s_then_question_and_ledger(monkeypatch):
     llm = _FakeLLM(["초안을 먼저 써 오게 하셨군요. 그 순서는 요즘 어떻게 쓰고 계십니까?", "초안을 먼저 써 오게 하셨군요. 그 회의 뒤로 분기를 시작할 때는 어떻게 하고 계십니까?"])
     text, how, meta = _render(llm, mode="mid", case=two, then_qs=prev)
     assert how == "llm_retry" and meta["stage"] == "then" and meta["aim"] == "then" and meta["rewrite"] == "then_same" and text.endswith("하고 계십니까?")
-    assert V.S5_THEN_LINES in llm.calls[0]["system_instruction"] and "[앞의 다른 일에서 쓴 질문 — 같은 틀로 쓰지 않는다]\n- " + prev[0] in llm.calls[0]["prompt"]
+    assert V.S5_THEN_LINES.split(V._S5_THEN_SLOT)[0] in llm.calls[0]["system_instruction"] and "[앞의 다른 일에서 쓴 질문 — 같은 틀로 쓰지 않는다]\n- " + prev[0] in llm.calls[0]["prompt"]
     assert V.S5_NOTES["then_same"] in llm.calls[1]["prompt"]
     ep = {}
     V.note_asked(ep, text, meta)
@@ -264,13 +269,14 @@ def test_p2610_bridge_frames_are_limited(monkeypatch):
     cur = store["episodes"][ch][0]
     assert C1.frames_to_avoid(store, ch, cur) == ["…김에"]                               # 지금 여는 사례는 세지 않는다
     u = C1._bridge_user(CASE, "다음 질문입니까?", [], [], None, None, ["눈을 돌리다", "…김에"])
-    assert "[bridge 에 쓰지 않을 말] 눈을 돌리다 · …김에" in u and "나온 김에" not in u and "방향을 조금 틀어" not in u and C1._BRIDGE_SHAPES_LINE_S5 in u
+    # (P26-11 8) 다 쓴 틀은 이름이 아니라 실제로 걸리는 말로 알린다
+    assert "[bridge 에 쓰지 않을 말] " + C1.FRAME_WORDS["눈을 돌리다"] + " · …김에" in u and "나온 김에" not in u and "방향을 조금 틀어" not in u and C1._BRIDGE_SHAPES_LINE_S5 in u
     # 다 쓴 틀로 쓴 넘김말 — 다시 쓰고, 그래도 쓰면 넘김말을 뗀다. 기준 낱말이 든 넘김말·깨진 끝맺음의 한마디도 뗀다
     o = lambda b, c="회의 방식을 바꾸셨군요.": json.dumps({"closing": c, "bridge": b, "question": "최근에 팀원과 부딪힌 일이 있었습니까?"}, ensure_ascii=False)      # noqa: E731
     kw = dict(case=CASE, next_q="팀원과 부딪힌 일이 최근에 있었습니까?", persona_name="Jessica")
     llm, meta = _FakeLLM([o("회의에서 사람 쪽으로 눈을 돌려 보면,"), o("회의 이야기 다음은 사람 이야기입니다.")]), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=["눈을 돌리다"], **kw))
-    assert how == "llm_retry" and "눈을 돌려" not in text and meta["frames"] == [] and meta["rewrite"] == "bridge_frame" and "눈을 돌리다" in llm.calls[1]["prompt"]
+    assert how == "llm_retry" and "눈을 돌려" not in text and meta["frames"] == [] and meta["rewrite"] == "bridge_frame" and C1.FRAME_WORDS["눈을 돌리다"] in llm.calls[1]["prompt"]
     llm, meta = _FakeLLM([o("회의에서 사람 쪽으로 눈을 돌려 보면,")] * 2), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=["눈을 돌리다"], **kw))
     assert text == "회의 방식을 바꾸셨군요. 최근에 팀원과 부딪힌 일이 있었습니까?" and meta["bridge_drop_s5"] == 1 and "left" not in meta

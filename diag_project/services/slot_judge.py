@@ -205,7 +205,9 @@ async def map_episode(llm, *, transcript: list[tuple[str, str]], chapter_name: s
             conf = 0.0
         # strong 은 (판정 strong) ∧ (확신도 ≥ 0.8) ∧ (인용이 리더 원문에 있음) — 하나라도 빠지면 weak(SWEEP 대상)
         strong = str(lb.get("strength") or "").lower() == "strong" and conf >= MAP_STRONG_MIN_CONFIDENCE and quote_ok
-        clean.append({"sub": sub, "strength": "strong" if strong else "weak", "quote": quote if quote_ok else "", "confidence": round(conf, 2)})
+        # raw — 모델이 낸 원 판정(strong·weak 의 첫 글자). 호출자가 기록에만 쓴다(원장에는 sub·strength·quote 만 남는다 — bei_engine.close_episode)
+        clean.append({"sub": sub, "strength": "strong" if strong else "weak", "quote": quote if quote_ok else "", "confidence": round(conf, 2),
+                      "raw": str(lb.get("strength") or "").lower()[:1]})
     # 같은 하위역량이 여러 번 나오면 가장 강한 것 하나만(strong > weak, 확신도 높은 쪽)
     best: dict[str, dict] = {}
     for c in clean:

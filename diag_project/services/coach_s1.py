@@ -204,10 +204,33 @@ _BRIDGE_SHAPES_LINE_S5 = ("턴마다 같은 말머리, 같은 틀로 쓰지 않�
                           "입력에 [bridge 에 쓰지 않을 말]이 있으면 그 말이 든 틀로 쓰지 않는다. 마땅한 말이 없으면 bridge 는 빈 문자열로 둔다.\n")
 
 
+# (2026-12-11 P26-11 7·8) 5점 척도의 넘김말 지시 — 종전 줄의 '까닭이나 결을 한마디로 잇는다'에서 '결' 꼴이 나왔다(p2610: 결을 바꿔 · 결이 다르게 · 다른 결).
+#   그 낱말을 빼고, 넘김말은 무엇을 하겠다고 알리는 문장이 아니라 짧은 구절 하나로 쓰게 한다(p2610 다시 쓴 8턴 가운데 6턴이 다 쓴 틀 — 대부분 '…쪽으로 가 보겠습니다').
+_BRIDGE_WHY_OLD = "방금 이야기에서 다음 물음으로 넘어가는 까닭이나 결을 한마디로 잇는다. "
+_BRIDGE_WHY_S5 = ("방금 이야기에서 다음 물음으로 넘어가는 까닭을 짧은 구절 하나로 잇는다. 코치가 이제 무엇을 묻겠다, 어디로 넘어가겠다고 알리는 문장으로 쓰지 않는다. ")
+_BRIDGE_Q_OLD = "- question: [다음에 물을 것]의 뜻을 지키되 말을 바꿔 쓴다. 물음은 하나. 앞의 여는 질문들과 같은 문장 틀을 되풀이하지 않는다.\n"
+_BRIDGE_Q_S5 = ("- question: [다음에 물을 것]의 뜻을 지키되 말을 바꿔 쓴다. 물음은 하나. 한 번 듣고 알아들을 길이의 한 문장(쉰 자 안팎)으로 쓴다. "
+                "앞의 여는 질문들과 같은 문장 틀을 되풀이하지 않는다.\n")
+# 다 쓴 틀은 이름이 아니라 실제로 걸리는 말로 알린다(첫 호출부터)
+FRAME_WORDS = {
+    "눈을 돌리다": "눈을 돌려 · 눈길 · 시선", "물러나다·비켜 서다": "물러나 · 물러서 · 비켜 서 · 떨어져서",
+    "…쪽으로 가다·옮기다": "…쪽으로 가/넘어가/옮겨 · …(으)로 가 보면 · …(으)로 넘어가", "…김에": "…김에",
+    "결이 다른": "결(결이 다른 · 결을 바꿔 · 다른 결)", "방향을 틀다": "방향을 틀어/바꿔/돌려 · 화제를", "이번에는": "이번에는 · 이번엔",
+}
+
+
 def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None, avoid_frames=None) -> str:
     """avoid_frames — (P26-10 6) None 이면 종전 지시문 그대로. 목록(비어 있어도)이면 5점 척도의 지시문."""
     leads = [x for x in (prior_leads or []) if x]
     s5 = avoid_frames is not None
+    text = _bridge_user_base(case, next_q, prior_opens, prior_recv, note, leads, avoid_frames, s5)
+    if not s5:
+        return text
+    assert _BRIDGE_WHY_OLD in text and _BRIDGE_Q_OLD in text
+    return text.replace(_BRIDGE_WHY_OLD, _BRIDGE_WHY_S5).replace(_BRIDGE_Q_OLD, _BRIDGE_Q_S5)
+
+
+def _bridge_user_base(case, next_q, prior_opens, prior_recv, note, leads, avoid_frames, s5) -> str:
     return (
         f"[방금 끝난 이야기 — 마지막 줄이 리더의 마지막 답]\n{_convo(case)}\n\n"
         "[이번 턴] 한 이야기를 끝내고 다음 화제로 넘어가는 턴. 세 토막을 쓴다.\n"
@@ -230,7 +253,7 @@ def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None, 
         + ("[앞의 여는 질문들]\n" + "\n".join(f"- {x}" for x in prior_opens[-4:]) + "\n\n" if prior_opens else "")
         + C.recv_avoid_block(prior_recv).replace("[이번 받는 말에 쓰지 않을 꼴", "[closing 에 쓰지 않을 꼴")
         + (f"[앞의 넘어가는 턴이 bridge 를 시작한 말 — 이번에는 다른 말로 시작한다] {', '.join(dict.fromkeys(leads[-4:]))}\n\n" if leads else "")
-        + (f"[bridge 에 쓰지 않을 말] {' · '.join(avoid_frames)}\n\n" if avoid_frames else "")
+        + (f"[bridge 에 쓰지 않을 말] {' · '.join(FRAME_WORDS.get(f, f) for f in avoid_frames)}\n\n" if avoid_frames else "")
         + (f"[다시 쓰기] {note}\n\n" if note else "")
         + '출력: {"closing": "…", "bridge": "…", "question": "…"}'
     )
@@ -263,6 +286,13 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
             logger.warning("coach s1 bridge failed: %s", e)
             why = "error"
             continue
+        if avoid_frames is not None and attempt == 1 and o:
+            # (P26-11 1) 마지막 거름 — 다시 쓴 것에도 안쪽 표지(대괄호·번호·끝에 홀로 붙은 숫자)가 남았으면 떼고 본다(첫 번째는 걸어서 다시 쓰게 한다)
+            _said_m = list(leader_texts) + [next_q or ""]
+            for _k in ("closing", "bridge", "question"):
+                if o.get(_k) and C.mark_leak(o[_k], _said_m):
+                    o[_k] = C.strip_marks(o[_k])
+                    meta["mark_strip"] = 1
         if o.get("closing"):
             o["closing"] = _end_mark(o["closing"])      # (P25 A-2) 한마디는 합쇼체 코치도 '-군요/-네요' 그대로 둔다
         if o.get("bridge"):
@@ -319,7 +349,8 @@ BRIDGE_FRAMES: tuple[tuple[str, "re.Pattern"], ...] = (
     ("물러나다·비켜 서다", re.compile(r"물러나|물러서|비켜\s*서|떨어져서")),
     ("…쪽으로 가다·옮기다", re.compile(r"(?:쪽|편)으로\s*(?:가|넘어가|옮겨|옮기|건너가|나가|들어가)|(?:로|으로)\s*(?:가|넘어가|옮겨|건너가)\s*(?:보|서)")),
     ("…김에", re.compile(r"김에")),
-    ("결이 다른", re.compile(r"결이\s*다른|결을\s*달리|결이\s*조금")),
+    # (P26-11 7) '결' 꼴 전반 — 결을 바꿔 · 결이 다르게 · 다른 결 · 또 다른 결이니('해결이'·'결과'·'결정'·'연결'은 아니다)
+    ("결이 다른", re.compile(r"(?<![가-힣])결(?:이|을|은|로|도|입니다|[\s,.]|$)")),
     ("방향을 틀다", re.compile(r"방향을\s*(?:조금\s*)?(?:틀|바꿔|바꾸|돌려|돌리)|화제를")),
     ("이번에는", re.compile(r"이번에는|이번엔")),
 )
@@ -359,10 +390,12 @@ def bridge_issues_s5(o: dict, *, leader_texts: list[str], next_q: str, avoid_fra
         out.append("crit_word")
     if C.state_talk(f"{closing} {bridge}"):
         out.append("state_talk")
-    if C.broken_end(closing):
+    if C.broken_end(f"{closing} {bridge}"):
         out.append("broken_end")
     if any(f in (avoid_frames or []) for f in bridge_frames(bridge)):
         out.append("bridge_frame")
+    if any(C.mark_leak(x, list(leader_texts or []) + [next_q or ""]) for x in (closing, bridge, q) if x):
+        out.append("mark")      # (P26-11 1) 마지막 거름 — 대괄호 · '겨냥' · '번호' · 끝에 홀로 붙은 숫자
     return out
 
 
@@ -370,7 +403,8 @@ def _s5_note(issue: str, o: dict, leader_texts: list[str], avoid_frames: list[st
     if avoid_frames is None:
         return ""
     if issue == "bridge_frame":
-        return f"bridge 가 이미 쓴 틀({' · '.join(f for f in bridge_frames(o.get('bridge')) if f in avoid_frames)})로 쓰였다. 그 말 없이 다른 말로 잇거나 bridge 를 비운다."
+        return (f"bridge 가 이미 쓴 틀({' · '.join(FRAME_WORDS.get(f, f) for f in bridge_frames(o.get('bridge')) if f in avoid_frames)})로 쓰였다. "
+                "그 말 없이 짧은 구절로 잇거나 bridge 를 비운다.")
     if issue in C.S5_NOTES:
         return C.s5_note(issue, " ".join(str(o.get(k) or "") for k in ("closing", "bridge", "question")), leader_texts)
     return ""
@@ -384,13 +418,17 @@ def _bridge_finish(o: dict, issues: list[str], meta: dict, s5_leader: list[str] 
     left = list(issues or [])
     if s5_leader is not None:
         _hit = lambda t: bool(t) and bool(C.crit_words(t, s5_leader) or C.state_talk(t))      # noqa: E731
-        if closing and (_hit(closing) or C.broken_end(closing)):
+        _said = list(s5_leader) + [next_q or ""]
+        if closing and (_hit(closing) or C.broken_end(closing) or C.mark_leak(closing, _said)):
             meta["closing_drop_s5"] = 1
             closing = ""
-        if bridge and (_hit(bridge) or "bridge_frame" in left):
+        if bridge and (_hit(bridge) or "bridge_frame" in left or C.broken_end(bridge) or C.mark_leak(bridge, _said)):
             meta["bridge_drop_s5"] = 1
             bridge = ""
-        left = [x for x in left if x not in ("state_talk", "broken_end", "bridge_frame")
+        if C.mark_leak(q, _said):
+            q = C.strip_marks(q)      # (P26-11 1) 질문에 남은 표지는 뗀다 — 그래도 남으면 기록 left 에 둔다
+            meta["mark_strip"] = 1
+        left = [x for x in left if x not in ("state_talk", "broken_end", "bridge_frame") and not (x == "mark" and not C.mark_leak(q, _said))
                 and not (x == "crit_word" and not C.crit_words(str(o.get("question") or ""), list(s5_leader) + [next_q or ""]))]
         meta["frames"] = bridge_frames(bridge)
     if any(x in left for x in _CLOSING_DROP):

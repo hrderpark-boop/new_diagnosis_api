@@ -1289,12 +1289,13 @@ async def _submit_message_phase3a(
                 llm, mode=mode_v2, chapter=chapter, sub_name=ep_v2.get("opener_sub"), case=_ep_transcript(ep_v2),
                 coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
                 persona_name=(state.get("coach_persona") or {}).get("name"), trace=_call_drops, meta=_meta_v2,
-                asked=list(ep_v2.get("v2_asked") or []), can_close=can_close, single_tail=_single_v2, prior=_prior_v2,
+                asked=_cv2.asked_of(ep_v2), can_close=can_close, single_tail=_single_v2, prior=_prior_v2,      # (P26-11 3) 5점 척도 — 이미 드러난 것도 차례에서 뺀다
                 # (2026-12-01 P19-2) 이 영역에서 팀 밖을 물은 마무리 질문 수 — 확산에서 리더가 한 일을 묻는 줄은 영역당 횟수 안에서만 넣는다
                 beyond_n=sum(1 for _e_v2 in _bei.episodes(session.self_assessment_data or {}, chapter) if _e_v2.get("wrap_beyond")),
                 # (2026-12-09 P25 A-6) 같은 일에 대해 앞선 대화에서 팀 밖 답을 이미 들었다 — 다시 묻지 않는다
                 spread_heard=bool(ep_v2.get("spread_ref")),
-                then_qs=_cv2.session_then_qs(session.self_assessment_data))      # (P26-10) 앞의 사례들에서 쓴 '그 뒤' 질문 — 꺼져 있으면 빈 목록
+                then_qs=_cv2.session_then_qs(session.self_assessment_data),      # (P26-10) 앞의 사례들에서 쓴 '그 뒤' 질문 — 꺼져 있으면 빈 목록
+                then_area=_cv2.area_then_qs(session.self_assessment_data, chapter))      # (P26-11 2) 이 영역의 것 — '지금' 뼈대는 영역당 두 번까지
             _tm["v2_meta"] = {**_meta_v2, "how": _out_s[1]}
             return _out_s
         _out_v2 = await _cv2.render(
@@ -1322,9 +1323,10 @@ async def _submit_message_phase3a(
         _o_s = await _cv2.render_s(llm, mode="mid", chapter=chapter, sub_name=ep_s.get("opener_sub"), case=tr_s,
                                    coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
                                    persona_name=(state.get("coach_persona") or {}).get("name"), trace=_d_s, meta=_m_s,
-                                   asked=list(ep_s.get("v2_asked") or []), can_close=_cv2.can_close(ep_s),
+                                   asked=_cv2.asked_of(ep_s), can_close=_cv2.can_close(ep_s),      # (P26-11 3)
                                    spread_heard=bool(ep_s.get("spread_ref")),      # (P25 A-6)
-                                   then_qs=_cv2.session_then_qs(session.self_assessment_data))      # (P26-10)
+                                   then_qs=_cv2.session_then_qs(session.self_assessment_data),      # (P26-10)
+                                   then_area=_cv2.area_then_qs(session.self_assessment_data, chapter))      # (P26-11 2)
         return _o_s[0], _o_s[1], _m_s, _d_s, round(_time.perf_counter() - _t0_s, 2)
 
     if chapter and instruction_used in ("COMPETENCY_ALIGN", "EPISODE_PROBE"):
@@ -1433,6 +1435,9 @@ async def _submit_message_phase3a(
             if _closed:
                 _bei_closed.append(_closed)
                 _tm["mapped"] = [f"{x['sub']}:{x['strength'][0]}" for x in (_closed.get("labels") or [])]
+                if _cv2.s5_on():
+                    # (2026-12-11 P26-11 3) 약한 근거로 떨어진 까닭을 다음에 확인할 수 있게 — 매핑의 원 판정·확신도·인용 확인 결과(기록만, 원장·점수에는 쓰지 않는다)
+                    _tm["map_raw"] = [f"{x.get('sub')}:{x.get('raw', '-')}:{x.get('confidence', '-')}:{'q' if x.get('quote') else 'noq'}" for x in (labels or [])]
             _tm["closed"] = f"{ep.get('kind', 'episode')}{ep.get('idx')}:{status}"
             _tm["closed_turns"] = int(ep.get("leader_turns") or 0)
 
@@ -1515,6 +1520,8 @@ async def _submit_message_phase3a(
                 _skip_w = bool(_txt_w) or _how_w in ("skip:none_left", "miss:again", "miss:beyond", "close")      # (P16-4) close = 모델이 물을 것이 없다고 냄
                 if _skip_w:
                     _tm["v2_skip"] = "no_question" if _txt_w else _how_w.split(":", 1)[-1]
+                    if _cv2.s5_on():
+                        _cv2.note_shown(ep, _tm.get("v2_meta"))      # (P26-11 3) 마무리 턴이 차례의 것이 모두 드러났다고 적어 닫았다 — 원장에 적는다
                     ep["wrap_skip"] = 1
                     _store = _bei.update_episode(_store, chapter, ep)
                 else:
@@ -1555,6 +1562,14 @@ async def _submit_message_phase3a(
             if _how_m == "close":
                 ep["close_by"] = "model"
                 _tm["v2_close"] = "model"
+                _meta_cl = _tm.get("v2_meta") or {}
+                if _meta_cl.get("stage") == "ladder" and str(_meta_cl.get("close_reason") or "").startswith("shown:"):
+                    # (2026-12-11 P26-11 3) 5점 척도 — 차례의 것이 모두 드러났다고 모델이 적어 닫았다. 같은 것을 마무리 턴 호출로 한 번 더 묻지 않는다
+                    #   (p2610: 이 자리의 마무리 호출은 모두 [닫음]이었고, 가장 느린 두 턴이 이 호출이 낀 턴이었다). 드러난 것은 사례 원장에 적는다.
+                    _cv2.note_shown(ep, _meta_cl)
+                    ep["wrap_skip"] = 1
+                    _tm["v2_skip"] = "shown"
+                    _store = _bei.update_episode(_store, chapter, ep)
                 return "close"
             if not _txt_m:
                 _tm["v2"] = f"mid_fallback:{_how_m}"
@@ -4760,6 +4775,8 @@ async def _submit_message_phase3a(
             "bei": _tm.get("bei"), "episode": (_bei_ep or {}).get("idx"), "ep_kind": (_bei_ep or {}).get("kind"),
             "ep_turn": (_bei_ep or {}).get("leader_turns"), "slots_filled": _tm.get("slots_filled"), "slot_judge": _tm.get("slot_judge"),
             "closed": _tm.get("closed"), "closed_turns": _tm.get("closed_turns"), "mapped": _tm.get("mapped"), "target": current_target_sub,
+            # (P26-11 3) 5점 척도에서만 — 사례 매핑의 원 판정·확신도(하위역량:원 판정:확신도:인용 확인). 꺼져 있으면 열쇠 자체가 없다
+            **({"map_raw": _tm.get("map_raw")} if _tm.get("map_raw") else {}),
             "meta_echo": _tm.get("meta_echo"),
             # (2026-11-10 P9) close_side_cut 닫는 쪽 삭제 문장 수 · no_referent 대상 없는 질문 교정(regen/attached) · phrase_cap 입버릇 대체 · register_fix/left 말투 교정/잔존
             "close_side_cut": int(_tm.get("close_side_cut") or 0), "close_side_tail": int(_tm.get("close_side_tail") or 0), "no_referent": _tm.get("no_referent"),
