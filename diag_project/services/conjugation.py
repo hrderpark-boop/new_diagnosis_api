@@ -101,6 +101,34 @@ def bad_form(text: str | None) -> str | None:
     return None
 
 
+# ── (2026-12-11 P26-12 판정) 어미가 겹친 꼴 — 어미 순서 위반 묶음 ──────────────────────────────────────────────────────────────
+#   P26-10 시뮬의 '묶으셨시네요'에서 나온 제안(설계 문서 §88)을 구현한다. bad_form(변환 결과 검사 — 스위치가 꺼진 경로도 쓴다)과는 따로 둔다:
+#   이 검사는 5점 척도(FM_SCALE5=1) 경로의 코치 말에서만 부른다(coach_v2.ending_clash — 사례 안 턴·넘어가는 턴의 다시 쓰기, 나가는 자리의 마지막 거름).
+#     past_si   과거·추측 어미 뒤의 높임 '-시-'  (ㅆ받침 + 시 + 어미 · 겠 + 시)      묶으셨시네요 · 하겠시는
+#     end_dup   종결어미 겹침                                                        네요요 · 군요요 · 습니다요 · 니다다
+#     hon_dup   높임 겹침                                                            하시시는 · 셨셨 · 계시셨 ('모시셨'·'마시셨'은 어간이 '-시'로 끝나는 말이라 아니다)
+#     end_end   종결 뒤 종결                                                          습니다네요 · 군요네요 · 셨습니다군요
+#     geosi     '거시' 류                                                             하시는 거시네요 · 거십니까
+_CLASH_SSI_TAIL = ("네요", "군요", "지요", "죠", "는", "니", "면", "고", "어", "었", "겠", "던", "며", "다", "습")
+_CLASH_RE = re.compile(
+    r"(?P<past_si>겠시(?:네요|군요|지요|죠|는|니|면|고|었|던|며|ㅂ|습))"
+    r"|(?P<end_dup>(?:네요|군요|지요|어요|아요|해요|죠)요(?=[\s.?!,…~]|$)|니다(?:요|다)(?=[\s.?!,…~]|$)|니까까)"
+    r"|(?P<hon_dup>(?<=[가-힣])시시(?:네요|군요|는|었|겠|고(?=[\s,])|면(?=[\s,])|니(?=[\s,]))|셨셨|(?<![모마적드])시셨)"
+    r"|(?P<end_end>니다(?:네요|군요|지요|죠)|(?:군요|네요|지요)(?:네요|군요|지요|죠|입니다|습니다))"
+    r"|(?P<geosi>거시(?:네요|군요|지요|죠)|거십니[다까]|거신가요)")
+
+
+def ending_clash(text: str | None) -> str | None:
+    """어미가 겹친 꼴이 있으면 그 종류(past_si · end_dup · hon_dup · end_end · geosi), 없으면 None."""
+    t = text or ""
+    for m in re.finditer("시", t):
+        c, nxt = t[m.start() - 1:m.start()], t[m.end():m.end() + 2]
+        if c and is_hangul(c) and jong_of(c) == JONG_SS and any(nxt.startswith(x) for x in _CLASH_SSI_TAIL):
+            return "past_si"
+    m = _CLASH_RE.search(t)
+    return m.lastgroup if m else None
+
+
 def safe(original: str, converted: str) -> str:
     """변환 결과가 틀린 꼴이면(원문에는 없던 틀린 꼴) 원문을 그대로 둔다."""
     if converted == original:

@@ -177,7 +177,7 @@ def test_p269_system_lines(monkeypatch):
     assert "묻는 방향" not in dir_of("실행력") and V.S5_LADDER_LINE in dir_of("실행력")
     assert V.S5_DIR_SPREAD in dir_of("디지털 활용 능력") and V.S5_DIR_SPREAD in dir_of("전략적 사고")
     for line in (V.S5_DIR_SPREAD, V.S5_DIR_TEAM_FACING):
-        assert "어떻게 나오게 됐는지" in line and "코치가 먼저 넣지 않는다" in line and "직접 만들었느냐고 묻지 않는다" in line and "그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지" in line
+        assert "어떻게 나오게 됐는지" in line and V._S5_ORIGIN_OPEN in line and "그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지" in line      # (P26-12 판정) 열어서 묻는 것은 된다
     assert "그 뒤에 또 쓴 일을 청한다" in V.S5_DIR_TEAM_FACING and "세어 묻지 않는다" in V.S5_DIR_TEAM_FACING
     # 같은 일을 다시 꺼낸 턴 — 받아들이고 (가)·(나)만(또 쓴 일을 청하지 않는다), 다른 일을 다시 청하지 않는다
     prior = dir_of("권한위임", single_tail=True, tail_levels=True, prior=True)

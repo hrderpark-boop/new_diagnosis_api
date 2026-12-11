@@ -1208,6 +1208,10 @@ async def _submit_message_phase3a(
             _used_a[_key_a] = _used_a.get(_key_a, 0) + 1
         _cands_a = [_vq_a(_pn_a2, _raw_a, variant=_base_a + i) for i in range(_nv_a)]
         _tm["voiced"] = 1
+        if _cv2.s5_on() and _cv2.sonnet():
+            # (2026-12-11 P26-12 3) 5점 척도 — 여는 질문은 사전 문안 그대로 한 문장으로 나간다. 60자를 넘지 않는 끝맺음 변형을 먼저 고른다
+            #   (사전 문안은 어느 것이나 세 변형 가운데 60자 이하가 하나 이상 있다 — 없으면 종전 순서 그대로)
+            return min(enumerate(_cands_a), key=lambda x: (1 if _cv2.q_long(x[1]) else 0, _used_a.get(_tk_a(x[1]), 0), x[0]))[1]
         return min(enumerate(_cands_a), key=lambda x: (_used_a.get(_tk_a(x[1]), 0), x[0]))[1]
 
     def _reframe_question(sub: str | None) -> str:
@@ -1799,6 +1803,18 @@ async def _submit_message_phase3a(
                 _store = _bei.update_episode(_store, chapter, _ep)
                 _tm["slot_judge"] = "stub" if _jd.get("stub") else ("error" if _jd.get("error") else "ok")
                 _tm["slots_filled"] = len(_bei.filled_slots(_ep))
+                if _cv2.s5_on():
+                    # (2026-12-11 P26-12 6) 칸 판정의 원문을 남긴다 — 팀워크 사례가 '사례 없음'으로 닫힌 까닭을 보려는 기록(판정·흐름은 그대로).
+                    #   칸마다 '칸:상태 첫 글자:인용 확인(q 원문에 있음 · x 원문에 없음 · - 인용 없음)' + 판정이 함께 낸 표시 + 원문에 없던 인용의 앞머리
+                    _jt_raw = " ".join(t for r, t in _tr if r == "user")
+                    _js_raw = {k: v for k, v in (_jd.get("slots") or {}).items() if isinstance(v, dict)}
+                    _qm_raw = {k: ("-" if not str(v.get("quote") or "").strip() else ("q" if _bei.quote_in_text(str(v.get("quote")), _jt_raw) else "x"))
+                               for k, v in _js_raw.items()}
+                    _tm["slot_raw"] = {
+                        "slots": [f"{k}:{str(v.get('status') or '-')[:1]}:{_qm_raw[k]}" for k, v in _js_raw.items()],
+                        "flags": {k: _jd.get(k) for k in ("no_case", "incident", "switched", "specific") if _jd.get(k) is not None},
+                        "bad_quote": {k: str(v.get("quote"))[:40] for k, v in _js_raw.items() if _qm_raw[k] == "x"},
+                    }
                 _tm["slot_ctx"] = ((_ep.get("slots") or {}).get("context") or {}).get("status")      # (P11d-3) 상황 칸 판정 상태 — 시점·인물을 말했는데 안 찬 턴을 찾는 기록
                 if _repeat_ask_now:
                     # (P12b-3) 닫힌 사례를 다시 말한 답 — 고정 한마디 + 같은 칸의 다른 사전 질문으로 한 번만 청한다
@@ -4535,6 +4551,13 @@ async def _submit_message_phase3a(
             clean_reply = f"{_lead_rl} {_body_rl.lstrip()}"
             _tm["resume_lead"] = 1
 
+    # (2026-12-11 P26-12 판정) 5점 척도 — 코치의 말이 나가는 한 자리에서 어미가 겹친 꼴(-셨시네요, -습니다요, -시셨- …)을 마지막으로 거른다.
+    #   그 꼴이 든 평서문은 떼고, 질문에 남은 것은 그대로 내보내며 기록한다(이 자리에서 모델을 다시 부르지 않는다). 꺼져 있으면 지나지 않는다.
+    if _cv2.s5_on() and _cv2.sonnet() and system_override_text is None and not _llm_error and (clean_reply or "").strip():
+        clean_reply, _ec_out = _cv2.gate_clash(clean_reply)
+        if _ec_out:
+            _tm["end_clash"] = _ec_out
+
     # 9. 사례 행(Event) 저장 + AI 메시지 저장
     #   (2026-11-04 BEI) 탐침 종류는 instruction 으로만: 여는 턴·SWEEP 앵커·ALIGN = INCIDENT, 사례 탐침 = SPECIFICATION, META = META.
     _PROBE_TYPE_BY_INSTR = {"EPISODE_OPEN": "INCIDENT", "SWEEP_ANCHOR": "INCIDENT", "COMPETENCY_ALIGN": "INCIDENT",
@@ -4777,6 +4800,9 @@ async def _submit_message_phase3a(
             "closed": _tm.get("closed"), "closed_turns": _tm.get("closed_turns"), "mapped": _tm.get("mapped"), "target": current_target_sub,
             # (P26-11 3) 5점 척도에서만 — 사례 매핑의 원 판정·확신도(하위역량:원 판정:확신도:인용 확인). 꺼져 있으면 열쇠 자체가 없다
             **({"map_raw": _tm.get("map_raw")} if _tm.get("map_raw") else {}),
+            # (P26-12 6·판정) 5점 척도에서만 — 칸 판정 원문(slot_raw) · 나가는 자리에서 걸린 어미 겹침(end_clash). 꺼져 있으면 열쇠 자체가 없다
+            **({"slot_raw": _tm.get("slot_raw")} if _tm.get("slot_raw") else {}),
+            **({"end_clash": _tm.get("end_clash")} if _tm.get("end_clash") else {}),
             "meta_echo": _tm.get("meta_echo"),
             # (2026-11-10 P9) close_side_cut 닫는 쪽 삭제 문장 수 · no_referent 대상 없는 질문 교정(regen/attached) · phrase_cap 입버릇 대체 · register_fix/left 말투 교정/잔존
             "close_side_cut": int(_tm.get("close_side_cut") or 0), "close_side_tail": int(_tm.get("close_side_tail") or 0), "no_referent": _tm.get("no_referent"),

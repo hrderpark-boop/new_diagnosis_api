@@ -1407,6 +1407,10 @@ def fit_register(persona_name: str | None, text: str | None, *, keep_gunyo: bool
 #   걸리면 한 번 다시 쓴다. 다시 쓴 뒤에도 값 매김·남의 속마음 단정이 남으면 받는 말을 떼고 질문만 낸다(그 밖은 그대로 내고 기록한다).
 RECV_MAX_EOJEOL = 15
 RECV_COPY_MAX = 3
+# (2026-12-11 P26-12 2) 5점 척도의 기준 — 리더의 한 문장(내용 낱말 넷 이상)을 60% 이상 옮겼을 때 · 열두 어절을 넘을 때만 걸린다
+RECV_MAX_EOJEOL_S5 = 12
+RECV_COPY_RATIO_S5 = 0.6
+RECV_COPY_MIN_CHUNKS = 4
 RECV_AREA_MAX = 2
 _RECV_FAMILY: tuple[tuple[str, str], ...] = (
     ("쉽지않", r"쉽지\s*(?:는\s*|만은\s*)?않"), ("가볍지않", r"가볍지\s*(?:는\s*|만은\s*)?않"), ("만만치않", r"만만치\s*않|만만하지\s*않"),
@@ -1684,7 +1688,20 @@ def recv_other_mind(recv: str | None) -> bool:
     return bool(_RECV_OTHER_RE.search(recv or ""))
 
 
-def recv_issues(text: str | None, last_answer: str | None, prior: list[str] | None = None) -> list[str]:
+def recv_copied(recv: str | None, answer: str | None, ratio: float = RECV_COPY_RATIO_S5) -> bool:
+    """(P26-12 2) 받는 말이 리더의 한 문장을 거의 그대로 옮겼는가 — 리더 답의 문장 가운데 내용 낱말이 넷 이상인 것 하나라도, 그 낱말의 ratio 이상이 받는 말에 있다.
+    리더의 낱말 몇 개를 받아 쓰는 것은 걸리지 않는다(받는 말의 본래 일)."""
+    rc = _chunks(recv)
+    if not rc:
+        return False
+    for sent in split_sentences((answer or "").replace("\n", " ")):
+        sc = _chunks(sent)
+        if len(sc) >= RECV_COPY_MIN_CHUNKS and len(sc & rc) / len(sc) >= ratio:
+            return True
+    return False
+
+
+def recv_issues(text: str | None, last_answer: str | None, prior: list[str] | None = None, *, s5: bool = False) -> list[str]:
     """받는 말에서 한 번 다시 쓰게 할 것 — no_recv · recv_glued · recv_many · recv_long · recv_copy · recv_eval · recv_other · recv_self · recv_invent ·
     recv_neg · recv_run. 리더의 답에 받을 내용이 없으면(내용 낱말 하나 이하) 받는 말이 없어도 걸지 않는다."""
     rs = recv_of(text)
@@ -1692,11 +1709,13 @@ def recv_issues(text: str | None, last_answer: str | None, prior: list[str] | No
         if recv_glued(text):
             return ["recv_glued"]      # (P25 A-5) 받는 말이 질문 앞 절로 붙었다
         return ["no_recv"] if len(_chunks(last_answer)) >= 2 else []
+    if s5:      # (P26-12 2) 5점 척도 — 낱말 겹침 검사를 풀었다
+        return recv_list_issues(rs, last_answer, prior, max_eojeol=RECV_MAX_EOJEOL_S5, copy_ratio=RECV_COPY_RATIO_S5)
     return recv_list_issues(rs, last_answer, prior)
 
 
 def recv_list_issues(rs: list[str], last_answer: str | None, prior: list[str] | None = None, *, max_eojeol: int = RECV_MAX_EOJEOL,
-                     invent: bool = True) -> list[str]:
+                     invent: bool = True, copy_ratio: float | None = None) -> list[str]:
     """받는 말 문장들(rs)의 결함 — recv_issues 의 몸통. 넘어가는 턴의 한마디(coach_s1)도 이 검사를 쓴다.
     (P25) 같은 표현 영역당 두 번(recv_repeat)·바로 앞과 같은 끝맺음(recv_same_end)은 없앴다 — 세 번 연달아 같은 꼴(recv_run)만 본다.
     코치 자신의 감각·감정·기억(recv_self) · 답에 없는 어려움을 지어 붙임(recv_invent) · 부정이 겹친 꼴(recv_neg)을 더했다."""
@@ -1708,7 +1727,8 @@ def recv_list_issues(rs: list[str], last_answer: str | None, prior: list[str] | 
     body = " ".join(rs)
     if len(rs[0].split()) > max_eojeol:
         out.append("recv_long")
-    if len(_chunks(body) & _chunks(last_answer)) > RECV_COPY_MAX:
+    # copy_ratio — (P26-12 2) 5점 척도: 리더의 한 문장을 그 비율 이상 옮겼을 때만. 넘기지 않으면 종전 기준(내용 낱말 넷 이상 겹침)
+    if (recv_copied(body, last_answer, copy_ratio) if copy_ratio else len(_chunks(body) & _chunks(last_answer)) > RECV_COPY_MAX):
         out.append("recv_copy")
     if receive_eval(body):
         out.append("recv_eval")
@@ -1861,7 +1881,9 @@ def tail_levels_block_s5(chapter: str | None, sub_name: str | None) -> str:
     return f"[이 하위역량의 2.0~4.0 기준 — 코치만 보는 자료]\n{rows}\n\n"
 
 
-S5_NO_YN_LINE = "- 질문은 리더가 무엇을, 어떻게, 누가, 언제로 답하게 되는 꼴로 쓴다. 예·아니오로 답이 끝나는 꼴로 묻지 않는다.\n"
+# (2026-12-11 P26-12 5) p2611: 첫 초안 다섯이 예·아니오로 끝나 다시 썼다(있었는지·해 보았는지를 확인하는 끝맺음). 끝맺음부터 정하게 한다 — 원칙만, 완성 문장 보기 없음
+S5_NO_YN_LINE = ("- 질문은 끝맺음부터 정한다: 무엇을, 어떻게, 누가, 언제, 어디서 가운데 하나를 묻는 말로 맺는다. 예·아니오로 답이 끝나는 꼴로 묻지 않는다 — "
+                 "무엇이 있었는지, 한 적이 있는지, 해 보았는지, 알고 있는지를 확인하는 끝맺음으로 쓰지 않는다. 있었는지가 궁금하면 그것이 무엇이었는지를 묻는다.\n")
 _S5_COMMON_TAIL = "- 코치가 할 말만 쓴다."
 assert _S5_COMMON_TAIL in S_COMMON
 # (2026-12-11 P26-10 1) 코치는 판정이나 점검 상태를 말하지 않는다 — 원칙만(완성 문장 보기 없음). 출력 검사는 crit_words · state_talk
@@ -1894,9 +1916,10 @@ S5_TAIL_LEVELS_LINE = ("- 입력의 [이 하위역량의 2.0~4.0 기준]을 낮�
                        "답에서 드러나게 묻는다. 그 위 단계의 것은 이번에 묻지 않는다. 특정한 행동을 했는지를 묻지 않고, 그 대목을 어떻게 했는지를 묻는다.\n")
 S5_WORDS_LINE = "- 기준에 적힌 낱말을 질문에 옮겨 쓰지 않는다. 리더가 쓴 말과 일상의 말로 묻는다.\n"
 # 묻는 방향 — 유형별로 한 줄(대상이 있을 때만 들어간다)
-# (P26-11 3) 답을 깔지 않는다 — 누가 정했는지, 누구와 의논했는지를 코치가 먼저 넣지 않는다
-_S5_GA = ("리더가 따른 기준이나 방식이 어떻게 나오게 됐는지가 드러나지 않았으면 그것을 묻는다 — 누가 정했는지, 누구와 의논했는지, 어디서 가져왔는지를 "
-          "코치가 먼저 넣지 않는다. 직접 만들었느냐고 묻지 않는다.")
+# (P26-11 3 → P26-12 판정) 답을 깔지 않는다 — 누가 어떻게 정했는지를 열어서 묻는 것은 된다. 막는 것은 답이 될 것을 질문에 먼저 넣는 꼴이다
+_S5_ORIGIN_OPEN = ("누가 어떻게 정했는지를 열어서 묻는 것은 된다. 답이 될 만한 것(특정한 사람과 의논했다, 어디서 가져왔다, 직접 만들었다)을 "
+                   "코치가 질문에 먼저 넣어 묻지 않는다.")
+_S5_GA = "리더가 따른 기준이나 방식이 어떻게 나오게 됐는지가 드러나지 않았으면 그것을 묻는다 — " + _S5_ORIGIN_OPEN
 _S5_NA = "그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지를 묻는다 — 팀의 것이 됐는지를 확인하는 꼴로 묻지 않는다."
 _S5_MA = "그 뒤에 또 쓴 일을 청한다 — 누구에게 몇 번인지가 답에서 드러나게 하되, 몇 번 했느냐고 세어 묻지 않는다."
 S5_DIR_SPREAD = f"- 묻는 방향: {_S5_GA} 그것이 드러났으면 {_S5_NA}\n"
@@ -1959,74 +1982,111 @@ S5_ACT_LINE = ("- 이번 턴에는 그 일 안에서 리더 본인이 한 말과
 # (2026-12-11 P26-11 2) '그 뒤' 질문의 꼴 — p2610: 아홉 문장이 모두 '(그 뒤로) 지금은 어떻게 …고 있습니까' 한 뼈대였고, 셋은 대상을 좁혀 물었고, 둘은 그 일 안의 행동을 물었다.
 #   ① 리더가 방금 말한 구체적인 것 하나를 짚는다 ② 때·장면을 바꾸는 갈래는 코드가 차례로 돌려 준다(S5_THEN_ANGLES — 완성 문장 보기 없이 방향만)
 #   ③ '그 뒤로 지금은 어떻게 …고 있는지' 뼈대는 영역당 두 번까지(then_frame) ④ 리더가 말하지 않은 대상을 넣지 않는다(then_narrow) ⑤ 그 뒤를 묻는 뜻인지 확인(then_miss)
+# (2026-12-11 P26-12 1) '그 뒤' 질문을 사례의 성격에 따라 나눈다 — p2611: 열한 문장 가운데 열이 "[때]는 어떻게 …고 계십니까" 한 뼈대였고,
+#   한 번 일어난 일(강의장 예약이 겹침 · 개강 전에 강의장을 못 쓰게 됨)에도 '올해는·이번 분기에는 어떻게 하고 계십니까'를 물었다. 리더가 아직 말하지 않은 것을
+#   가리키려고 흐린 말을 지어 짚은 문장이 둘, '이번 분기에는'이 셋(리더는 분기를 말하지 않았다), 대상을 좁힌 문장이 하나였다.
+#   P26-11 의 '때·장면 갈래를 세션 순번으로 돌리기'(S5_THEN_ANGLES)는 버렸다 — 갈래는 그 일의 성격이 정한다(모델이 보고 고른다. 문안 보기 없이 갈래와 방향만).
+#     계속하는 일      리더가 말한 구체적인 것을 짚어 요즘·올해 어떻게 하는지              (틀 '계속')
+#     한 번 일어난 일  그 일 뒤로 무엇이 달라졌는지 / 그다음에 같은 일이 생겼을 때 어떻게 했는지  (틀 '달라짐' · '그다음')
+#     실행력           그 일이 어떻게 마무리됐는지(목표·일정이 어떻게 됐는지) — '그 뒤 지금'을 묻지 않는다  (틀 '마무리')
+#   한 영역에서 같은 틀이 절반을 넘지 않게 한다 — 이 영역에서 이미 쓴 '그 뒤' 질문의 틀을 세어, 이번에 쓰면 절반을 넘는 틀은 지시문에서 닫는다(then_full).
 _S5_THEN_SLOT = "{then_pick}"
 S5_THEN_LINES = (
-    "- 질문은 그 일 뒤를 여는 물음 하나다. 리더가 방금 답에서 말한 구체적인 것 하나(리더가 만든 것, 정한 것, 그 자리, 그 사람 같은 것)를 "
-    "리더가 쓴 낱말로 짚고, 아래의 갈래대로 때나 장면을 바꿔 묻는다. 그 일 안에서 리더가 한 말이나 행동, 판단은 이번에 묻지 않는다.\n"
+    "- 질문은 그 일 뒤를 여는 물음 하나다. 그 일 안에서 리더가 한 말이나 행동, 판단은 이번에 묻지 않는다.\n"
+    "- 먼저 이 일이 어떤 일인지를 보고 묻는 방향을 고른다.\n"
+    "  · 정해 두고 되풀이하는 일이면: 리더가 방금 답에서 말한 구체적인 것 하나를 리더가 쓴 낱말로 짚어, 요즘이나 올해는 그것을 어떻게 하는지를 묻는다.\n"
+    "  · 어느 때 한 번 벌어진 일이나 한 번 내린 결정이면: 그 일 뒤로 무엇이 달라졌는지를 묻거나, 그다음에 같은 일이 생겼을 때는 어떻게 했는지를 묻는다. "
+    "같은 일이 다시 생겼다고 못 박지 않는다.\n"
+    "- 리더가 그 일에서 무엇을 했는지, 무엇을 정했는지를 아직 말하지 않았으면, 그것을 가리키는 말을 코치가 지어서 짚지 않는다. "
+    "그때는 그 일 뒤로 무엇이 달라졌는지를 묻는다.\n"
     + _S5_THEN_SLOT +
-    "- 열어서 묻는다. 리더가 이 일에서 말하지 않은 사람이나 자리, 횟수, 얼마 동안인지를 코치가 먼저 넣지 않는다 — 답의 방향은 리더가 고르게 둔다. "
-    "이어진 것이 있다고 깔지 않는다.\n"
+    "- 열어서 묻는다. 리더가 이 일에서 말하지 않은 사람이나 자리, 횟수, 얼마 동안인지를 코치가 먼저 넣지 않는다. 누구 한 사람에게, 어느 한 자리에서처럼 "
+    "대상을 좁히는 말도 넣지 않는다 — 답의 방향은 리더가 고르게 둔다. 이어진 것이 있다고 깔지 않는다.\n"
+    "- 분기나 반기처럼 때를 묶어 부르는 말은 리더가 이 일에서 쓴 것만 쓴다.\n"
     "- 입력에 [앞의 다른 일에서 쓴 질문]이 있으면 그 문장들과 같은 틀로 쓰지 않는다. 이 일에 맞는 말로 새로 쓴다.\n")
-# 때·장면을 바꾸는 갈래 — 이 세션에서 '그 뒤'를 물은 횟수로 차례를 돌린다(이름은 기록·집계용)
-S5_THEN_ANGLES: tuple[tuple[str, str], ...] = (
-    ("요즘", "때를 가까운 쪽으로 옮긴다 — 짚은 그것을 요즘은 어떻게 하는지."),
-    # 공통 줄의 '있었는지 모르는 것은 있었다고 가정하지 않는다'와 부딪히지 않게 — 다시 생겼다고 못 박지 않고, 생길 때 어떻게 하는지를 묻는다
-    ("그다음", "장면을 바꾼다 — 그 일 다음에 같은 일이 다시 생길 때는 어떻게 하는지. 다시 생겼다고 못 박지 않는다."),
-    ("올해", "때를 가까운 쪽으로 옮긴다 — 짚은 그것을 올해는 어떻게 하는지."),
-    ("그 사람", "사람으로 옮긴다 — 리더의 답에 나온 그 사람이 요즘은 그 일을 어떻게 하는지. 답에 나온 사람이 없으면 이 갈래는 쓰지 않는다."),
-    ("이번 분기", "때를 가까운 쪽으로 옮긴다 — 짚은 그것을 이번 분기에는 어떻게 하는지."),
+# 실행력 — 단계가 장애 대응과 달성으로 갈린다. '그 뒤 지금'이 아니라 그 일의 끝을 묻는다
+S5_THEN_EXEC_LINES = (
+    "- 질문은 그 일이 어떻게 마무리됐는지를 여는 물음 하나다 — 세웠던 목표나 일정이 끝에 어떻게 됐는지가 답에서 드러나게 묻는다. "
+    "그 일 안에서 리더가 한 말이나 행동, 판단은 이번에 다시 묻지 않는다.\n"
+    "- 그 일 뒤에 요즘은 어떻게 하고 있는지는 묻지 않는다.\n"
+    "- 열어서 묻는다. 이뤘다거나 이루지 못했다는 것을 코치가 먼저 깔지 않는다. 리더가 이 일에서 말하지 않은 사람이나 자리, 횟수를 넣지 않는다.\n")
+# '그 뒤' 질문의 틀 — 갈래 기준(기록·집계·영역 안 쏠림 판별). 위에서부터 먼저 맞는 것
+THEN_FRAMES: tuple[tuple[str, "re.Pattern"], ...] = (
+    ("그다음", re.compile(r"그다음|그\s*다음|다음에|다음\s*번|다시\s*(?:생|일어|벌어|닥|오)|또\s*(?:생|일어|벌어)|(?:비슷한|같은)\s*(?:일|상황|문제)(?:이|가)")),
+    ("달라짐", re.compile(r"달라[졌지진]|달라\s|바뀌[었는]|바뀐|바뀌게|변했|변한|변화")),
+    ("마무리", re.compile(r"마무리|끝(?:났|내셨|냈|맺)|어떻게\s*(?:됐|되었|끝)|결국")),
+    ("계속", re.compile(r"지금|요즘|요새|요즈음|최근|근래|현재|올해|올\s*들어|이번\s*(?:분기|달|주|해|반기|학기|시즌)|고\s*(?:있|계)(?:습니까|십니까|나요|는지)")),
 )
-S5_THEN_FRAME_FULL_LINE = "- 이 영역에서는 그 뒤로 지금은 어떻게 하고 있느냐고 묻는 틀을 이미 두 번 썼다. 그 틀로 쓰지 않는다.\n"
-THEN_FRAME_AREA_MAX = 2
-
-
-def then_angle(n: int | None) -> tuple[int, int]:
-    """이번 '그 뒤' 질문의 갈래(첫째, 맞지 않을 때의 둘째) — n 은 이 세션에서 '그 뒤'를 이미 물은 횟수."""
-    k = int(n or 0) % len(S5_THEN_ANGLES)
-    return k, (k + 1) % len(S5_THEN_ANGLES)
-
-
-def then_pick_lines(n: int | None, frame_full: bool = False) -> str:
-    a, b = then_angle(n)
-    return (f"- 이번 질문의 갈래: {S5_THEN_ANGLES[a][1]} 이 일에 맞지 않을 때만: {S5_THEN_ANGLES[b][1]}\n"
-            + (S5_THEN_FRAME_FULL_LINE if frame_full else ""))
-
-
-# '그 뒤로 지금은 … 어떻게 …고 있습니까' 뼈대 — '그 뒤/이후'와 '지금'이 함께 있거나, '지금 … 어떻게 …고 있/계'
-_S5_THEN_FRAME_RE = re.compile(r"(?:그\s*(?:뒤|후|이후)|이후|뒤로)[^?]*지금|지금[^?]*(?:그\s*(?:뒤|후|이후)|이후로)|지금[은도]?\s[^?]*어떻게[^?]*고\s*(?:있|계)")
+THEN_FRAME_LABEL = {"계속": "요즘이나 올해는 그것을 어떻게 하는지를 묻는 틀", "달라짐": "그 일 뒤로 무엇이 달라졌는지를 묻는 틀",
+                    "그다음": "그다음에 같은 일이 생겼을 때를 묻는 틀", "마무리": "그 일이 어떻게 마무리됐는지를 묻는 틀"}
 # '그 뒤'를 묻는 뜻의 표지 — 하나도 없으면 그 일 안의 행동을 물은 것으로 본다(then_miss)
 _S5_THEN_MARK_RE = re.compile(r"지금|요즘|요새|요즈음|최근|근래|현재|올해|올\s*들어|이번\s*(?:분기|달|주|해|반기|학기|시즌)|이\s*달|그\s*(?:뒤|후|이후)|이후|그다음|그\s*다음|다음에|다음\s*번"
-                              r"|뒤로|뒤에|뒤부터|아직|여전히|계속|이어|다시\s*(?:생|일어|벌어|닥|오)|또\s*(?:생|일어|벌어)|비슷한\s*(?:일|상황)")
-# 대상을 좁히는 말 — 리더가 이 일에서 말하지 않은 '다른 ○○'
+                              r"|뒤로|뒤에|뒤부터|아직|여전히|계속|이어|다시\s*(?:생|일어|벌어|닥|오)|또\s*(?:생|일어|벌어)|(?:비슷한|같은)\s*(?:일|상황|문제)(?:이|가)"
+                              r"|달라[졌지진]|바뀌[었는]|바뀐|변했|변한|변화")
+# 실행력의 '그 뒤' 질문 — 그 일의 끝(마무리·목표·일정)을 가리키는 말
+_S5_THEN_EXEC_MARK_RE = re.compile(r"마무리|끝(?:났|내셨|냈|맺|까지)|어떻게\s*(?:됐|되었|끝)|결국|결과|목표|일정|기한|날짜|개강|열(?:었|렸|게\s*됐)|맞추|지켜|이루")
+_S5_NOW_RE = re.compile(r"(?:지금|요즘|요새|요즈음|근래|현재|올해|올\s*들어|이번\s*(?:분기|달|주|해|반기|학기))[은는도에]*\s[^?]*고\s*(?:있|계)")
+# 대상을 좁히는 말 — ① 리더가 이 일에서 말하지 않은 '다른 ○○' ② (P26-12) 누구 한 사람·어느 한 자리로 좁히는 꼴(리더가 그 낱말을 썼어도 답의 범위를 좁힌다)
 _S5_NARROW_RE = re.compile(r"다른\s*(?:팀원|사람|분|직원|구성원|동료|후배|팀|부서|본부|조직|회의|면담|자리|분기|과제|업무|과정|프로젝트|일)(?:들)?")
-
-
-def then_frame(q: str | None) -> bool:
-    """질문이 '그 뒤로 지금은 … 어떻게 …고 있습니까' 뼈대인가."""
-    return bool(_S5_THEN_FRAME_RE.search(q or ""))
-
-
-def then_miss(q: str | None) -> bool:
-    """'그 뒤'를 물을 차례의 질문에 그 뒤·지금 쪽을 가리키는 말이 하나도 없는가."""
-    return bool((q or "").strip()) and not _S5_THEN_MARK_RE.search(q or "")
-
-
-def then_narrow(q: str | None, leader_texts: list[str] | str | None) -> bool:
-    """'그 뒤' 질문이 리더가 이 일에서 말하지 않은 '다른 ○○'로 대상을 좁혔는가."""
-    said = re.sub(r"\s+", "", leader_texts if isinstance(leader_texts, str) else " ".join(leader_texts or []))
-    return any(re.sub(r"\s+", "", m.group(0)) not in said for m in _S5_NARROW_RE.finditer(q or ""))
+_S5_NARROW_ONE_RE = re.compile(
+    r"(?:팀원|직원|구성원|동료|후배|사람|분)\s*한\s*(?:사람|명|분)(?:씩)?\s*(?:에게|한테|과|와|하고|마다|을|를)"
+    r"|(?:어느|특정(?:한)?|각)\s*(?:한\s*)?(?:팀원|직원|구성원|사람|분|자리|회의|과정)(?:에게|한테|에서|마다|과|와)"
+    r"|한\s*(?:사람|명|분)\s*한\s*(?:사람|명|분)")
+# 때를 묶어 부르는 말 — 리더가 이 일에서 쓴 것만(p2611: '이번 분기에는' 3회, 리더는 분기를 말하지 않았다)
+_S5_TIME_UNIT_RE = re.compile(r"분기|반기|학기|시즌")
 
 
 def then_kind(q: str | None) -> str:
-    """'그 뒤' 질문의 뼈대 이름(기록·집계용) — 지금 틀 | 요즘 | 올해 | 이번 분기 | 그다음 | 그 밖."""
+    """'그 뒤' 질문의 틀 이름 — 그다음 | 달라짐 | 마무리 | 계속 | 그 밖."""
     q = q or ""
-    if then_frame(q):
-        return "지금 틀"
-    for name, rx in (("그다음", r"그다음|그\s*다음|다음에|다음\s*번|다시\s*(?:생|일어|벌어|닥|오)|또\s*(?:생|일어|벌어)|비슷한\s*(?:일|상황)"),
-                     ("이번 분기", r"이번\s*(?:분기|달|주|반기)"), ("올해", r"올해|올\s*들어|이번\s*해"), ("요즘", r"요즘|요새|요즈음|최근|근래")):
-        if re.search(rx, q):
-            return name
-    return "그 밖"
+    return next((name for name, rx in THEN_FRAMES if rx.search(q)), "그 밖")
+
+
+def then_full(area_qs: list[str] | None) -> list[str]:
+    """이 영역에서 이번에 쓰면 절반을 넘는 틀 — 이미 쓴 '그 뒤' 질문 n 개 가운데 c 번 쓴 틀은 (c + 1) > (n + 1) / 2 이면 닫는다(첫 질문에는 닫힌 틀이 없다).
+    '그 밖'은 세지 않는다. 어느 때든 닫히지 않은 틀이 하나는 남는다."""
+    kinds = [then_kind(q) for q in (area_qs or []) if q]
+    n = len(kinds)
+    return [name for name, _ in THEN_FRAMES if kinds.count(name) >= 1 and (kinds.count(name) + 1) * 2 > n + 1]
+
+
+def then_pick_lines(full: list[str] | None) -> str:
+    """닫힌 틀이 있을 때만 붙는 줄(없으면 빈 문자열)."""
+    full = [f for f in (full or []) if f in THEN_FRAME_LABEL]
+    if not full:
+        return ""
+    return ("- 이 영역에서는 다음 틀을 이미 여러 번 썼다. 이번에는 그 틀로 쓰지 않고, 위의 다른 방향 가운데 이 일에 맞는 것으로 묻는다: "
+            + " · ".join(THEN_FRAME_LABEL[f] for f in full) + "\n")
+
+
+def then_frame(q: str | None, full: list[str] | None = None) -> bool:
+    """질문이 이 영역에서 닫힌 틀로 쓰였는가."""
+    return then_kind(q) in (full or [])
+
+
+def then_miss(q: str | None, *, exec_then: bool = False) -> bool:
+    """'그 뒤'를 물을 차례의 질문이 그 뒤를 묻지 않았는가 — 그 뒤·지금 쪽을 가리키는 말이 하나도 없다.
+    exec_then(실행력) — 그 일의 끝을 가리키는 말이 없거나, '요즘은 어떻게 하고 있는지'를 물었다."""
+    q = (q or "").strip()
+    if not q:
+        return False
+    if exec_then:
+        return not _S5_THEN_EXEC_MARK_RE.search(q) or bool(_S5_NOW_RE.search(q))
+    return not _S5_THEN_MARK_RE.search(q)
+
+
+def then_narrow(q: str | None, leader_texts: list[str] | str | None) -> bool:
+    """'그 뒤' 질문이 대상을 좁혔는가 — 리더가 이 일에서 말하지 않은 '다른 ○○', 또는 누구 한 사람·어느 한 자리로 좁히는 꼴."""
+    said = re.sub(r"\s+", "", leader_texts if isinstance(leader_texts, str) else " ".join(leader_texts or []))
+    if _S5_NARROW_ONE_RE.search(q or ""):
+        return True
+    return any(re.sub(r"\s+", "", m.group(0)) not in said for m in _S5_NARROW_RE.finditer(q or ""))
+
+
+def then_time(q: str | None, leader_texts: list[str] | str | None) -> bool:
+    """'그 뒤' 질문이 리더가 이 일에서 쓰지 않은 때 묶음(분기·반기 …)을 넣었는가."""
+    said = leader_texts if isinstance(leader_texts, str) else " ".join(leader_texts or [])
+    return any(m.group(0) not in said for m in _S5_TIME_UNIT_RE.finditer(q or ""))
 
 
 _S5_MID_Q_OLD = "- 질문은 리더가 방금 한 답의 구체적인 대목 하나를 짚어 이야기를 청한다.\n"
@@ -2040,6 +2100,10 @@ _S5_MID_ACT = S_KIND_S5["mid"].replace(_S5_MID_TEAM_PART, "")      # 그 일 안
 _S5_MID_THEN = _S5_MID_NEXT_RE.sub("", S_KIND_S5["mid"].replace(_S5_MID_Q_OLD, S5_THEN_LINES).replace(ONE_ASK_LINE, _S5_ONE_ASK_FIRST))
 assert _S5_THEN_SLOT in _S5_MID_THEN
 _S5_WRAP_THEN = S_KIND_S5["wrap"].replace(_S5_WRAP_NEW[1], S5_THEN_LINES + "- 물음은 하나다.\n")
+# (P26-12 1) 실행력 — 그 일이 어떻게 마무리됐는지
+_S5_MID_THEN_EXEC = _S5_MID_THEN.replace(S5_THEN_LINES, S5_THEN_EXEC_LINES)
+_S5_WRAP_THEN_EXEC = _S5_WRAP_THEN.replace(S5_THEN_LINES, S5_THEN_EXEC_LINES)
+assert S5_THEN_EXEC_LINES in _S5_MID_THEN_EXEC and S5_THEN_EXEC_LINES in _S5_WRAP_THEN_EXEC
 # ladder — '방금 한 답의 대목을 짚어 청한다' · '먼저 물을 것은 리더 본인의 말·행동' · '그다음에 물을 것' 줄 자리에 아래의 차례가 들어간다
 _S5_MID_LADDER = _S5_MID_NEXT_RE.sub("", S_KIND_S5["mid"].replace(_S5_MID_Q_OLD, "").replace(ONE_ASK_LINE, _S5_ONE_ASK_FIRST))
 S5_PICK_HEAD = ("- 이번에 물을 것은 아래 차례에서 고른다. 위에서부터 차례로 견주어, 이 일의 대화에서 아직 드러나지 않은 첫째 것 하나만 묻는다. "
@@ -2131,8 +2195,7 @@ S5_SPREAD_ASKED_LINE = "- 이 일에서 팀 밖에 관해서는 이미 물었다
 S5_SPREAD_LAST_LINE = "- 팀 밖에 관한 것은 위의 묻는 방향이 모두 드러났을 때에만 묻는다.\n"
 S5_BEST_NO_SPREAD_LINE = "- 이 일에서는 팀 밖으로 이어졌는지를 묻지 않는다.\n"
 _S5_ITEM = {
-    "a_origin": ("리더가 따른 기준이나 방식이 어떻게 나오게 됐는지 — 누가 정했는지, 누구와 의논했는지, 어디서 가져왔는지를 코치가 먼저 넣지 않는다. "
-                 "직접 만들었느냐고 묻지 않는다."),
+    "a_origin": "리더가 따른 기준이나 방식이 어떻게 나오게 됐는지 — " + _S5_ORIGIN_OPEN,
     "a_again": "그 방식을 그 뒤에 또 쓴 일 — 누구에게 몇 번인지가 답에서 드러나게 하되, 몇 번 했느냐고 세어 묻지 않는다.",
     "a_team": "그 일 뒤에 팀이 같은 일을 어떻게 하고 있는지 — 팀의 것이 됐는지를 확인하는 꼴로 묻지 않는다.",
     "a_own": "이 방식이 팀 밖에서도 쓰이게 된 데서 리더 본인이 직접 한 일 — 넓힌 뒤에 맡은 일은 함께 묶지 않는다.",
@@ -2255,6 +2318,33 @@ def note_asked(ep: dict, text: str | None, meta: dict | None) -> None:
             ep["then_q"] = _last_question(text)
         note_shown(ep, meta)
     ep["v2_asked"] = sorted(kinds)
+
+
+# (2026-12-11 P26-12 4) 모델이 '드러났다'고 적은 것은 리더의 말에 그 내용이 있을 때만 받아들인다 — p2611: '어디서 나온 방식인지'를 리더가 말하지 않았는데
+#   드러났다고 적은 것이 두 건(성과 사례 1 · 사람 갈등관리). 낱말로 본다 — 그 내용을 말할 때 나오는 말이 리더의 답(이 일 전체)에 하나라도 있는가.
+#   넉넉하게 잡는다(말했는데 못 알아보면 이미 들은 것을 다시 묻게 된다). 없다·그 한 번뿐이라는 답도 드러난 것이다.
+_S5_NONE_SAID = r"따로[^.?!]{0,12}없|아직\s*없|없습니다|없었습니다|한\s*번(?:뿐|입니다|이었)|모르겠|기억(?:이|은)?\s*(?:안|나지)"
+_S5_SHOWN_RX: dict[str, "re.Pattern"] = {
+    "a_origin": re.compile(
+        r"(?:제가|저는|저도)\s*(?:[가-힣]+\s+){0,3}?(?:만들|만든|정했|정한|짰|짠|붙였|넣었|써\s*갔|생각한|생각해서|고안|정리해서|제안해서)"
+        r"|직접\s*(?:만들|정했|정한|짰|짠|정리)|내려온|물려받|전임|본떠|배운|배워\s*온|가져온|가져왔|참고(?:했|해서|한)"
+        r"|(?:규정|기준|절차|양식|틀|방식|지표)(?:에|이|은|는)\s*(?:원래\s*)?(?:있는|있던|있었)"
+        r"|(?:팀원들?|같이|함께)(?:과|이|와)?\s[^.?!]{0,16}(?:정했|만들었|짰|고쳤|골랐)"),
+    "a_again": re.compile(r"두\s*번|세\s*번|네\s*번|\d+\s*번|번\s*더|[두세네]\s*(?:명|사람)|다른\s*(?:팀원|사람|과정|자리|일)[^.?!]{0,24}(?:에게|에도|에서도|도)"
+                          r"|또\s|다시\s*(?:썼|했|적용)|에도\s*(?:같은|그|이)|때마다|분기(?:마다|에도|와)|같은\s*(?:식|순서|방식)으로|" + _S5_NONE_SAID),
+    "a_team": re.compile(r"팀원들?(?:이|은|도|끼리)\s|팀\s*규칙|팀에서(?:는|도)?\s|팀(?:이|은)\s|돌아가며|" + _S5_NONE_SAID),
+    "a_own": re.compile(r"부서|본부|전사|인사팀|다른\s*팀|[가-힣]{2,}팀(?:장|에|이|과|의|은)"),
+    "a_use": re.compile(r"부서|본부|전사|인사팀|다른\s*팀|[가-힣]{2,}팀(?:장|에|이|과|의|은)"),
+    "a_cad": re.compile(r"마다|매주|매달|매일|요일|첫\s*주|그때그때|정해\s*(?:둔|놓)|주에\s*한|달에\s*한|분기|" + _S5_NONE_SAID),
+    "a_rec": re.compile(r"[가-힣\d]\s*년|개월|달\s*(?:째|쯤|동안|전부터)|주\s*째|째\s|부터|적어|적습|남겨|기록|노트|일지|대장|파일|폴더|" + _S5_NONE_SAID),
+}
+
+
+def shown_ok(key: str, leader_texts: list[str] | str | None) -> bool:
+    """차례의 그것(key)이 리더의 말에 실제로 있는가(낱말 기준 — 넉넉하게)."""
+    rx = _S5_SHOWN_RX.get(key)
+    said = leader_texts if isinstance(leader_texts, str) else " ".join(leader_texts or [])
+    return bool(rx and rx.search(said))
 
 
 def note_shown(ep: dict, meta: dict | None) -> None:
@@ -2414,8 +2504,39 @@ def _broken_ssi(text: str | None) -> bool:
     return False
 
 
+def ending_clash(text: str | None) -> str | None:
+    """(P26-12 판정) 어미가 겹친 꼴 — conjugation.ending_clash 의 종류 이름 | None. 5점 척도 경로의 코치 말에서만 부른다."""
+    from diag_project.services.conjugation import ending_clash as _ec
+    return _ec(text)
+
+
 def broken_end(text: str | None) -> bool:
-    return bool(_S5_BROKEN_RE.search(text or "")) or _broken_ssi(text)
+    return bool(_S5_BROKEN_RE.search(text or "")) or _broken_ssi(text) or bool(ending_clash(text))
+
+
+def gate_clash(text: str | None) -> tuple[str, str | None]:
+    """(P26-12 판정) 코치의 말이 나가는 자리의 마지막 거름 — 어미가 겹친 꼴이 든 평서문은 뗀다. 질문 문장에 남은 것은 그대로 두고 기록한다
+    (이 자리에서는 다시 부르지 않는다). (글, 기록 '<종류>:cut<n>' | '<종류>:left' | None). 줄바꿈이 있는 글(안내문)은 줄 단위로 본다."""
+    t = text or ""
+    kind = ending_clash(t)
+    if not kind:
+        return t, None
+    cut, out_lines = 0, []
+    for line in t.split("\n"):
+        if not ending_clash(line):
+            out_lines.append(line)
+            continue
+        keep = []
+        for x in split_sentences(line):
+            if x.strip() and not is_question(x) and ending_clash(x):
+                cut += 1
+                continue
+            keep.append(x.strip())
+        out_lines.append(" ".join(k for k in keep if k))
+    new = "\n".join(out_lines).strip()
+    if not new or not cut:
+        return t, f"{kind}:left"
+    return new, (f"{kind}:cut{cut}" if not ending_clash(new) else f"{kind}:cut{cut}+left")
 
 
 def recv_guess(recv: str | None) -> bool:
@@ -2443,15 +2564,23 @@ _S5_PLAIN_NO_HARD = "  · 리더의 방금 답에는 어려움·반대·압박·
 assert _S5_PLAIN_NO_HARD in RECV_PLAIN_LINES
 # (2026-12-11 P26-11 4·8) 5점 척도의 받는 말 지시 — p2610: 다시 쓴 11턴 가운데 9턴이 받는 말의 낱말 겹침(recv_copy — 내용 낱말 넷 이상)이었다.
 #   지시의 길이·낱말 수를 검사 기준(셋)보다 조금 좁게 준다. 주어를 바꾸지 않는다 · 리더의 '제가'를 옮기지 않는다 · 말하지 않은 사실을 얹지 않는다(원칙만).
-_S5_RECV_LEN_OLD, _S5_RECV_LEN_NEW = "말하듯 짧게 받는 한 문장. 열 어절 이하.\n", "말하듯 짧게 받는 한 문장. 여덟 어절 이하.\n"
-_S5_RECV_WORDS_OLD, _S5_RECV_WORDS_NEW = "(리더의 내용 낱말은 많아야 셋)", "(리더의 낱말은 둘까지)"
+# (2026-12-11 P26-12 2) 받는 말의 낱말 검사를 풀었다 — 리더의 낱말을 받는 것은 받는 말의 본래 일이다. p2611: 사례 안 25턴 가운데 9턴이 낱말 겹침(recv_copy —
+#   내용 낱말 넷 이상)으로 다시 썼고 5턴은 다시 써도 남았다. 걸리는 것은 리더의 한 문장을 거의 그대로 옮긴 것(60% 이상)과 열두 어절을 넘는 것뿐이다.
+#   지시도 그에 맞춘다: 낱말 수 제한('둘까지')·여덟 어절을 걷어내고, '리더가 쓴 낱말로 짚되 문장을 통째로 옮기지 않는다'로.
+_S5_RECV_LEN_OLD, _S5_RECV_LEN_NEW = "말하듯 짧게 받는 한 문장. 열 어절 이하.\n", "말하듯 짧게 받는 한 문장. 열 어절 안팎, 길어도 열두 어절.\n"
+_S5_RECV_WORDS_OLD, _S5_RECV_WORDS_NEW = "(리더의 내용 낱말은 많아야 셋)", "(리더가 쓴 낱말로 짚되, 리더의 문장을 통째로 옮기지 않는다)"
+_S5_RECV_HARD_OLD = ("받는 말: 리더가 방금 답에서 직접 말한 어려움(반대·압박·실패·부담 같은 것)에 반응하는 한 문장. 열다섯 어절 이하.\n",
+                     "  · 리더가 쓴 낱말을 옮기지 않는다(리더의 내용 낱말은 많아야 셋). 들은 내용을 간추리지 않고")
+_S5_RECV_HARD_NEW = ("받는 말: 리더가 방금 답에서 직접 말한 어려움(반대·압박·실패·부담 같은 것)에 반응하는 한 문장. 열두 어절 이하.\n",
+                     "  · 리더의 문장을 통째로 옮기지 않는다. 들은 내용을 간추리지 않고")
+assert all(RECV_HARD_LINES.count(x) == 1 for x in _S5_RECV_HARD_OLD)
 S5_RECV_SUBJECT_LINE = ("  · 주어를 바꾸지 않는다 — 팀원이나 상대가 한 일을 리더가 한 일처럼 받지 않는다. 리더가 자신을 가리킨 말(제가, 저희)을 그대로 옮기지 않는다. "
                         "리더가 말하지 않은 사실을 얹지 않는다 — 리더가 그렇게 말하지 않았는데 남에게 시켰다거나 하게 했다는 꼴로 받지 않는다.\n")
-assert _S5_RECV_LEN_OLD in RECV_PLAIN_LINES and RECV_PLAIN_LINES.count(_S5_RECV_WORDS_OLD) == 1 and RECV_HARD_LINES.count(_S5_RECV_WORDS_OLD) == 1
+assert _S5_RECV_LEN_OLD in RECV_PLAIN_LINES and RECV_PLAIN_LINES.count(_S5_RECV_WORDS_OLD) == 1
 assert _RECV_COMMON_LINES in RECV_PLAIN_LINES and _RECV_COMMON_LINES in RECV_HARD_LINES
 S5_RECV_PLAIN_LINES = (RECV_PLAIN_LINES.replace(_S5_RECV_LEN_OLD, _S5_RECV_LEN_NEW).replace(_S5_RECV_WORDS_OLD, _S5_RECV_WORDS_NEW)
                        .replace(_RECV_COMMON_LINES, S5_RECV_SUBJECT_LINE + _RECV_COMMON_LINES))
-S5_RECV_HARD_LINES = (RECV_HARD_LINES.replace(_S5_RECV_WORDS_OLD, _S5_RECV_WORDS_NEW)
+S5_RECV_HARD_LINES = (RECV_HARD_LINES.replace(_S5_RECV_HARD_OLD[0], _S5_RECV_HARD_NEW[0]).replace(_S5_RECV_HARD_OLD[1], _S5_RECV_HARD_NEW[1])
                       .replace(_RECV_COMMON_LINES, S5_RECV_SUBJECT_LINE + _RECV_COMMON_LINES))
 S5_RECV_AGAIN_LINES = S5_RECV_PLAIN_LINES.replace(
     _S5_PLAIN_NO_HARD, "  · 이 일에서는 어려움을 헤아리는 말을 이미 한 번 했다. 이번에는 어려웠겠다거나 부담됐겠다는 식의 짐작을 붙이지 않는다.\n")
@@ -2463,9 +2592,33 @@ _S5_OTHERS_CLASH_RE = re.compile(
     r"(?:갈등|마찰|충돌|엇갈|부딪|맞서|대립|다투|다퉜|다툼|싸우|싸웠)[가-힣]*")
 
 
+# (2026-12-11 P26-12 2) 공감형 받는 말의 조건을 좁힌다 — 리더 본인의 어려움·반대·압박·실패가 낱말로 있을 때만. p2611 의 지어 붙인 공감 2건:
+#   '급히 다른 방을 구해 … 삼십 분 늦게 시작'(부사)과 팀원의 말 '덜 답답하다고 했습니다'에 종전 낱말 판정(_HARD_SAID_RE)이 걸렸다.
+#   ① 때·빠르기를 꾸미는 말(급하게·갑자기·늦어·밀려·촉박·겹쳐·한꺼번에)과 일어난 일의 이름(사고·장애·오류·누락)은 세지 않는다
+#   ② 남이 한 말을 옮긴 대목('…다고 했습니다')과 남의 어려움을 말한 대목('지쳐 있던 팀원', '팀원이 힘들어했다')은 빼고 본다.
+# 리더가 맞닥뜨린 것(반대·압박) — 남이 주어여도 리더가 겪은 일이다('팀원들이 반대해서 설득했습니다')
+_S5_HARD_FACED_RE = re.compile(r"압박|압력|재촉|독촉|반대|반발|이의|항의|거절|거부|반론|문제를?\s*제기|맞서|대립")
+# 겪은 어려움·실패·마음 — 남이 주어인 절과 남을 꾸미는 말에 든 것은 세지 않는다
+_S5_HARD_OWN_RE = re.compile(
+    r"어려(?:웠|움|워)|어렵(?:다|게|고|습)|힘들|힘든|힘겨|버거|벅찼|벅차|부담"
+    r"|실패|무산|좌절|못\s*미치|미치지\s*못|미달|쉽지\s*않|만만치|포기"
+    r"|난감|곤란|막막|당황|답답|속상|억울|불안|초조|조급|고민|스트레스|번아웃|지쳤|지치|지친")
+_S5_OTHER_WHO = r"(?:팀원|직원|구성원|동료|후배|선배|상대|담당자|수강생|강사|고객|그분|그\s*사람|두\s*사람|[가-힣]+(?:팀장|본부장|부서장|담당))(?:님)?(?:들)?"
+_S5_REPORTED_RE = re.compile(r"[^.?!,，]{0,60}?(?:다고|라고|냐고|자고|다며|라며|다는\s*(?:말|얘기|이야기|반응|의견))")      # 옮긴 말의 내용만 뺀다(뒤에 이어지는 리더 본인의 말은 남긴다)
+_S5_OTHER_HARD_RE = re.compile(
+    _S5_OTHER_WHO + r"(?:이|가|은|는|도|에게는|한테는)\s[^.?!,，]{0,30}"      # 남이 주어인 절
+    r"|[가-힣]*(?:힘들|힘든|지쳐|지친|지치|버거|부담|불안|답답|속상|어려워)[가-힣\s]{0,12}?(?:팀원|직원|구성원|동료|후배|사람|분)(?=[가-힣]{0,2}[\s,.])")      # 남을 꾸미는 말
+
+
 def hardship_own(answer: str | None) -> bool:
-    """리더의 방금 답에 리더 본인이 겪은 어려움·반대·압박·실패를 말한 대목이 있는가 — 남들 사이의 갈등을 말한 대목은 빼고 본다(5점 척도)."""
-    return hardship_said(_S5_OTHERS_CLASH_RE.sub(" ", answer or ""))
+    """리더의 방금 답에 리더 본인이 겪은 어려움·반대·압박·실패를 말한 대목이 있는가(5점 척도) — 남들 사이의 갈등 · 남이 한 말을 옮긴 대목 ·
+    남의 어려움을 말한 대목은 빼고, 때·빠르기를 꾸미는 말과 일어난 일의 이름은 세지 않는다."""
+    t = _S5_OTHERS_CLASH_RE.sub(" ", answer or "")
+    t = _S5_REPORTED_RE.sub(" ", t)
+    if _S5_HARD_FACED_RE.search(t):
+        return True
+    t = _S5_OTHER_HARD_RE.sub(" ", t)
+    return bool(_S5_HARD_OWN_RE.search(t))
 
 
 # 받는 말이 리더의 1인칭을 옮겼거나, 리더가 말하지 않은 사동(시켰다·하게 했다)을 얹었다
@@ -2481,6 +2634,34 @@ def recv_first(recv: str | None) -> bool:
 def recv_caus(recv: str | None, last_answer: str | None) -> bool:
     return bool(_S5_CAUS_RE.search(recv or "")) and not _S5_CAUS_SAID_RE.search(last_answer or "")
 
+
+# (2026-12-11 P26-12 2) 주어 어긋남 — 팀원·상대가 한 일을 리더가 한 것으로 받았는가(넘어가는 턴의 한마디에 건다). 낱말 기준의 어림이다:
+#   높임으로 맺은 받는 말의 내용 낱말과 가장 많이 겹치는 리더 답의 절(둘 이상 겹침)이 ① 남이 주어이고 ② 그 절에 리더 본인을 가리키는 말(제가·저는)도
+#   ③ 리더가 하게 했다·맡겼다는 말도 없을 때. 남이 주어인 말이 뒤의 명사를 꾸미는 꼴('팀원들이 낸 것에서 골랐습니다')은 뺀다.
+_S5_OTHER_SUBJ_RE = re.compile(_S5_OTHER_WHO + r"(?:이|가|은|는|도|끼리)\s")
+_S5_OTHER_MOD_RE = re.compile(_S5_OTHER_WHO + r"(?:이|가)\s+(?:\S+\s+){1,2}(?:것|일|안|표|의견|내용|초안|말|방식|순서)(?:에서|을|를|으로|로|에|과|와|도|은|는|이|가|대로)")
+_S5_SELF_SUBJ_RE = re.compile(r"제가|저는|저도|저희가|저희는")
+_S5_HON_RE = re.compile(r"셨|시(?:네요|군요|는군요|는|고\s*계)|십니")
+_S5_LET_RE = re.compile(r"맡겼|맡기|넘겼|넘기|시켰|부탁했|요청했|청했")
+_S5_CLAUSE_SPLIT_RE = re.compile(r"[,，]\s*|(?<=[가-힣]고)\s+|(?<=[가-힣]며)\s+|(?<=는데)\s+|(?<=지만)\s+")
+
+
+def recv_subj(recv: str | None, last_answer: str | None) -> bool:
+    """받는 말이 리더의 답에서 남이 한 일을 리더가 한 일처럼 받았는가(낱말 기준의 어림)."""
+    r = recv or ""
+    if not _S5_HON_RE.search(r):
+        return False
+    rc = _chunks(r)
+    best, best_n = "", 0
+    for sent in split_sentences((last_answer or "").replace("\n", " ")):
+        for clause in _S5_CLAUSE_SPLIT_RE.split(sent):
+            n = len(rc & _chunks(clause))
+            if n > best_n:
+                best, best_n = clause, n
+    if best_n < 2 or not _S5_OTHER_SUBJ_RE.search(best):
+        return False
+    return not (_S5_SELF_SUBJ_RE.search(best) or _S5_CAUS_SAID_RE.search(best) or _S5_LET_RE.search(best) or _S5_OTHER_MOD_RE.search(best))
+
 S5_NOTES = {
     "crit_word": "앞서 쓴 말에는 리더가 이 일을 말하며 쓰지 않은 낱말({w})이 있었다. 그 낱말 없이, 리더가 쓴 말과 일상의 말로 쓴다.",
     "state_talk": ("앞서 쓴 말에는 무엇을 들었고 무엇을 아직 듣지 못했는지, 어디까지 이르렀는지를 드러내는 표현이 있었다. 그런 표현 없이, "
@@ -2488,25 +2669,30 @@ S5_NOTES = {
     "yn_end": "앞서 쓴 질문은 예·아니오로 답이 끝나는 꼴이었다. 있었는지, 했는지를 묻지 말고 무엇을·어떻게·누가·언제로 답하게 되는 물음으로 맺는다.",
     "same_q": "앞서 쓴 질문은 이 일에서 코치가 이미 한 질문과 거의 같았다. 이미 물은 것은 다시 묻지 않고 다른 것을 묻는다.",
     "then_same": "앞서 쓴 질문은 앞의 다른 일에서 쓴 질문과 문장 틀이 거의 같았다. 이 일의 낱말로, 다른 틀로 묻는다.",
-    "broken_end": "앞서 쓴 받는 말은 끝맺음이 어색했다(-는 거네요, -거시네요 꼴). -셨군요, -시네요처럼 바로 맺는다.",
+    "broken_end": "앞서 쓴 말에는 어미가 겹치거나 끝맺음이 어색한 꼴이 있었다(-는 거네요, -셨시네요 같은 꼴). -셨군요, -시네요, -습니까처럼 바로 맺는다.",
     "recv_old": "앞서 쓴 받는 말은 리더의 방금 답이 아니라 그 앞의 답을 받았다. 방금 답에서 한 가지를 집어 받는다.",
     "recv_guess2": "이 일에서는 어려움을 헤아리는 받는 말을 이미 한 번 했다. 이번에는 짐작하는 말 없이, 리더가 방금 한 일 한 가지를 말하듯 받는다.",
     # (P26-11)
     "mark": "앞서 쓴 말에는 괄호나 번호, 숫자 같은 표지가 섞여 있었다. 코치가 할 말만, 표지 없이 쓴다.",
     "q_long": "앞서 쓴 질문은 한 번 듣고 알아듣기에 길었다. 한 가지만, 쉰 자 안팎의 한 문장으로 줄여 묻는다. 꾸미는 절을 겹치지 않는다.",
-    "then_miss": "앞서 쓴 질문은 그 일 안에서 한 것을 물었다. 이번에는 그 일 뒤를 묻는다 — 리더가 말한 것 하나를 짚어, 정해 준 갈래대로 때나 장면을 바꿔 묻는다.",
-    "then_narrow": "앞서 쓴 질문은 리더가 이 일에서 말하지 않은 사람이나 자리를 넣어 답의 방향을 좁혔다. 그런 말 없이 열어서 묻는다.",
-    "then_frame": "앞서 쓴 질문은 이 영역에서 이미 두 번 쓴 틀(그 뒤로 지금은 어떻게 하고 있느냐)이었다. 정해 준 갈래대로 다른 틀로 묻는다.",
+    "then_miss": "앞서 쓴 질문은 이번에 물을 것에서 벗어났다. 그 일 안에서 한 것을 다시 묻지 말고, 이번 턴의 안내에 적힌 방향대로 묻는다.",
+    "then_narrow": "앞서 쓴 질문은 누구 한 사람이나 어느 한 자리로, 또는 리더가 이 일에서 말하지 않은 대상으로 답의 방향을 좁혔다. 그런 말 없이 열어서 묻는다.",
+    "then_frame": "앞서 쓴 질문은 이 영역에서 이미 여러 번 쓴 틀이었다. 이번 턴의 안내에 적힌 다른 방향 가운데 이 일에 맞는 것으로 묻는다.",
+    # (P26-12)
+    "then_time": "앞서 쓴 질문에는 리더가 이 일에서 쓰지 않은 때 묶음(분기, 반기 같은 말)이 있었다. 그 말 없이 묻는다.",
+    "shown_miss": "차례의 {n}번은 리더가 이 일에서 아직 말하지 않았다. 드러난 것으로 치지 말고, 이번에 그것을 묻는다.",
     "recv_first": "앞서 쓴 받는 말은 리더가 자신을 가리킨 말(제가, 저희)을 그대로 옮겼다. 그 말 없이, 리더가 한 일 한 가지를 받는다.",
     "recv_caus": "앞서 쓴 받는 말은 리더가 말하지 않은 사실(남에게 시켰다, 하게 했다)을 얹었다. 리더가 말한 그대로만 받는다.",
 }
-# 어려움을 말하지 않은 답의 받는 말 — 종전 메모('그 상황의 무게·어려움에만 반응한다')는 없는 어려움을 지어 붙이게 했다(p2610 사람 t11). 5점 척도 · hard 가 아닌 턴에만 쓴다.
+# 받는 말의 다시 쓰기 메모 — 종전 메모('그 상황의 무게·어려움에만 반응한다')는 없는 어려움을 지어 붙이게 했다(p2610 사람 t11 · p2611 성과 t20·사람 t16).
+#   (P26-12 2) 5점 척도에서는 어려움을 말한 답이든 아니든 이 메모를 쓴다 — 메모는 '리더가 한 말의 사실 하나만, 감정·평가를 얹지 않음'.
 S5_PLAIN_NOTES = {
-    "recv_copy": "앞서 쓴 받는 말은 리더의 낱말을 여럿 옮겼다. 리더의 낱말은 둘까지만 써서, 리더가 한 일 한 가지만 짧게 받는다. 어려움이나 마음을 짐작해 붙이지 않는다.",
-    "recv_long": "앞서 쓴 받는 말이 길었다. 여덟 어절 이하로 쓴다.",
-    "recv_eval": "앞서 쓴 받는 말은 값을 매겼거나 리더의 마음·솜씨를 단정했다. 평가하거나 단정하지 않고, 리더가 한 일 한 가지만 그대로 받는다.",
+    "recv_copy": "앞서 쓴 받는 말은 리더의 문장을 거의 그대로 옮겼다. 그 가운데 사실 하나만 집어 짧게 받는다.",
+    "recv_long": "앞서 쓴 받는 말이 길었다. 열두 어절 이하로 쓴다.",
+    "recv_eval": "앞서 쓴 받는 말은 값을 매겼거나 리더의 마음·솜씨를 단정했다. 평가하거나 단정하지 않고, 리더가 한 말의 사실 하나만 그대로 받는다.",
     "recv_other": "앞서 쓴 받는 말은 리더가 아닌 사람의 속마음을 단정했다. 리더 본인이 한 일 한 가지만 받는다.",
 }
+S5_RECV_ONLY_NOTE = "받는 말에는 리더가 방금 한 말의 사실 하나만 담는다. 감정이나 평가를 얹지 않는다."
 Q_MAX_CHARS = 60      # (P26-11 5) 질문 한 문장의 글자 수(띄어쓰기 포함) — 넘으면 한 번 다시 쓴다
 
 
@@ -2515,8 +2701,9 @@ def q_long(question: str | None) -> bool:
 
 
 def turn_note(issue: str, text: str | None, leader_texts: list[str] | None, *, hard: bool = True) -> str:
-    """다시 쓰기 메모 한 줄 — 5점 척도의 것(S5_NOTES · 어려움을 말하지 않은 답의 S5_PLAIN_NOTES)이 먼저, 없으면 종전 메모."""
-    if not hard and issue in S5_PLAIN_NOTES:
+    """다시 쓰기 메모 한 줄 — 5점 척도의 것(S5_NOTES · 받는 말의 S5_PLAIN_NOTES)이 먼저, 없으면 종전 메모.
+    (P26-12 2) hard(어려움을 말한 답)여도 받는 말의 메모는 S5_PLAIN_NOTES 다 — '상황의 무게에 반응한다'는 메모는 5점 척도에서 쓰지 않는다."""
+    if issue in S5_PLAIN_NOTES:
         return S5_PLAIN_NOTES[issue]
     return s5_note(issue, text, leader_texts) if issue in S5_NOTES else RETRY_NOTES.get(issue, "")
 
@@ -2530,9 +2717,11 @@ _S5_BEYOND_MORE_RE = re.compile(r"(?:다른|타|여러)\s*[가-힣]{0,4}\s*(?:�
 
 
 def s5_issues(text: str | None, *, stage: str | None, leader_texts: list[str] | None, case_qs: list[str] | None, then_qs: list[str] | None,
-              recv_again: bool, no_beyond: bool = False, has_again: bool = False, frame_full: bool = False) -> list[str]:
+              recv_again: bool, no_beyond: bool = False, has_again: bool = False, full: list[str] | None = None,
+              exec_then: bool = False) -> list[str]:
     """(P26-10) 5점 척도의 사례 안 턴에서 다시 쓰게 할 것.
-    no_beyond — 이 턴에서는 팀 밖을 물을 수 없다(리더가 말하지 않았거나, 아직 아래 단계를 묻는 턴이거나, 이미 물었다). has_again — 종전 검사가 이미 again 을 냈다."""
+    no_beyond — 이 턴에서는 팀 밖을 물을 수 없다(리더가 말하지 않았거나, 아직 아래 단계를 묻는 턴이거나, 이미 물었다). has_again — 종전 검사가 이미 again 을 냈다.
+    full — (P26-12 1) 이 영역에서 닫힌 '그 뒤' 틀(then_full) · exec_then — 실행력의 '그 뒤' 질문(그 일이 어떻게 마무리됐는지)."""
     out: list[str] = []
     rs, q = recv_of(text), _last_question(text)
     if no_beyond and not has_again and _S5_BEYOND_MORE_RE.search(q):
@@ -2559,12 +2748,14 @@ def s5_issues(text: str | None, *, stage: str | None, leader_texts: list[str] | 
     if q_long(q):
         out.append("q_long")
     if stage == "then" and q:
-        if then_miss(q):
+        if then_miss(q, exec_then=exec_then):
             out.append("then_miss")
         if then_narrow(q, leader_texts):
             out.append("then_narrow")
-        if frame_full and then_frame(q):
+        if not exec_then and then_frame(q, full):
             out.append("then_frame")
+        if then_time(q, leader_texts):
+            out.append("then_time")      # (P26-12 1) 리더가 쓰지 않은 때 묶음(분기·반기)
     if rs and recv_first(" ".join(rs)):
         out.append("recv_first")
     if rs and recv_caus(" ".join(rs), (leader_texts or [""])[-1]):
@@ -2591,7 +2782,7 @@ def recv_only_issues(issues: list[str] | None, text: str | None, leader_texts: l
 
 def recv_new_issues(recv: str, *, last_answer: str | None, leader_texts: list[str] | None, prior: list[str] | None, recv_again: bool) -> list[str]:
     """다시 쓴 받는 말 한 문장의 결함."""
-    out = recv_list_issues([recv], last_answer, prior)
+    out = recv_list_issues([recv], last_answer, prior, max_eojeol=RECV_MAX_EOJEOL_S5, copy_ratio=RECV_COPY_RATIO_S5)      # (P26-12 2)
     for name, hit in (("crit_word", bool(crit_words(recv, leader_texts))), ("state_talk", state_talk(recv)), ("broken_end", broken_end(recv)),
                       ("mark", mark_leak(recv, leader_texts)), ("recv_old", recv_old(recv, leader_texts)), ("recv_guess2", recv_again and recv_guess(recv)),
                       ("recv_first", recv_first(recv)), ("recv_caus", recv_caus(recv, last_answer))):
@@ -2603,7 +2794,7 @@ def recv_new_issues(recv: str, *, last_answer: str | None, leader_texts: list[st
 def s5_q_left(text: str | None, issues: list[str] | None, leader_texts: list[str] | None) -> list[str]:
     """다시 쓴 뒤에도 질문에 남은 '0이어야 하는 것' — 한 번 더 다시 쓴다."""
     q = _last_question(text)
-    out = [i for i in ("yn_end", "same_q", "then_same", "then_miss", "then_narrow", "then_frame") if i in (issues or [])]      # (P26-11) '그 뒤' 질문의 뜻·대상·틀
+    out = [i for i in ("yn_end", "same_q", "then_same", "then_miss", "then_narrow", "then_frame", "then_time") if i in (issues or [])]      # (P26-11·12) '그 뒤' 질문의 뜻·대상·틀·때
     if "mark" in (issues or []) and mark_leak(drop_recv(text), leader_texts):
         out.append("mark")
     if "crit_word" in (issues or []) and crit_words(q, leader_texts):
@@ -2635,11 +2826,11 @@ def s5_finish(text: str, issues: list[str] | None, leader_texts: list[str] | Non
 
 def build_system_s5(kind: str, persona_name: str | None, *, sub_name: str | None, can_close: bool, single_tail: bool, prior: bool,
                     tail_levels: bool, plan: str, hard: bool, stage: str | None = None, items: list | None = None, recv_again: bool = False,
-                    then_n: int = 0, frame_full: bool = False) -> str:
+                    then_full: list[str] | None = None) -> str:
     """(P26-9) 5점 척도의 사례 중간·마무리 턴 지시문 — 뼈대(받는 말 + 질문, 닫음 표지, 합쇼체 줄, 말투)는 build_system_s 와 같다.
     stage — (P26-10) 'act'(그 일 안의 행동) · 'then'('그 뒤' 열린 질문) · 'ladder'(아직 비어 있는 것만 아래부터 하나). 그 밖('tail' · 'prior' · None)은 P26-9 조립.
     items — ladder 의 차례((열쇠, 문장) — s5_items). recv_again — 이 일에서 짐작형 받는 말을 이미 한 번 썼다(hard 는 False 로 넘어온다).
-    then_n — (P26-11 2) 이 세션에서 '그 뒤'를 이미 물은 횟수(갈래를 돌린다) · frame_full — 이 영역에서 '지금' 뼈대를 이미 두 번 썼다.
+    then_full — (P26-12 1) 이 영역에서 이미 절반을 채운 '그 뒤' 틀(then_full — 지시문에서 닫는다). 실행력은 '그 뒤' 대신 그 일이 어떻게 마무리됐는지를 묻는다.
     (P26-11 1) 차례가 있는 ladder 턴은 지시문 끝에 출력 꼴(JSON — ladder_out_lines)이 붙고, 글 속의 닫음 표지 줄은 뺀다."""
     from diag_project.services.persona_register import register_hint, register_of
     tail = kind == "mid" and single_tail
@@ -2650,8 +2841,11 @@ def build_system_s5(kind: str, persona_name: str | None, *, sub_name: str | None
     if stage == "act" and kind == "mid":
         body = _S5_MID_ACT.replace(_RECV_SLOT, recv) + S5_ACT_LINE
     elif stage == "then":
-        body = ((_S5_MID_THEN if kind == "mid" else _S5_WRAP_THEN).replace(_RECV_SLOT, recv).replace(_S5_THEN_SLOT, then_pick_lines(then_n, frame_full))
-                + (SINGLE_TAIL_LINE + S5_SHORT_TAIL_LINE if tail else ""))
+        if s5_type(sub_name) == "exec":      # (P26-12 1) 실행력 — 그 일이 어떻게 마무리됐는지
+            body = (_S5_MID_THEN_EXEC if kind == "mid" else _S5_WRAP_THEN_EXEC).replace(_RECV_SLOT, recv)
+        else:
+            body = (_S5_MID_THEN if kind == "mid" else _S5_WRAP_THEN).replace(_RECV_SLOT, recv).replace(_S5_THEN_SLOT, then_pick_lines(then_full))
+        body += (SINGLE_TAIL_LINE + S5_SHORT_TAIL_LINE if tail else "")
     elif json_out:
         base = _S5_MID_LADDER if kind == "mid" else S_KIND_S5["wrap"].replace(_S5_WRAP_CLOSE_LINE, "")
         body = base.replace(_RECV_SLOT, recv) + _ladder_lines_s5(kind, sub_name, plan, list(items or []), can_close)
@@ -2786,14 +2980,14 @@ def tidy_s(text: str | None, *, mode: str, notice: str | None = None) -> tuple[s
 
 
 def turn_issues_s(text: str | None, info: dict | None, *, mode: str, last_answer: str | None, asked: set[str] | None = None,
-                  single_tail: bool = False, prior_recv: list[str] | None = None) -> list[str]:
+                  single_tail: bool = False, prior_recv: list[str] | None = None, s5: bool = False) -> list[str]:
     """Sonnet 이 쓴 사례 턴에서 한 번 다시 쓰게 할 것 — again(이 사례에서 이미 물은 팀의 방식·팀 밖) · 받는 말(recv_issues — P24-3) ·
     two_q(질문 문장이 둘) · jeohui(코치 말의 '저희') · alt(P24-1 — 사례 중간 턴이 둘 가운데 고르게 함).
     (P24-3) 마무리 턴의 이해 확인 길이(sum_long·sum_meta)와 사례 중간 턴의 앞 절 길이(front_long)는 보지 않는다 — 이해 확인 문장이 없어졌고 앞 절 규칙은 뺐다."""
     out: list[str] = []
     if set(asked or ()) & asked_kinds(text):
         out.append("again")
-    out.extend(recv_issues(text, last_answer, prior_recv))
+    out.extend(recv_issues(text, last_answer, prior_recv, s5=s5))
     if int((info or {}).get("n_q") or 0) >= 2:
         out.append("two_q")
     if mode == "mid" and asks_pick(text):
@@ -2881,18 +3075,23 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
     meta["hard"] = 1 if hard else 0
     if _s5:
         meta["stage"] = stage
-    then_n = len([q for q in (then_qs or []) if q]) if _s5 else 0      # (P26-11 2) 갈래를 돌리는 순번
-    frame_full = bool(_s5 and stage == "then" and sum(1 for q in (then_area or []) if then_frame(q)) >= THEN_FRAME_AREA_MAX)
+    exec_then = bool(_s5 and stage == "then" and s5_type(sub_name) == "exec")      # (P26-12 1) 실행력 — 그 일이 어떻게 마무리됐는지
+    full = then_full(then_area) if (_s5 and stage == "then" and not exec_then) else []      # (P26-12 1) 이 영역에서 절반을 채운 틀 — 이번에는 닫는다
     ladder_json = bool(_s5 and stage == "ladder" and items)      # (P26-11 1) 차례가 있는 턴 — 출력이 JSON(고른 것은 말과 다른 칸으로 받는다)
+    if _s5 and stage == "ladder" and not items and s5_type(sub_name) != "exec" and (mode == "wrap" or can_close):
+        # (2026-12-11 P26-12 4) 차례가 빈 턴 — 차례의 것을 이미 한 번씩 묻거나 들었다. 더 물을 것이 없으므로 모델을 부르지 않고 닫는다
+        #   (p2611 사람 사례 2: 차례를 다 쓴 뒤 2턴을 더 물었다 — 닫는 길이 차례가 있는 JSON 턴에만 있었다). 닫을 수 없는 턴(꼬리 답이 둘에 못 미치거나
+        #   행동 칸이 비었다)과 실행력은 종전대로 모델이 쓴다.
+        meta.update({"close": 1, "close_reason": "shown:all_asked", "aim": "close", "empty_close": 1})
+        return None, "close"
     system = build_system_s(mode, persona_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), tail_levels=bool(levels), plan=plan, hard=hard,
-                            sub_name=sub_name, s5_ctx=({"stage": stage, "items": items, "recv_again": recv_again, "then_n": then_n,
-                                                        "frame_full": frame_full} if _s5 else None))
+                            sub_name=sub_name, s5_ctx=({"stage": stage, "items": items, "recv_again": recv_again, "then_full": full} if _s5 else None))
     case_qs = [q for q in (_last_question(t) for r, t in case if r == "model") if q] if _s5 else []
     then_prev = [q for q in (then_qs or []) if q] if (_s5 and stage == "then") else []
     if _s5 and stage == "then":
-        meta["then_angle"] = S5_THEN_ANGLES[then_angle(then_n)[0]][0]
-        if frame_full:
-            meta["frame_full"] = 1
+        meta["then_branch"] = "exec" if exec_then else "nature"
+        if full:
+            meta["then_full"] = list(full)
 
     def _done(t_: str, inf_: dict, iss_: list[str], how_: str) -> tuple[str | None, str]:
         if not _s5:
@@ -2918,8 +3117,9 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
     async def _recv_again(t0: str, inf0: dict, iss0: list[str]) -> tuple[str | None, str]:
         """(P26-11 8) 받는 말만 다시 쓴다 — 질문은 처음 것 그대로. 다시 쓴 받는 말이 확인에서 떨어지면 받는 말 없이 질문만 낸다."""
         q0 = _last_question(t0)
+        # (P26-12 2) 메모는 걸린 까닭 + '리더가 한 말의 사실 하나만, 감정·평가를 얹지 않음' — '상황의 무게에 반응한다' 류는 넣지 않는다
         note_r = (f"질문은 이 문장으로 정해졌다: {q0} 이 질문 앞에 놓일 받는 말 한 문장만 쓴다. "
-                  + " ".join(dict.fromkeys(x for x in (turn_note(i, t0, leader_texts, hard=hard) for i in iss0) if x)))
+                  + " ".join(dict.fromkeys(x for x in (turn_note(i, t0, leader_texts, hard=hard) for i in iss0) if x)) + " " + S5_RECV_ONLY_NOTE)
         meta["rewrite_recv"] = 1
         new, bad = "", ["error"]
         try:
@@ -2965,7 +3165,21 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
             if lad is not None:
                 # (P26-11 1) 고른 것은 말과 다른 칸으로 받았다 — 리더에게는 receive 와 question 만 나간다
                 aim_n = lad["aim"]
-                meta["shown"] = [items[i - 1][0] for i in lad["shown"]]
+                # (P26-12 4) 드러났다고 적은 것은 리더의 말에 그 내용이 있을 때만 받아들인다 — 없는 것은 원장에 적지 않고 기록(shown_drop)만 남긴다
+                _sh_all = [(i, items[i - 1][0]) for i in lad["shown"]]
+                _sh_bad = [(i, k) for i, k in _sh_all if not shown_ok(k, leader_texts)]
+                meta["shown"] = [k for i, k in _sh_all if (i, k) not in _sh_bad]
+                if _sh_bad:
+                    meta["shown_drop"] = [k for _, k in _sh_bad]
+                    _low = min(i for i, _ in _sh_bad)
+                    if attempt == 0 and (not lad["question"] or (aim_n or 0) > _low):
+                        # 말하지 않은 것을 건너뛰고 그 위의 것을 물었거나 닫으려 했다 — 한 번 다시 쓰게 한다(그것을 묻게)
+                        why = "shown_miss"
+                        note = S5_NOTES[why].replace("{n}", str(_low))
+                        meta["rewrite"] = why
+                        if trace is not None:
+                            trace.append([f"coach_v2:{mode}", why, clean(out)[:200]])
+                        continue
                 if not lad["question"]:
                     if mode == "wrap" or can_close:      # (P26-11 3) 차례의 것이 모두 드러났다 — 이미 들은 것을 다시 묻지 않고 닫는다
                         meta["close"] = 1
@@ -3005,12 +3219,12 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
             if trace is not None:
                 trace.append([f"coach_v2:{mode}", why, text[:200]])
             continue
-        issues = turn_issues_s(text, info, mode=mode, last_answer=last_answer, asked=asked, single_tail=single_tail, prior_recv=recvs)
+        issues = turn_issues_s(text, info, mode=mode, last_answer=last_answer, asked=asked, single_tail=single_tail, prior_recv=recvs, s5=_s5)
         if _n_il and _broken_il:
             issues.append("instr_leak")      # 뗀 뒤 문장이 성립하지 않는다 — 한 번 다시 쓰고, 그래도 그러면 마무리 턴은 이해 확인을 뺀다
         if _s5:
             issues += s5_issues(text, stage=stage, leader_texts=leader_texts, case_qs=case_qs, then_qs=then_prev, recv_again=recv_again,
-                                no_beyond="beyond" in asked, has_again="again" in issues, frame_full=frame_full)
+                                no_beyond="beyond" in asked, has_again="again" in issues, full=full, exec_then=exec_then)
             info["aim"] = s5_aim(stage, items, aim_n, text)
             if stage == "ladder" and items:
                 info["aim_of"] = len(items)

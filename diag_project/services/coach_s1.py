@@ -153,8 +153,10 @@ def _usable(llm) -> str | None:
 
 # ── 넘어가는 턴 ───────────────────────────────────────────────────────────────────────────────────────────
 def bridge_issues(o: dict, *, leader_last: str, prior_recv: list[str], sub_names: list[str], persona_name: str | None,
-                  leader_texts: list[str]) -> list[str]:
-    """넘어가는 턴 출력의 결함 목록 — 단단한 것(쓸 수 없음): parse·no_question·two_q·register·leak·fixed·sub_name / 무른 것: 그 밖."""
+                  leader_texts: list[str], q_fixed: bool = False) -> list[str]:
+    """넘어가는 턴 출력의 결함 목록 — 단단한 것(쓸 수 없음): parse·no_question·two_q·register·leak·fixed·sub_name / 무른 것: 그 밖.
+    q_fixed — (P26-12 3) 5점 척도: 여는 질문은 사전 문안 그대로다(코드가 붙였다). 질문 문장은 하위역량 이름·연결 문구·길이 검사에 넣지 않고,
+      한마디의 낱말 겹침은 5점 척도 기준(리더의 한 문장을 60% 이상 옮김)으로 본다. 넘기지 않으면 종전 그대로."""
     if not o or not o.get("question"):
         return ["parse" if not o else "no_question"]
     closing, bridge, q = o.get("closing", ""), o.get("bridge", ""), o.get("question", "")
@@ -170,7 +172,8 @@ def bridge_issues(o: dict, *, leader_last: str, prior_recv: list[str], sub_names
         out.append(why)
     if _FIXED_RE.search(closing) or _FIXED_RE.search(bridge):
         out.append("fixed")
-    if any(n and n in whole for n in (sub_names or [])):
+    said = " ".join(x for x in (closing, bridge) if x) if q_fixed else whole
+    if any(n and n in said for n in (sub_names or [])):
         out.append("sub_name")
     if closing and not _one_statement(closing):
         out.append("closing_shape")
@@ -178,11 +181,14 @@ def bridge_issues(o: dict, *, leader_last: str, prior_recv: list[str], sub_names
         out.append("bridge_shape")
     if closing:
         # (P25 A-2) 한마디는 리더 답의 한 가지를 말하듯 받는 꼴 — 어려움·마음을 짐작하는 말은 리더가 어려움을 말한 답에도 붙이지 않는다(strict)
-        out.extend(x for x in C.recv_list_issues(_sents(closing)[:1], leader_last, prior_recv, max_eojeol=CLOSING_MAX_EOJEOL, invent=False) if x != "recv_many")
+        out.extend(x for x in C.recv_list_issues(_sents(closing)[:1], leader_last, prior_recv, max_eojeol=CLOSING_MAX_EOJEOL, invent=False,
+                                                 copy_ratio=(C.RECV_COPY_RATIO_S5 if q_fixed else None)) if x != "recv_many")
         if C.recv_invent(closing, leader_last, strict=True):
             out.append("recv_invent")
     if bridge and C.self_sense(bridge):
         out.append("bridge_self")      # (P25 A-1) 잇는 말에 코치 자신의 감각·감정·기억
+    if q_fixed:
+        return out
     if C.self_sense(q):
         out.append("self")
     if _LINK_RE.search(q):
@@ -206,11 +212,33 @@ _BRIDGE_SHAPES_LINE_S5 = ("턴마다 같은 말머리, 같은 틀로 쓰지 않�
 
 # (2026-12-11 P26-11 7·8) 5점 척도의 넘김말 지시 — 종전 줄의 '까닭이나 결을 한마디로 잇는다'에서 '결' 꼴이 나왔다(p2610: 결을 바꿔 · 결이 다르게 · 다른 결).
 #   그 낱말을 빼고, 넘김말은 무엇을 하겠다고 알리는 문장이 아니라 짧은 구절 하나로 쓰게 한다(p2610 다시 쓴 8턴 가운데 6턴이 다 쓴 틀 — 대부분 '…쪽으로 가 보겠습니다').
+# (2026-12-11 P26-12 3) 넘김말을 여는 질문의 앞 절로 붙이지 않는다 — p2611: P26-11 의 '짧은 구절' 지시로 넘김말이 질문 앞 절이 되어 여는 질문 넷이 67~83자였고,
+#   들은 것을 정산하는 넘김말('…얘기까지 들었으니, 이제 … 넘어가 보겠습니다')과 뜻이 통하지 않는 넘김말('…궁금해서입니다')이 하나씩 나갔다.
+#   ① 여는 질문은 사전 문안 그대로 한 문장 — 모델이 쓰지 않고 코드가 [다음에 물을 것]을 그대로 붙인다(출력은 closing 과 bridge 둘)
+#   ② 넘김말은 마침표로 맺은 짧은 한 문장으로 따로 — 다음 물음이 무엇에 관한 것인지만. 들은 것을 정리하거나 세지 않고, 왜 묻는지를 풀이하지 않는다
+#   ③ 한마디(closing)에도 주어·1인칭·얹은 사동 지시와 검사(coach_v2.recv_first · recv_caus · recv_subj)
+_BRIDGE_HEAD_OLD = "[이번 턴] 한 이야기를 끝내고 다음 화제로 넘어가는 턴. 세 토막을 쓴다.\n"
+_BRIDGE_HEAD_S5 = ("[이번 턴] 한 이야기를 끝내고 다음 화제로 넘어가는 턴. 두 토막(closing, bridge)을 쓴다. "
+                   "여는 질문은 코치가 따로 쓰지 않는다 — [다음에 물을 것]이 이 턴의 끝에 그대로 붙는다.\n")
+_BRIDGE_B_OLD = "- bridge: 다음 화제로 잇는 말. 한 문장 또는 한 구절. 다른 일을 묻겠다는 식의 정해진 말로 때우지 않는다 — "
+_BRIDGE_B_S5 = ("- closing 은 주어를 바꾸지 않는다 — 팀원이나 상대가 한 일을 리더가 한 일처럼 받지 않는다. 리더가 그렇게 말하지 않았는데 남에게 시켰다거나 "
+                "하게 했다는 꼴로 받지 않는다. 리더가 자신을 가리킨 말을 그대로 옮기지 않는다.\n"
+                "- bridge: 다음 화제로 잇는 말. 마침표로 맺은 짧은 한 문장(열 어절 이하)으로 따로 쓴다 — 뒤에 붙을 질문의 앞 절처럼 쉼표로 끝내지 않는다. ")
 _BRIDGE_WHY_OLD = "방금 이야기에서 다음 물음으로 넘어가는 까닭이나 결을 한마디로 잇는다. "
-_BRIDGE_WHY_S5 = ("방금 이야기에서 다음 물음으로 넘어가는 까닭을 짧은 구절 하나로 잇는다. 코치가 이제 무엇을 묻겠다, 어디로 넘어가겠다고 알리는 문장으로 쓰지 않는다. ")
+_BRIDGE_WHY_S5 = ("다음 물음이 무엇에 관한 것인지만 알린다. 방금 이야기에서 무엇을 어디까지 들었는지를 정리하거나 세는 말을 넣지 않는다. "
+                  "왜 묻는지를 풀이하지 않는다. ")
 _BRIDGE_Q_OLD = "- question: [다음에 물을 것]의 뜻을 지키되 말을 바꿔 쓴다. 물음은 하나. 앞의 여는 질문들과 같은 문장 틀을 되풀이하지 않는다.\n"
-_BRIDGE_Q_S5 = ("- question: [다음에 물을 것]의 뜻을 지키되 말을 바꿔 쓴다. 물음은 하나. 한 번 듣고 알아들을 길이의 한 문장(쉰 자 안팎)으로 쓴다. "
-                "앞의 여는 질문들과 같은 문장 틀을 되풀이하지 않는다.\n")
+_BRIDGE_Q_S5 = "- 물음은 closing 에도 bridge 에도 넣지 않는다. [다음에 물을 것]의 문장을 옮겨 쓰지 않는다.\n"
+_BRIDGE_NEW_OLD = ("- 다음 물음은 방금 이야기와 다른 새 일을 묻는다. bridge 와 question 은 방금 이야기 속의 일이 다음 물음의 일로 이어진 것처럼 사실로 잇지 않는다. "
+                   "question 에는 방금 이야기를 가리키는 말을 넣지 않는다.\n")
+_BRIDGE_NEW_S5 = "- 다음 물음은 방금 이야기와 다른 새 일을 묻는다. bridge 는 방금 이야기 속의 일이 다음 물음의 일로 이어진 것처럼 사실로 잇지 않는다.\n"
+_BRIDGE_LEN_OLD = "- 세 토막을 합쳐 마흔다섯 어절을 넘기지 않는다.\n\n"
+_BRIDGE_LEN_S5 = "- 두 토막을 합쳐 스무 어절을 넘기지 않는다.\n\n"
+_BRIDGE_OUT_OLD = '출력: {"closing": "…", "bridge": "…", "question": "…"}'
+_BRIDGE_OUT_S5 = '출력: {"closing": "…", "bridge": "…"}'
+_BRIDGE_S5_SWAPS = ((_BRIDGE_HEAD_OLD, _BRIDGE_HEAD_S5), (_BRIDGE_B_OLD, _BRIDGE_B_S5), (_BRIDGE_WHY_OLD, _BRIDGE_WHY_S5), (_BRIDGE_Q_OLD, _BRIDGE_Q_S5),
+                    (_BRIDGE_NEW_OLD, _BRIDGE_NEW_S5), (_BRIDGE_LEN_OLD, _BRIDGE_LEN_S5), (_BRIDGE_OUT_OLD, _BRIDGE_OUT_S5))
+BRIDGE_S5_MAX_EOJEOL = 12      # 넘김말 한 문장의 길이(지시는 열 어절) — 넘으면 한 번 다시 쓰고, 남으면 뗀다
 # 다 쓴 틀은 이름이 아니라 실제로 걸리는 말로 알린다(첫 호출부터)
 FRAME_WORDS = {
     "눈을 돌리다": "눈을 돌려 · 눈길 · 시선", "물러나다·비켜 서다": "물러나 · 물러서 · 비켜 서 · 떨어져서",
@@ -223,11 +251,14 @@ def _bridge_user(case, next_q, prior_opens, prior_recv, note, prior_leads=None, 
     """avoid_frames — (P26-10 6) None 이면 종전 지시문 그대로. 목록(비어 있어도)이면 5점 척도의 지시문."""
     leads = [x for x in (prior_leads or []) if x]
     s5 = avoid_frames is not None
-    text = _bridge_user_base(case, next_q, prior_opens, prior_recv, note, leads, avoid_frames, s5)
+    # (P26-12 3) 5점 척도 — 여는 질문은 모델이 쓰지 않는다. [앞의 여는 질문들]은 넣지 않는다(질문의 틀을 고를 일이 없다)
+    text = _bridge_user_base(case, next_q, ([] if s5 else prior_opens), prior_recv, note, leads, avoid_frames, s5)
     if not s5:
         return text
-    assert _BRIDGE_WHY_OLD in text and _BRIDGE_Q_OLD in text
-    return text.replace(_BRIDGE_WHY_OLD, _BRIDGE_WHY_S5).replace(_BRIDGE_Q_OLD, _BRIDGE_Q_S5)
+    for old, new in _BRIDGE_S5_SWAPS:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    return text
 
 
 def _bridge_user_base(case, next_q, prior_opens, prior_recv, note, leads, avoid_frames, s5) -> str:
@@ -286,6 +317,9 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
             logger.warning("coach s1 bridge failed: %s", e)
             why = "error"
             continue
+        if avoid_frames is not None and o:
+            # (P26-12 3) 5점 척도 — 여는 질문은 사전 문안 그대로 한 문장. 모델이 question 을 써 왔어도 쓰지 않는다
+            o = {"closing": str(o.get("closing") or ""), "bridge": str(o.get("bridge") or ""), "question": (next_q or "").strip()}
         if avoid_frames is not None and attempt == 1 and o:
             # (P26-11 1) 마지막 거름 — 다시 쓴 것에도 안쪽 표지(대괄호·번호·끝에 홀로 붙은 숫자)가 남았으면 떼고 본다(첫 번째는 걸어서 다시 쓰게 한다)
             _said_m = list(leader_texts) + [next_q or ""]
@@ -298,7 +332,7 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
         if o.get("bridge"):
             o["bridge"] = C.fit_register(C.formal_alias(persona_name), _join_mark(o["bridge"]))      # (P24-4 6) 구절이면 쉼표로 끝낸다
         issues = bridge_issues(o, leader_last=leader_last, prior_recv=prior_recv, sub_names=list(sub_names or []), persona_name=persona_name,
-                               leader_texts=leader_texts)
+                               leader_texts=leader_texts, q_fixed=avoid_frames is not None)
         if avoid_frames is not None:
             issues += bridge_issues_s5(o, leader_texts=leader_texts, next_q=next_q, avoid_frames=avoid_frames)      # (P26-10 1·5·6)
         if issues and trace is not None:
@@ -394,9 +428,40 @@ def bridge_issues_s5(o: dict, *, leader_texts: list[str], next_q: str, avoid_fra
         out.append("broken_end")
     if any(f in (avoid_frames or []) for f in bridge_frames(bridge)):
         out.append("bridge_frame")
-    if any(C.mark_leak(x, list(leader_texts or []) + [next_q or ""]) for x in (closing, bridge, q) if x):
-        out.append("mark")      # (P26-11 1) 마지막 거름 — 대괄호 · '겨냥' · '번호' · 끝에 홀로 붙은 숫자
+    if any(C.mark_leak(x, list(leader_texts or []) + [next_q or ""]) for x in (closing, bridge) if x):
+        out.append("mark")      # (P26-11 1) 마지막 거름 — 대괄호 · '겨냥' · '번호' · 끝에 홀로 붙은 숫자(P26-12: 질문은 사전 문안이라 보지 않는다)
+    # (P26-12 2) 한마디에도 1인칭 · 얹은 사동 · 주어 검사
+    _last = (leader_texts or [""])[-1]
+    if closing and C.recv_first(closing):
+        out.append("recv_first")
+    if closing and C.recv_caus(closing, _last):
+        out.append("recv_caus")
+    if closing and C.recv_subj(closing, _last):
+        out.append("recv_subj")
+    # (P26-12 3) 넘김말 — 마침표로 맺은 짧은 한 문장. 들은 것을 정산하는 말 · 왜 묻는지를 풀이하다 만 말은 쓰지 않는다
+    if bridge:
+        _b = re.sub(r"[\s,，.!…~]+$", "", bridge)
+        if bridge.rstrip().endswith((",", "，")) or not _SENT_END_RE.search(_b):
+            out.append("bridge_clause")
+        if len(bridge.split()) > BRIDGE_S5_MAX_EOJEOL:
+            out.append("bridge_long")
+        if bridge_settle(bridge):
+            out.append("bridge_settle")
+        if _BRIDGE_WHY_END_RE.search(_b):
+            out.append("bridge_why")
     return out
+
+
+# (P26-12 3) 들은 것을 정산하는 말 — '…얘기까지 들었으니', '…는 충분히 들었고', '…이야기는 여기까지 하고'
+_BRIDGE_SETTLE_RE = re.compile(
+    r"(?:까지|은|는|도|을|를)\s*(?:잘\s*|다\s*|두루\s*|충분히\s*|이미\s*)?(?:들었|살펴봤|살펴보았|짚었|나눴|확인했|봤)(?:으니|으므로|고|는데|습니다|네요|군요|어요)"
+    r"|들었으니|여기까지\s*(?:하고|듣고|보고|로\s*하고)|이야기(?:는|를)\s*(?:마쳤|마치고|끝냈|끝내고)|마무리(?:하고|됐으니|했으니|되었으니)")
+# 왜 묻는지를 풀이하다 만 말 — 까닭 꼴로 끝난 문장('…궁금해서입니다', '…때문입니다')
+_BRIDGE_WHY_END_RE = re.compile(r"(?:해서|어서|아서|라서|려고|때문|까닭|이유)(?:입니다|이에요|예요|인데요|이지요|이죠)$|궁금(?:합니다|해요|했습니다|해졌습니다)$")
+
+
+def bridge_settle(bridge: str | None) -> bool:
+    return bool(_BRIDGE_SETTLE_RE.search(bridge or ""))
 
 
 def _s5_note(issue: str, o: dict, leader_texts: list[str], avoid_frames: list[str] | None) -> str:
@@ -405,9 +470,24 @@ def _s5_note(issue: str, o: dict, leader_texts: list[str], avoid_frames: list[st
     if issue == "bridge_frame":
         return (f"bridge 가 이미 쓴 틀({' · '.join(FRAME_WORDS.get(f, f) for f in bridge_frames(o.get('bridge')) if f in avoid_frames)})로 쓰였다. "
                 "그 말 없이 짧은 구절로 잇거나 bridge 를 비운다.")
+    if issue in _S5_BRIDGE_NOTES:
+        return _S5_BRIDGE_NOTES[issue]
+    if issue == "recv_copy":
+        return "closing 이 리더의 문장을 거의 그대로 옮겼다. 그 가운데 리더가 한 일 한 가지만 짧게 받는다."
     if issue in C.S5_NOTES:
-        return C.s5_note(issue, " ".join(str(o.get(k) or "") for k in ("closing", "bridge", "question")), leader_texts)
+        return C.s5_note(issue, " ".join(str(o.get(k) or "") for k in ("closing", "bridge")), leader_texts)
     return ""
+
+
+_S5_BRIDGE_NOTES = {
+    "bridge_clause": "bridge 가 맺지 않은 구절이었다. 마침표로 맺은 짧은 한 문장으로 쓰거나 bridge 를 비운다.",
+    "bridge_long": "bridge 가 길었다. 열 어절 이하의 한 문장으로 쓴다.",
+    "bridge_settle": "bridge 가 방금 이야기에서 무엇을 어디까지 들었는지를 정리했다. 그런 말 없이, 다음 물음이 무엇에 관한 것인지만 짧게 알린다.",
+    "bridge_why": "bridge 가 왜 묻는지를 풀이하다 끝났다. 까닭을 대지 말고, 다음 물음이 무엇에 관한 것인지만 짧게 알리거나 bridge 를 비운다.",
+    "recv_subj": "closing 이 팀원이나 상대가 한 일을 리더가 한 일처럼 받았다. 리더 본인이 한 일 한 가지만 받는다.",
+    "recv_first": "closing 이 리더가 자신을 가리킨 말을 그대로 옮겼다. 그 말 없이 리더가 한 일 한 가지를 받는다.",
+    "recv_caus": "closing 이 리더가 말하지 않은 사실(남에게 시켰다, 하게 했다)을 얹었다. 리더가 말한 그대로만 받는다.",
+}
 
 
 def _bridge_finish(o: dict, issues: list[str], meta: dict, s5_leader: list[str] | None = None, next_q: str = "") -> str:
@@ -419,18 +499,26 @@ def _bridge_finish(o: dict, issues: list[str], meta: dict, s5_leader: list[str] 
     if s5_leader is not None:
         _hit = lambda t: bool(t) and bool(C.crit_words(t, s5_leader) or C.state_talk(t))      # noqa: E731
         _said = list(s5_leader) + [next_q or ""]
-        if closing and (_hit(closing) or C.broken_end(closing) or C.mark_leak(closing, _said)):
-            meta["closing_drop_s5"] = 1
+        _subj = [x for x in ("recv_first", "recv_caus", "recv_subj") if x in left]      # (P26-12 2) 다시 쓴 뒤에도 남은 1인칭·얹은 사동·주어 어긋남 — 한마디를 뗀다
+        if closing and (_hit(closing) or C.broken_end(closing) or C.mark_leak(closing, _said) or _subj):
+            meta["closing_drop_s5"] = "+".join(_subj) or 1
             closing = ""
-        if bridge and (_hit(bridge) or "bridge_frame" in left or C.broken_end(bridge) or C.mark_leak(bridge, _said)):
-            meta["bridge_drop_s5"] = 1
+        _bshape = [x for x in ("bridge_clause", "bridge_long", "bridge_settle", "bridge_why") if x in left]      # (P26-12 3) 남은 넘김말의 꼴·정산·풀이 — 넘김말을 뗀다
+        if bridge and (_hit(bridge) or "bridge_frame" in left or C.broken_end(bridge) or C.mark_leak(bridge, _said) or _bshape):
+            meta["bridge_drop_s5"] = "+".join(_bshape) or 1
             bridge = ""
+        left = [x for x in left if x not in ("recv_first", "recv_caus", "recv_subj", "bridge_clause", "bridge_long", "bridge_settle", "bridge_why")]
         if C.mark_leak(q, _said):
             q = C.strip_marks(q)      # (P26-11 1) 질문에 남은 표지는 뗀다 — 그래도 남으면 기록 left 에 둔다
             meta["mark_strip"] = 1
         left = [x for x in left if x not in ("state_talk", "broken_end", "bridge_frame") and not (x == "mark" and not C.mark_leak(q, _said))
                 and not (x == "crit_word" and not C.crit_words(str(o.get("question") or ""), list(s5_leader) + [next_q or ""]))]
         meta["frames"] = bridge_frames(bridge)
+        # (P26-12 3) 여는 질문의 길이 — 사전 문안 한 문장(코드가 붙이는 앞 절은 빼고 센다. 앞 절을 넣은 길이는 따로 적는다)
+        meta["q_chars"] = len(str(o.get("question") or "").strip())
+        meta["q_chars_all"] = len(q.strip())
+        if C.q_long(str(o.get("question") or "")):
+            meta["q_long"] = 1
     if any(x in left for x in _CLOSING_DROP):
         meta["closing_drop"] = "+".join(x for x in left if x in _CLOSING_DROP)
         closing, left = "", [x for x in left if not x.startswith("recv_") and x != "closing_shape"]

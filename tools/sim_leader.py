@@ -198,6 +198,34 @@ class Leader:
                  "'팀 밖의 그 부서가 지금 그것을 쓰는 모습', '그것을 언제 어떻게 하고 있는지'에 해당하는 것을 가진 대로 이어서 말한다 — 가진 항목마다 한두 문장씩, "
                  "모두 합쳐 다섯 문장 이내. 이 물음에는 그 밖의 항목(때·자리, 그렇게 정한 까닭, 어디서 나왔는지, 배운 점 등)을 꺼내지 않는다. ")
 
+    # (2026-12-11 P26-12 8) 프로필에 brief_ref 가 있을 때만(옛 프로필의 답은 바뀌지 않는다) —
+    #   ① 코치의 높임말을 자기 말로 되받지 않는다(p2611: "…팀원들과 함께 보게 하신 것이 핵심이었습니다") ② 이미 말한 일을 다시 꺼낼 때는
+    #   같은 긴 문단을 되풀이하지 않고 실제 리더처럼 짧게 가리킨다(p2611: 같은 네 문장 문단이 세 번).
+    SELF_RULE = ("코치가 방금 한 말을 내 말로 옮겨 답을 시작하지 않는다. 내가 한 일을 말할 때 나를 높이는 말(하신, 하셨, 하게 하신)을 쓰지 않는다 — "
+                 "내가 한 일은 '했습니다'로 말한다. ")
+    BRIEF_REF_RULE = ("이미 한 번 길게 말한 일을 다시 꺼내는 답이다. 두 문장 이내로 답한다 — 그 일을 그때 쓴 낱말 두세 개로 짧게 가리키고, "
+                      "[이번에 말할 사실] 가운데 코치의 이번 질문에 가장 가까운 행동 한 가지만 말한다. 앞에서 한 설명을 처음부터 되풀이하지 않는다")
+    _SELF_HON_RE = re.compile(r"(?:하신|으신|[가-힣]신)\s*(?:것|일|부분|점|덕분)|하셨(?:습니다|어요|고|는데|던)|게\s*하신")
+
+    def _strip_echo(self, answer: str, coach_text: str) -> str:
+        """코치의 높임말을 되받은 문장을 뗀다 — 나를 높이는 꼴이 있고, 그 문장의 내용 낱말 절반 이상이 코치의 방금 말에 있는 문장. 다 떼이면 그대로 둔다."""
+        if not self.p.get("brief_ref") or not (answer or "").strip():
+            return answer
+        from diag_project.services.coach_v2 import _chunks
+        from diag_project.services.turn_checks import split_sentences
+        cc = _chunks(coach_text or "")
+        keep, cut = [], 0
+        for x in (t.strip() for t in split_sentences(answer) if t.strip()):
+            xc = _chunks(x)
+            if self._SELF_HON_RE.search(x) and xc and len(xc & cc) * 2 >= len(xc):
+                cut += 1
+                continue
+            keep.append(x)
+        if not cut or not keep:
+            return answer
+        self.n_echo_cut = getattr(self, "n_echo_cut", 0) + cut
+        return " ".join(keep)
+
     async def _answer_matched(self, coach_text: str) -> str:
         from diag_project.llm_service import GeminiService
         if self._svc is None:
@@ -214,6 +242,7 @@ class Leader:
             "항목에 없는 내용을 지어내지 않는다. 묻지 않은 항목을 먼저 꺼내지 않는다. 항목의 이름(때·자리 같은 말)은 말하지 않는다. "
             + (self.THEN_RULE if self.p.get("then_open") else "") +
             f"코치의 말을 되풀이하지 않는다. {self.p.get('speech') or '존댓말, 구어체'}. 질문하지 않는다. '음,'·'네,'·'그랬죠' 같은 추임새로 문장을 시작하지 않는다. "
+            + (self.SELF_RULE if self.p.get("brief_ref") else "")
             + (f"최대 {self.p['max_sentences']}문장." if self.p.get("max_sentences") else "두세 문장 안팎.")
         )
         recent = "\n".join(f"{'코치' if r == 'model' else '나'}: {t}" for r, t in self.history[-6:])
@@ -223,7 +252,7 @@ class Leader:
             out = await self._svc._generate_with_retry(prompt=prompt, system_instruction=system, max_tokens=(500 if _wide else 300), thinking_budget=0,
                                                        call_type="sim_leader", temperature=0.0)
             self.usage["calls"] += 1
-            return (out or self.NO_MATERIAL).strip().split("\n")[0][:(700 if _wide else 400)] or self.NO_MATERIAL
+            return self._strip_echo((out or self.NO_MATERIAL).strip().split("\n")[0][:(700 if _wide else 400)], coach_text) or self.NO_MATERIAL
         except Exception as e:  # noqa: BLE001
             print(f"!! 시뮬 리더 LLM 실패({e}) → 기억나는 게 없다는 답")
             return self.NO_MATERIAL
@@ -277,24 +306,29 @@ class Leader:
         if self._svc is None:
             self._svc = GeminiService().bind_provider(self.provider)
         persona = self.p["persona"]
+        _brief = bool(reopening and self.p.get("brief_ref"))      # (P26-12 8) 다시 꺼내는 답 — 짧게 가리킨다
         system = (
             f"당신은 리더십 진단에 참여한 리더입니다. {persona['role']} 팀원: {', '.join(persona['members'])}.\n"
             f"말하는 방식: {persona['style']}\n"
-            "규칙: 아래 [이번에 말할 사실]만 자기 말로 답한다. 사실에 있는 내용은 한 가지도 빠뜨리지 않는다"
-            + (f"(최대 {self.p['max_sentences']}문장, 짧게)" if self.p.get("max_sentences") else "(문장 수는 사실의 길이에 맞춘다, 2~5문장)")
+            "규칙: 아래 [이번에 말할 사실]만 자기 말로 답한다. "
+            + (self.BRIEF_REF_RULE if _brief else
+               ("사실에 있는 내용은 한 가지도 빠뜨리지 않는다"
+                + (f"(최대 {self.p['max_sentences']}문장, 짧게)" if self.p.get("max_sentences") else "(문장 수는 사실의 길이에 맞춘다, 2~5문장)")))
             + ". 사실에 없는 내용을 지어내지 않는다. 다른 슬롯(결과·기준·배운 점 등)을 먼저 꺼내지 않는다. "
             f"코치의 말을 되풀이하지 않는다. {self.p.get('speech') or '존댓말, 구어체'}. 질문하지 않는다. '음,'·'네,'·'그랬죠' 같은 추임새로 문장을 시작하지 않는다. "
+            + (self.SELF_RULE if self.p.get("brief_ref") else "") +
             "코치 질문과 [이번에 말할 사실]이 어긋나도 '질문은 ~인데', '그 답이 아니라', '이번에 말할 사실' 같은 설명 없이 사실만 자연스럽게 말한다."
         )
         recent = "\n".join(f"{'코치' if r == 'model' else '나'}: {t}" for r, t in self.history[-6:])
         prompt = (f"[최근 대화]\n{recent}\n\n[코치의 이번 질문]\n{coach_text}\n\n[이번에 말할 사실 — {slot}]\n{fact}\n\n"
                   + ("사례의 첫 장면만 말한다(언제·누구·무엇이 걸렸는지). " if opening else "")
-                  + ("아까 이미 말한 사례를 다시 꺼내는 답이다 — '아까 말씀드린 그 일에서요,' 처럼 시작해 그때 내가 한 행동을 말한다. " if reopening else "") + "답변:")
+                  + (("아까 이미 말한 사례를 다시 꺼내는 답이다 — '아까 말씀드린 그 일에서요,' 로 시작해 그 일을 짧게 가리키고, 이번 질문에 가장 가까운 행동 한 가지만 두 문장 이내로 말한다. "
+                      if _brief else "아까 이미 말한 사례를 다시 꺼내는 답이다 — '아까 말씀드린 그 일에서요,' 처럼 시작해 그때 내가 한 행동을 말한다. ") if reopening else "") + "답변:")
         try:
             out = await self._svc._generate_with_retry(prompt=prompt, system_instruction=system, max_tokens=300, thinking_budget=0,
                                                        call_type="sim_leader", temperature=0.0)
             self.usage["calls"] += 1
-            return (out or fact).strip().split("\n")[0][:400] or fact
+            return self._strip_echo((out or fact).strip().split("\n")[0][:400], coach_text) or fact
         except Exception as e:  # noqa: BLE001
             print(f"!! 시뮬 리더 LLM 실패({e}) → 사실 그대로")
             return fact

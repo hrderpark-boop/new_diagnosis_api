@@ -1,7 +1,7 @@
 """(2026-12-11 P26-11) ③ 대화 단계 1단계 재수정 — 5점 척도(FM_SCALE5=1) · Sonnet 경로.
 
-안쪽 표지가 리더에게 나가지 않게(차례가 있는 턴은 구조화된 출력 + 마지막 거름), '그 뒤' 질문의 꼴(갈래 돌리기 · 뼈대 영역당 두 번 · 대상을 좁히지 않기 ·
-그 뜻인지 확인), 다 들었으면 닫기(드러난 것 원장), 받는 말(주어·1인칭·얹은 사실 · 깨진 꼴 · 받는 말만 다시 쓰기), 질문 길이, 마지막 절의 예·아니오,
+안쪽 표지가 리더에게 나가지 않게(차례가 있는 턴은 구조화된 출력 + 마지막 거름), '그 뒤' 질문의 꼴(대상을 좁히지 않기 · 그 뜻인지 확인 — 갈래와 틀은 P26-12 에서
+다시 짰다), 다 들었으면 닫기(드러난 것 원장), 받는 말(주어·1인칭·얹은 사실 · 깨진 꼴 · 받는 말만 다시 쓰기), 질문 길이, 마지막 절의 예·아니오,
 넘김말의 '결' 틀. 스위치가 꺼져 있으면 종전과 같다(지시문 해시는 tests/test_p26_9.py · 넘어가는 턴은 tests/test_p26_10.py 가 본다). LLM 호출 없음.
 실행: pytest tests/test_p26_11.py
 """
@@ -20,6 +20,10 @@ from diag_project.services import coach_v2 as V  # noqa: E402
 CASE = [("model", "최근에 그런 일이 있으셨습니까?"), ("user", "지난 분기에 팀 회의 방식을 바꿨습니다.")]
 TWO = CASE + [("model", "그때 무엇을 하셨습니까?"), ("user", "차례표를 새로 짜서 회의 전날 돌렸습니다.")]
 THREE = TWO + [("model", "그 차례표는 요즘은 어떻게 쓰고 계십니까?"), ("user", "분기마다 팀원들이 돌아가며 차례표를 고쳐 옵니다.")]
+# (P26-12 4) 모델이 '드러났다'고 적은 칸은 리더가 그 내용을 말했을 때만 원장에 적는다 — 어디서 나왔는지·또 쓴 일·팀이 하는 모습을 리더가 말한 이야기
+THREE_O = TWO + [("model", "그 차례표는 요즘은 어떻게 쓰고 계십니까?"), ("user", "차례표 틀은 제가 직접 만들었고, 분기마다 팀원들이 돌아가며 차례표를 고쳐 옵니다.")]
+THREE_ALL = TWO + [("model", "그 차례표는 요즘은 어떻게 쓰고 계십니까?"),
+                   ("user", "차례표 틀은 제가 직접 만들었습니다. 그 뒤 다른 회의에도 두 번 더 썼고, 지금은 팀원들이 돌아가며 차례표를 고쳐 옵니다.")]
 SUB = "목표설정 및 공유"
 
 
@@ -112,7 +116,7 @@ def test_p2611_ladder_turn_reads_the_aim_from_a_separate_field(monkeypatch):
     assert V.parse_ladder("받는 말. 질문?", 3) is None and V.parse_ladder('{"a": 1}', 3) is None and V.parse_ladder(None, 3) is None
     # 고른 것·드러난 것은 기록과 원장에만 — 리더에게는 받는 말과 질문만
     llm = _FakeLLM([_j([1], 2, "분기마다 고쳐 오게 하고 계시군요.", "그 차례표를 그 회의 말고는 어디에서 또 쓰셨습니까?")])
-    text, how, meta = _render(llm, mode="mid", case=THREE, asked=["then"], can_close=True)
+    text, how, meta = _render(llm, mode="mid", case=THREE_O, asked=["then"], can_close=True)
     assert how == "llm" and text == "분기마다 고쳐 오게 하고 계시군요. 그 차례표를 그 회의 말고는 어디에서 또 쓰셨습니까?"
     assert meta["aim"] == "a_again" and meta["shown"] == ["a_origin"] and meta["aim_of"] == 3 and "ladder_plain" not in meta and not V.mark_leak(text)
     ep = {"v2_asked": ["then"]}
@@ -136,45 +140,36 @@ def test_p2611_ladder_turn_reads_the_aim_from_a_separate_field(monkeypatch):
 def test_p2611_ladder_closes_when_everything_is_shown(monkeypatch):
     _on(monkeypatch)
     llm = _FakeLLM([_j([1, 2, 3], 0, "", "")])
-    text, how, meta = _render(llm, mode="mid", case=THREE, asked=["then"], can_close=True)
+    text, how, meta = _render(llm, mode="mid", case=THREE_ALL, asked=["then"], can_close=True)
     assert text is None and how == "close" and meta["close_reason"] == "shown:a_origin,a_again,a_team" and meta["aim"] == "close" and len(llm.calls) == 1
     ep = {"v2_asked": ["then"]}
     V.note_shown(ep, meta)
     assert ep["v2_shown"] == ["a_again", "a_origin", "a_team"] and V.s5_items(SUB, "none", V.asked_of(ep)) == []
     # 마무리 턴도 같다
     llm = _FakeLLM([_j([1, 2, 3], 0, "", "")])
-    assert _render(llm, mode="wrap", case=THREE, asked=["then"])[1] == "close"
+    assert _render(llm, mode="wrap", case=THREE_ALL, asked=["then"])[1] == "close"
     # 닫는 길이 열리지 않은 턴(꼬리 답이 모자라거나 행동이 아직 드러나지 않았다) — 닫지 않고 한 번 더 쓰게 한다
     llm = _FakeLLM([_j([1, 2, 3], 0, "", ""), _j([1, 2, 3], 0, "분기마다 고쳐 오게 하고 계시군요.", "차례표를 바꾸기로 한 까닭은 무엇이었습니까?")])
-    text, how, meta = _render(llm, mode="mid", case=THREE, asked=["then"], can_close=False)
+    text, how, meta = _render(llm, mode="mid", case=THREE_ALL, asked=["then"], can_close=False)
     assert how == "llm_retry" and meta["aim"] == "act" and text.endswith("무엇이었습니까?")
     # 남은 것이 '어떻게 나오게 됐는지' 하나뿐이어도 답을 깔지 않는다 — 누가·누구와를 코치가 먼저 넣지 않는다
+    #   (P26-12 판정) 누가 어떻게 정했는지를 열어서 묻는 것은 된다 — 막는 것은 답이 될 것을 질문에 먼저 넣는 꼴
     for t in (V._S5_ITEM["a_origin"], V._S5_GA):
-        assert "어떻게 나오게 됐는지" in t and "코치가 먼저 넣지 않는다" in t and "(누가 어떻게 정했는지)" not in t
+        assert "어떻게 나오게 됐는지" in t and V._S5_ORIGIN_OPEN in t
 
 
-# ── 2. '그 뒤' 질문의 꼴 ──────────────────────────────────────────────────────────────────────────────────
-def test_p2611_then_question_angles_rotate_and_checks(monkeypatch):
+# ── 2. '그 뒤' 질문의 꼴(P26-12 1 에서 갈래 기준으로 다시 짰다 — 갈래·틀의 자세한 확인은 tests/test_p26_12.py) ──────────────────────
+def test_p2611_then_question_checks(monkeypatch):
     _on(monkeypatch)
-    names = [V.S5_THEN_ANGLES[V.then_angle(n)[0]][0] for n in range(6)]
-    assert names == ["요즘", "그다음", "올해", "그 사람", "이번 분기", "요즘"]
-    for n in range(5):
-        a, b = V.then_angle(n)
-        sy = V.build_system_s("mid", "Jessica", plan="none", hard=False, sub_name=SUB, s5_ctx={"stage": "then", "then_n": n})
-        assert f"- 이번 질문의 갈래: {V.S5_THEN_ANGLES[a][1]} 이 일에 맞지 않을 때만: {V.S5_THEN_ANGLES[b][1]}\n" in sy
-        assert V._S5_THEN_SLOT not in sy and V.S5_THEN_FRAME_FULL_LINE not in sy and "JSON" not in sy
-    full = V.build_system_s("wrap", "Jessica", plan="none", hard=False, sub_name=SUB, s5_ctx={"stage": "then", "then_n": 2, "frame_full": True})
-    assert V.S5_THEN_FRAME_FULL_LINE in full and V._S5_THEN_SLOT not in full
+    sy = V.build_system_s("mid", "Jessica", plan="none", hard=False, sub_name=SUB, s5_ctx={"stage": "then"})
+    assert V._S5_THEN_SLOT not in sy and "JSON" not in sy and "이번 질문의 갈래" not in sy
     # 그 뒤를 묻는 뜻인지 — p2610 에서 벗어난 턴의 꼴(그 일 안의 행동·기준을 물음)은 걸리고, 때·장면을 바꾼 질문은 통과
     inside = ["그렇게 고친 일정으로 연 과정은 어떻게 마무리되었습니까?", "그때 일정을 고치는 과정에서 리더님이 직접 하신 일은 무엇이었습니까?",
               "그 일을 넘길 때 어디까지 정하게 할지는 어떻게 정하셨습니까?"]
     after = ["그 차례표는 요즘은 누가 어떻게 고치고 있습니까?", "그다음에 일정이 또 겹쳤을 때는 어떻게 하셨습니까?", "그 차례표는 올해 어디에 쓰이고 있습니까?",
-             "그 팀원은 요즘 그 일을 어떻게 하고 있습니까?", "이번 분기에는 그 회의를 어떻게 하셨습니까?", "그 약속은 그 뒤로 지금은 어떻게 이어지고 있습니까?"]
+             "그 팀원은 요즘 그 일을 어떻게 하고 있습니까?", "그 일 뒤로 무엇이 달라졌습니까?", "그 약속은 그 뒤로 지금은 어떻게 이어지고 있습니까?"]
     assert all(V.then_miss(q) for q in inside) and not any(V.then_miss(q) for q in after) and not V.then_miss("")
-    # 뼈대 — '그 뒤로 지금은 … 어떻게 …고 있습니까'
-    assert [V.then_frame(q) for q in after] == [False, False, False, False, False, True]
-    assert V.then_frame("지금은 그 회의를 어떻게 하고 계십니까?") and V.then_frame("그 방식은 그 뒤로 지금 어디에서 쓰이고 있습니까?")
-    assert [V.then_kind(q) for q in after] == ["요즘", "그다음", "올해", "요즘", "이번 분기", "지금 틀"]
+    assert [V.then_kind(q) for q in after] == ["계속", "그다음", "계속", "계속", "달라짐", "계속"]
     # 대상을 좁히지 않는다 — 리더가 이 일에서 말하지 않은 '다른 ○○'
     said = ["두 팀원을 따로 만났습니다."]
     assert V.then_narrow("그 뒤로 다른 팀원과의 면담에서는 그 방식을 어떻게 쓰고 계십니까?", said)
@@ -189,16 +184,7 @@ def test_p2611_render_s_then_turn(monkeypatch):
                     "차례표를 전날 돌리셨군요. 그 차례표는 올해 회의에서 어떻게 쓰이고 있습니까?"])
     text, how, meta = _render(llm, mode="mid", case=TWO, then_qs=["앞의 질문 하나?", "앞의 질문 둘?"])
     assert how == "llm_retry" and len(llm.calls) == 3 and meta["rewrite"] == "then_miss" and meta["rewrite2"] == "then_miss" and "left" not in meta
-    assert meta["stage"] == "then" and meta["then_angle"] == "올해" and meta["then_kind"] == "올해" and V.S5_NOTES["then_miss"] in llm.calls[1]["prompt"]
-    assert V.S5_THEN_ANGLES[2][1] in llm.calls[0]["system_instruction"]
-    # '지금' 뼈대는 영역당 두 번까지 — 세 번째는 지시문에 알리고, 쓰면 다시 쓴다
-    area = ["그 표는 그 뒤로 지금은 어떻게 쓰고 계십니까?", "그 약속은 지금 어떻게 지켜지고 있습니까?"]
-    llm = _FakeLLM(["차례표를 전날 돌리셨군요. 그 차례표는 그 뒤로 지금은 어떻게 돌리고 계십니까?", "차례표를 전날 돌리셨군요. 그 차례표는 요즘 누가 돌립니까?"])
-    text, how, meta = _render(llm, mode="mid", case=TWO, then_area=area)
-    assert how == "llm_retry" and meta["rewrite"] == "then_frame" and meta["frame_full"] == 1 and V.S5_THEN_FRAME_FULL_LINE in llm.calls[0]["system_instruction"]
-    llm = _FakeLLM(["차례표를 전날 돌리셨군요. 그 차례표는 그 뒤로 지금은 어떻게 돌리고 계십니까?"])
-    text, how, meta = _render(llm, mode="mid", case=TWO, then_area=area[:1])
-    assert how == "llm" and "frame_full" not in meta and meta["then_kind"] == "지금 틀"
+    assert meta["stage"] == "then" and meta["then_branch"] == "nature" and meta["then_kind"] == "계속" and V.S5_NOTES["then_miss"] in llm.calls[1]["prompt"]
     # 대상을 좁혔다 → 다시 쓴다
     llm = _FakeLLM(["차례표를 전날 돌리셨군요. 요즘 다른 회의에서는 그 차례표를 어떻게 쓰십니까?", "차례표를 전날 돌리셨군요. 그 차례표는 요즘 어떻게 쓰십니까?"])
     text, how, meta = _render(llm, mode="mid", case=TWO)
@@ -223,11 +209,13 @@ def test_p2611_receive_rules():
         assert not V.broken_end(t), t
     # 5점 척도의 받는 말 지시 — 길이·낱말 수를 검사 기준보다 좁게, 주어 줄
     for lines in (V.S5_RECV_PLAIN_LINES, V.S5_RECV_HARD_LINES, V.S5_RECV_AGAIN_LINES):
-        assert V.S5_RECV_SUBJECT_LINE in lines and "(리더의 낱말은 둘까지)" in lines and "많아야 셋" not in lines
-    assert "여덟 어절 이하" in V.S5_RECV_PLAIN_LINES and "열다섯 어절 이하" in V.S5_RECV_HARD_LINES
+        assert V.S5_RECV_SUBJECT_LINE in lines and "많아야 셋" not in lines and "둘까지" not in lines
+    # (P26-12 2) 리더의 낱말을 받는 것은 받는 말의 본래 일 — 길이는 열두 어절까지, 문장을 통째로 옮기지 않는다
+    assert "길어도 열두 어절" in V.S5_RECV_PLAIN_LINES and "열두 어절 이하" in V.S5_RECV_HARD_LINES and "통째로 옮기지 않는다" in V.S5_RECV_PLAIN_LINES
     # 어려움을 말하지 않은 답의 다시 쓰기 메모 — 어려움에 반응하라고 하지 않는다
     assert "무게" not in V.turn_note("recv_copy", "", [], hard=False) and "어려움에만 반응" not in V.turn_note("recv_eval", "", [], hard=False)
-    assert V.turn_note("recv_copy", "", [], hard=True) == V.RETRY_NOTES["recv_copy"] and V.turn_note("then_miss", "", []) == V.S5_NOTES["then_miss"]
+    #   (P26-12 2) 어려움을 말한 답이어도 다시 쓰기 메모에 '무게' 류를 넣지 않는다
+    assert V.turn_note("recv_copy", "", [], hard=True) == V.S5_PLAIN_NOTES["recv_copy"] and V.turn_note("then_miss", "", []) == V.S5_NOTES["then_miss"]
 
 
 def test_p2611_only_the_receive_is_rewritten(monkeypatch):
@@ -249,9 +237,13 @@ def test_p2611_only_the_receive_is_rewritten(monkeypatch):
     text, how, meta = _render(llm, mode="mid", case=case)
     assert text == q and meta["rewrite"] == "recv_first" and meta["s5_recv_drop"] == "recv_first" and "left" not in meta
     # 낱말 겹침만 남았으면 그대로 내고 기록에 남긴다
+    llm = _FakeLLM([f"지난 분기에 팀 회의 방식을 차례표로 바꾸고 전날 돌리셨군요. {q}", "지난 분기에 회의 방식을 차례표로 바꾸고 전날 돌리셨네요."])
+    text, how, meta = _render(llm, mode="mid", case=case)
+    assert text == f"지난 분기에 회의 방식을 차례표로 바꾸고 전날 돌리셨네요. {q}" and meta["left"] == "recv_copy"
+    #   (P26-12 2) 리더의 낱말 몇 개를 받은 것은 겹침이 아니다
     llm = _FakeLLM([f"지난 분기에 팀 회의 방식을 차례표로 바꾸고 전날 돌리셨군요. {q}", "지난 분기에 회의 방식을 차례표로 바꾸셨군요."])
     text, how, meta = _render(llm, mode="mid", case=case)
-    assert text == f"지난 분기에 회의 방식을 차례표로 바꾸셨군요. {q}" and meta["left"] == "recv_copy"
+    assert text == f"지난 분기에 회의 방식을 차례표로 바꾸셨군요. {q}" and "left" not in meta
     # 질문도 걸렸으면 통째로 다시 쓴다(종전대로)
     llm = _FakeLLM(["지난 분기에 팀 회의 방식을 차례표로 바꾸고 전날 돌리셨군요. 그때 차례표를 직접 짜신 적이 있습니까?", f"차례표로 바꾸셨군요. {q}"])
     text, how, meta = _render(llm, mode="mid", case=case)
@@ -297,20 +289,21 @@ def test_p2611_bridge_frame_gyeol_and_final_filter(monkeypatch):
     for b in ("문제 해결이 끝난 뒤의 결과를 보면,", "두 팀의 연결을 생각하면,", "그 결정과는 별개로,", "결국 사람의 일이라,"):
         assert C1.bridge_frames(b) == [], b
     u = C1._bridge_user(CASE, "다음 질문입니까?", [], [], None, None, ["결이 다른", "이번에는"])
-    assert C1._BRIDGE_WHY_S5 in u and C1._BRIDGE_Q_S5 in u and "까닭이나 결을" not in u
+    assert C1._BRIDGE_WHY_S5 in u and C1._BRIDGE_Q_S5 in u and "까닭이나 결을" not in u and C1._BRIDGE_OUT_S5 in u and '"question"' not in u
     assert "[bridge 에 쓰지 않을 말] " + C1.FRAME_WORDS["결이 다른"] + " · " + C1.FRAME_WORDS["이번에는"] in u
     # 넘어가는 턴에도 마지막 거름 — 표지가 든 토막은 다시 쓰고, 그래도 남으면 뗀다
     o = lambda c, b, q: json.dumps({"closing": c, "bridge": b, "question": q}, ensure_ascii=False)      # noqa: E731
     kw = dict(case=CASE, next_q="팀원과 부딪힌 일이 최근에 있었습니까?", persona_name="Jessica")
-    bad = o("방식을 바꾸셨군요. [1]", "사람 사이의 일로는,", "최근에 팀원과 부딪힌 일은 어떤 것이었습니까? 2")
+    #   (P26-12 3) 여는 질문은 모델이 쓴 것을 쓰지 않고 사전 문안(next_q) 그대로 붙는다
+    bad = o("방식을 바꾸셨군요. [1]", "다음은 사람 사이의 일입니다. 2", "최근에 팀원과 부딪힌 일은 어떤 것이었습니까? 2")
     llm, meta = _FakeLLM([bad, bad]), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=[], **kw))
-    assert "mark" in meta["rewrite"] and text == "방식을 바꾸셨군요. 사람 사이의 일로는, 최근에 팀원과 부딪힌 일은 어떤 것이었습니까?" and meta["mark_strip"] == 1
+    assert "mark" in meta["rewrite"] and text == "방식을 바꾸셨군요. 다음은 사람 사이의 일입니다. " + kw["next_q"] and meta["mark_strip"] == 1
     assert V.S5_NOTES["mark"] in llm.calls[1]["prompt"] and "left" not in meta and not V.mark_leak(text)
     # 한마디의 깨진 끝맺음('-셨시네요')
     llm, meta = _FakeLLM([o("방식을 바꾸셨시네요.", "", "최근에 팀원과 부딪힌 일은 어떤 것이었습니까?")] * 2), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=[], **kw))
-    assert text == "최근에 팀원과 부딪힌 일은 어떤 것이었습니까?" and meta["closing_drop_s5"] == 1
+    assert text == kw["next_q"] and meta["closing_drop_s5"] == 1
 
 
 # ── 상태 기계 쪽 ──────────────────────────────────────────────────────────────────────────────────────────

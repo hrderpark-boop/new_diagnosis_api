@@ -136,7 +136,8 @@ def test_p2610_system_lines_by_stage(monkeypatch):
     assert "어려움을 헤아리는 말을 이미 한 번 했다" in again and "말한 대목이 없다" not in again
     # 새로 넣은 줄에는 기준 낱말을 쓰지 않는다
     new_lines = (V.S5_NO_STATE_LINE + V.S5_ACT_LINE + V.S5_THEN_LINES + V.S5_PICK_HEAD + V.S5_PICK_NONE_SAID + V.S5_SHOWN_LINE + "".join(V.S5_PICK_ELSE.values())
-                 + V.S5_LADDER_OUT_HEAD + "".join(V.S5_LADDER_OUT_ELSE.values()) + "".join(t for _, t in V.S5_THEN_ANGLES) + V.S5_THEN_FRAME_FULL_LINE
+                 + V.S5_LADDER_OUT_HEAD + "".join(V.S5_LADDER_OUT_ELSE.values()) + V.S5_THEN_EXEC_LINES + V.then_pick_lines([n for n, _ in V.THEN_FRAMES])
+                 + V._S5_ORIGIN_OPEN + V.S5_RECV_ONLY_NOTE + C1._BRIDGE_HEAD_S5 + C1._BRIDGE_B_S5 + "".join(C1._S5_BRIDGE_NOTES.values())      # (P26-12)
                  + V.S5_Q_SHORT_LINE + V.S5_RECV_SUBJECT_LINE + "".join(V.S5_PLAIN_NOTES.values()) + V.S5_RECV_ONLY_HEAD + C1._BRIDGE_WHY_S5 + C1._BRIDGE_Q_S5
                  + V.S5_ALL_ASKED_LINE + V.S5_SPREAD_ASKED_LINE + V.S5_SPREAD_LAST_LINE + "".join(V.S5_NOTES.values()) + C1._BRIDGE_SHAPES_LINE_S5)
     assert not [w for w in CRITERION_WORDS if w in new_lines]
@@ -276,16 +277,18 @@ def test_p2610_bridge_frames_are_limited(monkeypatch):
     kw = dict(case=CASE, next_q="팀원과 부딪힌 일이 최근에 있었습니까?", persona_name="Jessica")
     llm, meta = _FakeLLM([o("회의에서 사람 쪽으로 눈을 돌려 보면,"), o("회의 이야기 다음은 사람 이야기입니다.")]), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=["눈을 돌리다"], **kw))
-    assert how == "llm_retry" and "눈을 돌려" not in text and meta["frames"] == [] and meta["rewrite"] == "bridge_frame" and C1.FRAME_WORDS["눈을 돌리다"] in llm.calls[1]["prompt"]
+    # (P26-12 3) 넘김말은 마침표로 맺은 한 문장 — 쉼표로 끝난 구절도 함께 걸린다. 여는 질문은 사전 문안(next_q) 그대로 나간다
+    assert how == "llm_retry" and "눈을 돌려" not in text and meta["frames"] == [] and meta["rewrite"] == "bridge_frame+bridge_clause" and C1.FRAME_WORDS["눈을 돌리다"] in llm.calls[1]["prompt"]
+    assert text == "회의 방식을 바꾸셨군요. 회의 이야기 다음은 사람 이야기입니다. " + kw["next_q"]
     llm, meta = _FakeLLM([o("회의에서 사람 쪽으로 눈을 돌려 보면,")] * 2), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=["눈을 돌리다"], **kw))
-    assert text == "회의 방식을 바꾸셨군요. 최근에 팀원과 부딪힌 일이 있었습니까?" and meta["bridge_drop_s5"] == 1 and "left" not in meta
+    assert text == "회의 방식을 바꾸셨군요. " + kw["next_q"] and meta["bridge_drop_s5"] and "left" not in meta
     llm, meta = _FakeLLM([o("숫자와 제도에서 한 사람에게로 가면,", "방식을 바꾸고 계시는 거네요.")] * 2), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=[], **kw))
-    assert text == "최근에 팀원과 부딪힌 일이 있었습니까?" and meta["closing_drop_s5"] == 1 and meta["bridge_drop_s5"] == 1
-    llm, meta = _FakeLLM([o("사람 이야기로는,")]), {}
+    assert text == kw["next_q"] and meta["closing_drop_s5"] == 1 and meta["bridge_drop_s5"]
+    llm, meta = _FakeLLM([o("다음은 사람 사이의 일입니다.")]), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=[], **kw))
-    assert how == "llm" and meta["frames"] == [] and "사람 이야기로는" in text
+    assert how == "llm" and meta["frames"] == [] and "다음은 사람 사이의 일입니다. " + kw["next_q"] in text
     # 꺼져 있을 때(avoid_frames 없음)는 틀을 세지 않는다
     llm, meta = _FakeLLM([o("회의에서 사람 쪽으로 눈을 돌려 보면,")]), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, **kw))
