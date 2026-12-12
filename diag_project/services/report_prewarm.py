@@ -62,14 +62,20 @@ def estimate_seconds(remaining_chapters: int,
     return int(round(map_s + ETA_TAIL_S))
 
 
+# (2026-12-13 P27-0) 분석이 남아 있을 때의 안내 값 — 12/12 실세션 두 건에서 실제로 4~5분이 걸렸다("약 2분"으로 안내되고 있었다).
+#   위 ETA 보정값은 2026-09-29 gemini 실측이라 지금 분석(Sonnet)과 맞지 않는다. 다시 재기 전까지는 초를 분으로 바꾸지 않고 이 값을 쓴다.
+#   종료 문구(routes/diagnoses.py)와 화면의 대기 안내(GET /reports/{sid}/estimate 의 eta_label)가 같은 값을 쓴다.
+REPORT_WAIT_LABEL = "4~5분쯤"
+
+
 def _label(seconds: int) -> str:
     if seconds <= 45:
         return "1분 이내"
-    return f"약 {max(1, round(seconds / 60))}분"
+    return REPORT_WAIT_LABEL
 
 
 def estimate_label(cached_chapters: int) -> str:
-    """순수 함수: 사전분석이 끝난 챕터 수 → '약 N분' / '1분 이내'.
+    """순수 함수: 사전분석이 끝난 챕터 수 → '4~5분쯤'(분석이 남음) / '1분 이내'(종합·추천만 남음).
 
     (대화 마무리 문구 등에서 재사용) 진행 중 사전분석은 모르므로 보수적이다.
     """

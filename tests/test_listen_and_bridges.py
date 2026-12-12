@@ -80,4 +80,4 @@ def test_prewarm_scheduled_after_commit_and_eta_in_final_closing():
     i_commit = src.index("await db.commit()\n    except Exception as _ce:")
     i_prewarm = src.index("schedule_chapter_prewarm(str(session.id), chapter)")
     assert i_commit < i_prewarm                                   # 커밋 뒤에 예약
-    assert "estimate_label(_n_ready)" in src and "정도면 준비됩니다" in src
+    assert "리포트는 준비되는 데 {estimate_label(_n_ready)} 걸립니다." in src      # (P27-0) '약 2분 정도면 준비됩니다' 에서 바꿈

@@ -3267,14 +3267,14 @@ async def _submit_message_phase3a(
                 _n_ready = sum(1 for _k in _gck() if _k != chapter and (
                     _k in _infl or _GS.chapter_deep_cached(_inp["history"], _inp["chapter_transcripts"], _inp["asked_subs"], _k,
                                                            provider=session.llm_provider)))
-                wrap_up = f"{wrap_up} 리포트는 {estimate_label(_n_ready)} 정도면 준비됩니다."
+                wrap_up = f"{wrap_up} 리포트는 준비되는 데 {estimate_label(_n_ready)} 걸립니다."   # (P27-0) '약 2분 정도면 준비됩니다' → 실제 대기 시간
             except Exception as _ee:
                 logger.warning("리포트 예상 시간 계산 실패(문구 생략): %s", _ee)
         _tm["no_regen"] = 1   # (재생성 예산) 종료 턴 본문은 요약(또는 고정 문구) — 뒤 단계가 본 호출 재생성으로 덮지 않는다. 남은 위반은 결정론 수선만
         if _s1_close:
             if not _next_ch:
                 # (2026-12-09 P24-4 6) 세션 종료 문구에도 말투 보정 — 맨 끝에서 그대로 놓는 글이라 뒤 단계의 보정을 거치지 않는다
-                #   (p243 Ella: 해요체 코치의 끝 인사에 '…정도면 준비됩니다.' 가 그대로 나갔다)
+                #   (p243 Ella: 해요체 코치의 끝 인사에 '…정도면 준비됩니다.' 가 그대로 나갔다 — P27-0 뒤 문구는 '…걸립니다.' → '…걸려요.')
                 wrap_up, _n_fin_reg, _ = _areg_cs(_cv2.formal_alias((state.get("coach_persona") or {}).get("name")), wrap_up, scope="strict")
                 if _n_fin_reg:
                     _tm["register_fix"] = int(_tm.get("register_fix") or 0) + _n_fin_reg

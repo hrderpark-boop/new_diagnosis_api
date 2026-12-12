@@ -434,7 +434,7 @@ async def get_report(session_id: str, db: AsyncSession = Depends(get_db), caller
     _order_sv = list(_CF_SV.keys())
     _names_sv = {k: v.get("name", k) for k, v in _CF_SV.items()}
     _self_scores = ((session_res.self_assessment_data or {}).get("scores") if session_res else None) or None
-    self_view = build_self_view(_self_scores, details, _names_sv, _order_sv)
+    self_view = build_self_view(_self_scores, details, _names_sv, _order_sv, scale5=_is_s5)   # (P27-0) 5점 척도 리포트는 '자가진단'·'대화 진단' 낱말로
     _group_details: list = []
     try:
         _gc = participant_info.get("group_code")

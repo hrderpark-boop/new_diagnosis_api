@@ -130,8 +130,9 @@ def test_schedule_without_loop_returns_none():
 
 def test_estimate_label_pure():
     assert RP.estimate_label(5) == "1분 이내"          # 종합·추천만 남음
-    assert RP.estimate_label(4).startswith("약 ")
-    assert RP.estimate_label(0).startswith("약 ")
+    # (P27-0) 분석이 남아 있으면 실제 대기 시간(4~5분쯤) — 초를 분으로 바꾼 '약 2분'은 쓰지 않는다
+    assert RP.estimate_label(4) == RP.estimate_label(0) == RP.REPORT_WAIT_LABEL == "4~5분쯤"
+    assert RP._label(46) == "4~5분쯤" and RP._label(45) == "1분 이내"
     assert RP.estimate_label(99) == RP.estimate_label(5)   # 범위 밖 보정
     assert RP.estimate_seconds(0) < RP.estimate_seconds(1) <= RP.estimate_seconds(5)
     # 진행 중 사전분석이 오래됐을수록 남은 시간이 줄어든다
