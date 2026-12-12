@@ -569,7 +569,7 @@ def dump_transcript(path: str) -> str:
             if g.get("episode") is not None:
                 bits.append(f"사례{g.get('episode')}·턴{g.get('ep_turn')}·슬롯{g.get('slots_filled')}")
             if g.get("closed"):
-                bits.append(f"종료 {g['closed']} → {g.get('mapped')}")
+                bits.append(f"종료 {g['closed']}" + ("('그 뒤' 답 없음)" if g.get("close_why") == "then_none" else "") + f" → {g.get('mapped')}")
             if g.get("format_miss"):
                 bits.append(f"형식미해결 {g['format_miss']}")
             tag = " [" + " | ".join(b for b in bits if b) + "]"

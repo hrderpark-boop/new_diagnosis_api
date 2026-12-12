@@ -292,7 +292,7 @@ def test_p2613_bridge_does_not_name_the_topic(monkeypatch):
     assert C1.bridge_topic("일을 끝까지 밀고 간 때를 여쭙겠습니다.") == []
     u = C1._bridge_user(BCASE, NEXT_Q, [], [], None, None, [])
     assert "역량이나 주제에 이름을 붙여 부르지 않는다" in u and "다음 물음이 무엇에 관한 것인지만 알린다" not in u
-    good = {"closing": "본부 목표를 화면에 띄워 두셨군요.", "bridge": "일을 끝까지 밀고 간 때를 여쭙겠습니다."}
+    good = {"closing": "본부 목표를 화면에 띄워 두셨군요.", "bridge": "이번에는 조금 다른 자리의 이야기입니다."}      # (P26-15 1) 다음 질문의 내용을 미리 말하지 않는 넘김말
     bad = {"closing": "본부 목표를 화면에 띄워 두셨군요.", "bridge": "추진력에 관한 일을 여쭙고 싶습니다."}
     text, how, meta, llm = _bridge([bad, good])
     assert how == "llm_retry" and meta["rewrite"] == "bridge_topic" and C1._S5_BRIDGE_NOTES["bridge_topic"] in llm.calls[1]["prompt"] and "추진력" not in text
@@ -300,16 +300,16 @@ def test_p2613_bridge_does_not_name_the_topic(monkeypatch):
     assert text == f"본부 목표를 화면에 띄워 두셨군요. {NEXT_Q}" and "bridge_topic" in str(meta["bridge_drop_s5"]) and "left" not in meta
     # 한마디의 높임·규정·값 매김 — 다시 쓰고, 남으면 한마디를 뗀다
     for closing, key in (("본부 목표를 띄워 두시는 분이시네요.", "recv_define"), ("팀원들이 초안을 먼저 쓰고 계시군요.", "hon_other")):
-        b = {"closing": closing, "bridge": "일을 끝까지 밀고 간 때를 여쭙겠습니다."}
+        b = {"closing": closing, "bridge": "이번에는 조금 다른 자리의 이야기입니다."}
         text, how, meta, llm = _bridge([b, b])
-        assert key in meta["rewrite"] and text == f"일을 끝까지 밀고 간 때를 여쭙겠습니다. {NEXT_Q}" and key in str(meta["closing_drop_s5"]), (key, text, meta)
+        assert key in meta["rewrite"] and text == f"이번에는 조금 다른 자리의 이야기입니다. {NEXT_Q}" and key in str(meta["closing_drop_s5"]), (key, text, meta)
     o = {"closing": "기준이 분명하셨습니다.", "bridge": "", "question": NEXT_Q}
     assert "recv_eval" in C1.bridge_issues_s5(o, leader_texts=[BCASE[1][1]], next_q=NEXT_Q, avoid_frames=[])
 
 
 def test_p2613_lead_moves_into_the_bridge_sentence(monkeypatch):
     _on(monkeypatch)
-    good = {"closing": "본부 목표를 화면에 띄워 두셨군요.", "bridge": "일을 끝까지 밀고 간 때를 여쭙겠습니다."}
+    good = {"closing": "본부 목표를 화면에 띄워 두셨군요.", "bridge": "이번에는 조금 다른 자리의 이야기입니다."}      # (P26-15 1) 다음 질문의 내용을 미리 말하지 않는 넘김말
     short_q = "요즘 새로 맡은 일은 무엇입니까?"
     long_q = "팀원 한 사람의 성장을 위해 따로 시간을 내어 챙기신 일이 있다면 어떤 일이었습니까?"
     assert not C1.lead_moves(C1.Q_LEADS[0], short_q) and C1.lead_moves(C1.Q_LEADS[0], long_q) and not C1.lead_moves(None, long_q)

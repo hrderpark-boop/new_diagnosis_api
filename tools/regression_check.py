@@ -550,6 +550,8 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
     for ch, eps in ((data.get("ledger") or {}).get("episodes") or {}).items():
         for e in eps or []:
             reason = "모델 제안" if e.get("close_by") == "model" else why_ko.get(str(e.get("status")), str(e.get("status")))
+            if e.get("close_why") == "then_none":
+                reason = "'그 뒤' 답 없음"      # (P26-15 5)
             if e.get("kind") == "sweep" and e.get("close_by") != "model" and e.get("promote_end"):
                 reason += f"({e.get('promote_end')})"
             led.append({"chapter": ch, "idx": e.get("idx"), "kind": e.get("kind"), "sub": e.get("opener_sub"), "leader_turns": int(e.get("leader_turns") or 0),
@@ -585,6 +587,8 @@ def v2_stats(data: dict, profile: dict, server_log: str, persona: str) -> dict:
             if e is not None:
                 reason = ("모델 제안" if e.get("close_by") == "model" else {"done": "여섯 가지가 다 나옴", "turns": "턴 상한", "stalled": "진전 없음", "budget": "영역 예산",
                           "reserve": "예약(남은 예산 − 예약 = 0)", "no_case": "사례 없음", "repeat": "같은 일을 다시 말함", "sweep_done": "짧은 사례 끝"}.get(str(e.get("status")), str(e.get("status"))))
+                if e.get("close_why") == "then_none":
+                    reason = "'그 뒤' 답 없음"      # (P26-15 5)
             # (P18) 같은 일을 다시 꺼낸 사례에서 새 근거를 얻었는가 — 그 사례의 매핑이 지금 하위역량에 strong 또는 weak 근거를 줬을 때
             lb_x = next((lb for lb in ((e or {}).get("labels") or []) if lb.get("sub") == sx), None)
             nxt_ans = lambda r: next((y.get("content") or "" for y in rows[rows.index(r) + 1:rows.index(r) + 2] if y.get("role") == "user"), "")      # noqa: E731

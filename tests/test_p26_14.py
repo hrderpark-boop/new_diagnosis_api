@@ -135,10 +135,10 @@ def test_p2614_render_s_short_ack_on_none_answer(monkeypatch):
     text, how, meta = _render(llm, mode="mid", case=mixed)
     assert text == f"차례표를 전날 돌리셨군요. {THEN_Q}" and how == "llm_retry" and meta["rewrite"] == "recv_lack" and meta.get("rewrite_recv") == 1
     assert V.S5_RECV_NONE_LINES not in llm.calls[0]["system_instruction"] and V.S5_NOTES["recv_lack"] in llm.calls[1]["prompt"] and "lack" not in meta
-    # 다시 써도 되짚으면 짧은 한마디로 바꾼다(받는 말 없이 질문만 내지 않는다)
+    # (P26-15 3) 다시 써도 되짚으면 받는 말을 떼고 질문만 낸다 — 한 일을 말한 답에는 짧은 한마디를 붙이지 않는다
     llm = _FakeLLM([f"그 뒤로 따로 점검하지는 않으셨군요. {THEN_Q}", "점검은 따로 못 하셨군요."])
     text, how, meta = _render(llm, mode="mid", case=mixed)
-    assert text == f"{f[0]} {THEN_Q}" and "recv_lack" in meta["s5_recv_drop"] and meta["ack"] == f[0] and "left" not in meta
+    assert text == THEN_Q and "recv_lack" in meta["s5_recv_drop"] and "ack" not in meta and "left" not in meta
     # 해요체 코치
     llm = _FakeLLM(["그 회의 차례는 요즘 어떻게 짜고 계세요?"])
     text, how, meta = _render(llm, mode="mid", case=case, persona_name="Ella")
@@ -302,14 +302,14 @@ def test_p2614_bridge_after_no_case_is_ack_plus_opener(monkeypatch):
     text, how, meta, llm = _bridge([{"closing": "그 뒤로는 따로 없으셨군요.", "bridge": good_b}], case=last_none)
     assert text == f"{f[0]} {good_b} {NEXT_Q}" and len(llm.calls) == 1 and meta["ack_used"] == "none" and "rewrite" not in meta
     assert C1._BRIDGE_NONE_S5 in llm.calls[0]["prompt"] + llm.calls[0].get("system_instruction", "")
-    # 한마디가 하지 않은 것을 되짚었다 → 다시 쓰고, 남으면 짧은 한마디로 바꾼다
+    # 한마디가 하지 않은 것을 되짚었다 → 다시 쓰고, 남으면 한마디를 뗀다((P26-15 3) 한 일을 말한 답에는 짧은 한마디를 붙이지 않는다)
     mixed = BCASE[:1] + [("user", "지난달에 보고서 초안을 막내에게 맡겼습니다. 중간에 따로 보지는 않았습니다.")]
     bad = {"closing": "중간에 따로 보지는 않으셨군요.", "bridge": good_b}
     text, how, meta, llm = _bridge([bad, {"closing": "초안을 막내에게 맡기셨군요.", "bridge": good_b}], case=mixed)
     assert how == "llm_retry" and "recv_lack" in meta["rewrite"] and text.startswith("초안을 막내에게 맡기셨군요.")
     assert C1._S5_BRIDGE_NOTES["recv_lack"] in llm.calls[1]["prompt"]
     text, how, meta, llm = _bridge([bad, bad], case=mixed)
-    assert text == f"{f[0]} {good_b} {NEXT_Q}" and meta["ack_used"] == "recv_lack" and "left" not in meta
+    assert text == f"{good_b} {NEXT_Q}" and "ack_used" not in meta and "recv_lack" in str(meta["closing_drop_s5"]) and "left" not in meta
     # 간접 높임은 걸지 않는다(P26-14 판정) — '명사 + 이시네요'만
     o = {"closing": "초안을 맡기는 방식이시네요.", "bridge": good_b, "question": NEXT_Q}
     assert "noun_hon" in C1.bridge_issues_s5(o, leader_texts=[mixed[1][1]], next_q=NEXT_Q, avoid_frames=[])
@@ -343,9 +343,10 @@ CONVO = [("model", "분기 목표를 정할 때 어떻게 하셨습니까?"), ("
 
 def test_p2614_area_summary_is_only_what_the_leader_did(monkeypatch):
     _on(monkeypatch)
-    low = ["정해진 양식을 그대로 따르는 방향이 이어졌습니다.", "이어 가는 장치는 따로 두지 않았습니다.", "그때그때 알리는 데 머물렀습니다.",
-           "따로 살피는 모습은 보이지 않았습니다.", "본부에서 내려온 대로 전하는 쪽이었습니다."]
-    fine = ["팀원들과 화면을 같이 보며 일을 챙기는 방향이 이어졌습니다.", "맡긴 일을 마감 전에 같이 보는 쪽이었습니다."]
+    # (P26-15 2) 리더를 주어로 한 부정·결핍 서술만 건다 — '그대로'·'내려온 대로' 같은 낱말만으로는 걸지 않는다
+    low = ["이어 가는 장치는 따로 두지 않았습니다.", "그때그때 알리는 데 머물렀습니다.", "따로 살피는 모습은 보이지 않았습니다."]
+    fine = ["팀원들과 화면을 같이 보며 일을 챙기는 방향이 이어졌습니다.", "맡긴 일을 마감 전에 같이 보는 쪽이었습니다.",
+            "정해진 양식을 그대로 따르는 방향이 이어졌습니다.", "본부에서 내려온 대로 전하는 쪽이었습니다."]
     assert all(V.direction_low(x) for x in low) and not any(V.direction_low(x) for x in fine)
     assert C1._direction_line(None) == C1.DIRECTION_S5 and C1._direction_line(2) == C1.DIRECTION_S5 and C1._direction_line(1) == C1.DIRECTION_S5_SKIP
     assert "리더가 한 일만으로 쓴다" in C1.DIRECTION_S5 and "빈 문자열로 둔다" in C1.DIRECTION_S5 and C1._direction_why("", "Jessica", []) is None
@@ -412,7 +413,7 @@ def test_p2614_final_receive(monkeypatch):
     llm = _FakeLLM([])
     text, how = asyncio.run(C1.render_final_receive(llm, question="질문?", answer="딱히 떠오르는 일이 없습니다.", persona_name="Jessica", coach_said=[f"{f[0]} 앞의 질문?"]))
     assert text == f[1] and how == "fixed:none" and len(llm.calls) == 0
-    # 한 일이 든 답 — 모델이 쓴다. 하지 않은 것을 되짚으면 다시 쓰고, 남으면 짧은 한마디
+    # 한 일이 든 답 — 모델이 쓴다. 하지 않은 것을 되짚으면 다시 쓰고, 남으면 종전의 고정 문장((P26-15 3) 짧은 한마디로 바꾸지 않는다)
     ans = "지난달에 팀원 목표를 같이 적어 봤습니다. 그 뒤로 다시 보지는 않았습니다."
     llm = _FakeLLM(["그 뒤로 다시 보지는 않으셨군요.", "팀원 목표를 같이 적어 보셨군요."])
     text, how = asyncio.run(C1.render_final_receive(llm, question="질문?", answer=ans, persona_name="Jessica"))
@@ -420,7 +421,7 @@ def test_p2614_final_receive(monkeypatch):
     assert C1._FINAL_RECV_NONE_S5.strip() in llm.calls[0]["prompt"] + llm.calls[0].get("system_instruction", "")
     llm = _FakeLLM(["그 뒤로 다시 보지는 않으셨군요.", "다시 보지는 못하셨군요."])
     text, how = asyncio.run(C1.render_final_receive(llm, question="질문?", answer=ans, persona_name="Jessica"))
-    assert text == f[0] and how == "fixed:recv_lack"
+    assert text == C1.FINAL_RECV_FALLBACK["formal"] and how == "fallback:recv_lack"
 
 
 # ── 8. 시뮬 리더 도구 ─────────────────────────────────────────────────────────────────────────────────────

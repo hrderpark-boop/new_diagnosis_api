@@ -243,9 +243,10 @@ def test_p2610_render_s_receive_is_dropped_when_it_keeps_failing(monkeypatch):
     bad = "팀원들이 받아들여 쓰고 있다는 것은 아직 듣지 못했습니다. 그 순서는 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"
     llm = _FakeLLM([bad, bad])
     text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
-    #   (P26-14 1) 듣지 못했다고 되짚은 받는 말이기도 하다 — 떼고 짧은 한마디로 바꾼다
-    assert text == "네, 알겠습니다. 그 순서는 처음에 누가 어떻게 정했습니까?" and len(llm.calls) == 2 and "left" not in meta and meta["ack"] == "네, 알겠습니다."
-    assert set(meta["s5_recv_drop"].split("+")) == {"crit_word", "state_talk", "recv_lack"} and "받아들여 쓰다" in llm.calls[1]["prompt"]
+    #   (P26-15 2·3) 듣지 못했다는 말의 주어는 코치다 — 리더의 행동을 부정으로 받은 꼴이 아니라 되짚기 검사에는 걸리지 않는다. 한 일을 말한 답이므로
+    #   짧은 한마디도 붙이지 않는다(질문만)
+    assert text == "그 순서는 처음에 누가 어떻게 정했습니까?" and len(llm.calls) == 2 and "left" not in meta and "ack" not in meta
+    assert set(meta["s5_recv_drop"].split("+")) == {"crit_word", "state_talk"} and "받아들여 쓰다" in llm.calls[1]["prompt"]
     # 깨진 끝맺음
     llm = _FakeLLM(["분기마다 받고 계시는 거네요. 그 순서는 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"] * 2)
     text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])

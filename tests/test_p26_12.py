@@ -300,10 +300,10 @@ def test_p2612_bridge_prompt_asks_for_two_pieces(monkeypatch):
 
 def test_p2612_bridge_question_is_the_dictionary_sentence(monkeypatch):
     _on(monkeypatch)
-    good = {"closing": "본부 목표를 화면에 띄워 두셨군요.", "bridge": "이번에는 팀원 한 사람에 관한 일입니다"}
+    good = {"closing": "본부 목표를 화면에 띄워 두셨군요.", "bridge": "이번에는 조금 다른 자리의 이야기입니다"}      # (P26-15 1) 다음 질문의 내용을 미리 말하지 않는 넘김말
     # 모델이 질문을 써 와도 쓰지 않는다 — 사전 문안 그대로 한 문장. 넘김말은 마침표로 맺은 한 문장으로 따로 선다
     text, how, meta, llm = _bridge([{**good, "question": "요즘 팀원을 어떻게 챙기고 계십니까?"}])
-    assert how == "llm" and text == f"본부 목표를 화면에 띄워 두셨군요. 이번에는 팀원 한 사람에 관한 일입니다. {NEXT_Q}"
+    assert how == "llm" and text == f"본부 목표를 화면에 띄워 두셨군요. 이번에는 조금 다른 자리의 이야기입니다. {NEXT_Q}"
     assert meta["question"] == NEXT_Q and meta["q_chars"] == len(NEXT_Q) == meta["q_chars_all"] and "q_long" not in meta and "rewrite" not in meta
     # 앞 절(다른 일을 청하는 절)은 길이 검사에 넣지 않고 따로 적는다
     # (P26-13 6) 앞 절을 붙이면 60자를 넘는 질문 — 앞 절은 넘김말 자리의 한 문장으로 옮겨 가고 질문은 사전 문안 그대로다

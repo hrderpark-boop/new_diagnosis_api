@@ -232,8 +232,13 @@ _BRIDGE_B_S5 = ("- closing 은 주어를 바꾸지 않는다 — 팀원이나 �
 _BRIDGE_WHY_OLD = "방금 이야기에서 다음 물음으로 넘어가는 까닭이나 결을 한마디로 잇는다. "
 # (P26-13 6) 넘김말에 하위역량 이름이나 그에 가까운 말을 쓰지 않는다 — p2612h: "추진력에 관한 일을 여쭙고 싶습니다." · "위임 쪽으로 넘어가겠습니다."
 #   ('다음 물음이 무엇에 관한 것인지만 알린다'가 주제의 이름을 부르게 했다 — 어떤 일을 물을지를 일상의 말로 가리키게 바꿨다)
-_BRIDGE_WHY_S5 = ("다음에 어떤 일을 물을지만 일상의 말로 알린다. 역량이나 주제에 이름을 붙여 부르지 않는다 — 무엇에 관한 일, 어느 쪽 이야기라고 "
-                  "이름으로 가리키지 않고, 입력의 [다음에 물을 것]이 묻는 장면을 풀어서 가리킨다. "
+# (2026-12-11 P26-15 1) 넘김말이 다음 여는 질문을 되풀이했다 — p2614l 조직 t13: "다음은 요즘 무언가 바꾸려다 팀에서 반발이 있었던 일입니다." + 같은 질문 ·
+#   사람 t11: "이번에는 한번 깨진 신뢰를 다시 쌓으려 하신 일을 여쭙겠습니다." + 같은 질문. 리더가 말하지 않은 것을 깐 넘김말도 여기서 나왔다(조직 t15).
+#   종전 지시('다음에 어떤 일을 물을지만 알린다 — [다음에 물을 것]이 묻는 장면을 풀어서 가리킨다')가 질문을 한 번 더 말하게 했다.
+#   넘김말은 건너가는 말일 뿐이다 — 다음에 무엇을 물을지는 말하지 않는다(바로 뒤에 그 질문이 그대로 붙는다). 마땅한 말이 없으면 비운다.
+_BRIDGE_WHY_S5 = ("방금 이야기에서 다음 물음으로 건너가는 말만 쓴다. 다음에 무엇을 물을지는 bridge 에 말하지 않는다 — [다음에 물을 것]이 바로 뒤에 "
+                  "그대로 붙으므로, 그 내용이나 낱말을 미리 옮기지 않는다. 다음 물음의 일을 리더가 이미 한 일처럼 가리키지 않는다. "
+                  "역량이나 주제에 이름을 붙여 부르지 않는다. "
                   "방금 이야기에서 무엇을 어디까지 들었는지를 정리하거나 세는 말을 넣지 않는다. 왜 묻는지를 풀이하지 않는다. "
                   # (P26-14 6) 코치가 주어인 꼴 — p2613l: "새로 들여온 도구에 관한 일도 한번 떠올려 보겠습니다."
                   "코치가 무엇을 떠올려 보겠다, 생각해 보겠다는 식으로 코치를 주어로 한 말로 쓰지 않는다. ")
@@ -250,7 +255,7 @@ _BRIDGE_OUT_S5 = '출력: {"closing": "…", "bridge": "…"}'
 #   p2613l: "따로 살핀 적은 없다고 하셨군요." · "방식을 따로 정해 두지 않으셨네요." · "떠오르는 일이 따로 없으시다는 말씀이시네요."
 _BRIDGE_NONE_OLD = "리더가 그런 일이 없었다고 답했으면 그 답을 그대로 받아들이는 한마디로 쓴다.\n"
 _BRIDGE_NONE_S5 = ("리더가 하지 않은 일, 없다고 한 것, 잘 안 된 것을 문장으로 되짚지 않는다 — 같은 답에서 리더가 실제로 한 일 한 가지를 받는다. "
-                   "받을 만한 한 일이 없으면 closing 은 빈 문자열로 둔다(정해 둔 짧은 한마디가 들어간다). "
+                   "답에 리더가 한 일이 하나라도 있으면 그것을 받고, 하나도 없을 때만 closing 을 빈 문자열로 둔다. "
                    "이름씨 뒤에 '-이시네요', '-이시군요'를 붙여 맺지 않는다.\n")
 _BRIDGE_S5_SWAPS = ((_BRIDGE_HEAD_OLD, _BRIDGE_HEAD_S5), (_BRIDGE_B_OLD, _BRIDGE_B_S5), (_BRIDGE_WHY_OLD, _BRIDGE_WHY_S5), (_BRIDGE_Q_OLD, _BRIDGE_Q_S5),
                     (_BRIDGE_NEW_OLD, _BRIDGE_NEW_S5), (_BRIDGE_LEN_OLD, _BRIDGE_LEN_S5), (_BRIDGE_OUT_OLD, _BRIDGE_OUT_S5),
@@ -331,9 +336,7 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
     if _s5:
         meta["ack"] = C.pick_ack(persona_name, coach_said)
         if _lack_last:
-            meta["ack_why"] = "none"
-        elif C.none_said(leader_last):
-            meta["ack_why"] = "mixed_empty"      # 모델이 한마디를 비워 냈을 때만 쓰인다(아래 _bridge_finish)
+            meta["ack_why"] = "none"      # (P26-15 3) 짧은 한마디는 한 일이 전혀 없는 답에만 — 한 일이 든 답에 모델이 한마디를 비웠거나 되짚어 뗐으면 붙이지 않는다
     if _s5 and leader_texts and all(C.none_only(t) for t in leader_texts):
         # (2026-12-11 P26-14 6) 사례가 없다고 한 하위역량에서 넘어가는 턴 — 짧은 한마디 뒤 바로 다음 여는 질문. 넘김말을 쓰지 않으므로 모델을 부르지 않는다
         #   (p2613l: "…도 한번 떠올려 보겠습니다" 같은 코치가 주어인 넘김말, 없다는 답을 문장으로 되짚은 한마디가 이 자리에서 나왔다)
@@ -351,6 +354,15 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
             # (P26-12 3) 5점 척도 — 여는 질문은 사전 문안 그대로 한 문장. 모델이 question 을 써 왔어도 쓰지 않는다
             o = {"closing": ("" if _lack_last else str(o.get("closing") or "")), "bridge": str(o.get("bridge") or ""), "question": (next_q or "").strip()}
             #   (P26-14 1) 마지막 답이 없다 류면 모델이 쓴 한마디는 쓰지 않는다 — 짧은 한마디가 들어간다
+            if o["bridge"] and _FIXED_RE.search(o["bridge"]):
+                # (P26-15 1) 넘김말이 종전의 고정 넘김말('다른 일을 여쭙겠습니다')이다 — 건너가는 말만 쓰게 하면서 이 꼴이 나오기 쉬워졌다.
+                #   턴 전체를 다시 쓰게 하지 않고 넘김말만 뗀다(넘김말은 없어도 된다). 한마디에 든 고정 문구는 종전대로 다시 쓰게 한다.
+                o["bridge"], o["bridge_cut"] = "", "fixed"
+            elif o["bridge"] and (_text_why(f"{o['bridge']} {o['question']}", persona_name, leader_texts, need_q=True) == "leak"
+                                  and _text_why(" ".join(x for x in (o["closing"], o["question"]) if x), persona_name, leader_texts, need_q=True) != "leak"):
+                # (P26-15 6) 넘김말에만 진행 상태를 알리는 말이 들었다("그 일은 여기까지 듣겠습니다." — 문안 확인 7곳 가운데 2곳의 첫 출력).
+                #   종전에는 턴 전체를 다시 쓰게 했다(호출 한 번 더, 또 걸리면 넘어가는 턴을 쓰지 못함). 넘김말만 떼면 되는 일이라 떼고 간다.
+                o["bridge"], o["bridge_cut"] = "", "leak"
         if avoid_frames is not None and attempt == 1 and o:
             # (P26-11 1) 마지막 거름 — 다시 쓴 것에도 안쪽 표지(대괄호·번호·끝에 홀로 붙은 숫자)가 남았으면 떼고 본다(첫 번째는 걸어서 다시 쓰게 한다)
             _said_m = list(leader_texts) + [next_q or ""]
@@ -560,16 +572,16 @@ def _s5_note(issue: str, o: dict, leader_texts: list[str], avoid_frames: list[st
 _S5_BRIDGE_NOTES = {
     "bridge_clause": "bridge 가 맺지 않은 구절이었다. 마침표로 맺은 짧은 한 문장으로 쓰거나 bridge 를 비운다.",
     "bridge_long": "bridge 가 길었다. 열 어절 이하의 한 문장으로 쓴다.",
-    "bridge_settle": "bridge 가 방금 이야기에서 무엇을 어디까지 들었는지를 정리했다. 그런 말 없이, 다음 물음이 무엇에 관한 것인지만 짧게 알린다.",
-    "bridge_why": "bridge 가 왜 묻는지를 풀이하다 끝났다. 까닭을 대지 말고, 다음 물음이 무엇에 관한 것인지만 짧게 알리거나 bridge 를 비운다.",
+    "bridge_settle": "bridge 가 방금 이야기에서 무엇을 어디까지 들었는지를 정리했다. 그런 말 없이, 다음으로 건너가는 짧은 한 문장으로 쓰거나 bridge 를 비운다.",
+    "bridge_why": "bridge 가 왜 묻는지를 풀이하다 끝났다. 까닭을 대지 말고, 다음으로 건너가는 짧은 한 문장으로 쓰거나 bridge 를 비운다.",
     "recv_subj": ("closing 이 팀원이나 상대가 한 일을 리더가 한 일처럼 받았다. 그 일을 한 사람을 주어로 두고 높임 없이 맺거나, "
                   "누가 했는지를 밝히지 않고 그 일이 주어인 꼴로 맺는다."),
     # (P26-13)
     "hon_other": "closing 이나 bridge 가 리더가 아닌 것(사물이나 방식, 팀, 팀원)이 주어인 말에 높임을 붙였다. 높임은 리더가 한 일에만 붙인다.",
     "recv_define": "closing 이 리더가 어떤 사람인지, 어떤 팀인지를 규정했다. 규정하지 않고 리더가 한 일 한 가지를 받는다.",
     "recv_eval": "closing 이 값을 매겼다. 평가하지 않고 리더가 한 일 한 가지를 그대로 받는다.",
-    "bridge_topic": ("bridge 가 다음 물음을 역량이나 주제의 이름으로 불렀다. 이름으로 부르지 않고 [다음에 물을 것]이 묻는 장면을 일상의 말로 풀어서 가리키거나, "
-                     "bridge 를 비운다."),
+    "bridge_topic": ("bridge 가 다음 물음을 역량이나 주제의 이름으로 불렀다. 이름으로 부르지 않는다 — 다음에 무엇을 물을지는 말하지 않고, "
+                     "다음으로 건너가는 짧은 한 문장으로 쓰거나 bridge 를 비운다."),
     "recv_first": "closing 이 리더가 자신을 가리킨 말을 그대로 옮겼다. 그 말 없이 리더가 한 일 한 가지를 받는다.",
     "recv_caus": "closing 이 리더가 말하지 않은 사실(남에게 시켰다, 하게 했다)을 얹었다. 리더가 말한 그대로만 받는다.",
     # (P26-14)
@@ -577,7 +589,7 @@ _S5_BRIDGE_NOTES = {
                   "한 가지를 받거나, 받을 것이 없으면 closing 을 빈 문자열로 둔다."),
     "noun_hon": "closing 이나 bridge 에 이름씨 뒤에 '-이시네요', '-이시군요'를 붙인 꼴이 있었다. 리더가 한 일을 풀이말로 받아 -셨군요, -시네요로 맺는다.",
     "first_word": "closing 이나 bridge 에 리더가 이 일에서 쓰지 않은 낱말(기준, 방식)이 있었다. 그 낱말 없이 리더가 쓴 말로 쓴다.",
-    "bridge_coach": "bridge 가 코치가 무엇을 떠올려 보겠다는 식으로 코치를 주어로 한 말이었다. 다음에 어떤 일을 물을지만 짧게 알리거나 bridge 를 비운다.",
+    "bridge_coach": "bridge 가 코치가 무엇을 떠올려 보겠다는 식으로 코치를 주어로 한 말이었다. 다음으로 건너가는 짧은 한 문장으로 쓰거나 bridge 를 비운다.",
 }
 
 
@@ -609,6 +621,47 @@ def lead_open(lead: str | None, question: str | None, persona_name: str | None) 
     return with_lead(lead, question)
 
 
+# (2026-12-11 P26-15 1) 넘김말이 다음 여는 질문을 미리 말했는가 — 내용 낱말(어절의 앞 두 글자로 견준다)의 절반 이상이 여는 질문에 있으면 'repeat'.
+#   넘김말이 리더가 한 일을 가리키는 꼴(…하신 일 · …보신 쪽)인데 그 낱말의 절반 이상이 방금 이야기의 리더 답에 없으면 'presup'(리더가 말하지 않은 것을 깔았다 —
+#   p2614l 조직 t15: "이제 방식을 직접 바꿔 보신 쪽의 일을 여쭙겠습니다."). 건너가는 말에 흔한 낱말(이번 · 다음 · 다른 · 여쭙 · 이야기 …)은 세지 않는다.
+BRIDGE_AHEAD_RATIO = 0.5
+_AHEAD_STOP = ("이번", "다음", "이제", "그럼", "그러", "그리", "그런", "그때", "그쪽", "다른", "한번", "최근", "요즘", "근래", "요새", "얼마", "지난", "있", "없",
+               "하신", "하는", "하던", "했던", "하셨", "여쭙", "여쭤", "묻", "듣", "들어", "들려", "넘어", "보겠", "가겠", "가보", "이야", "얘기", "말씀", "장면",
+               "순간", "경험", "기억", "떠오", "리더", "무엇", "어떻", "어떤", "싶", "주십", "주세", "관한", "대한", "조금", "잠시", "잠깐", "혹시", "방금", "앞서", "앞에")
+_AHEAD_BARE_RE = re.compile(r"^(?:일|것|때|쪽|적|분|수|게|건|데|중|편|번|팀|말|그|이|저|한|두|더|또|좀|늘)"
+                            r"(?:[은는이가을를의에도만과와로]|으로|에서|에는|에게|과는|와는|이나|입니다|이에요|인가요)?$")
+_AHEAD_DEED_RE = re.compile(r"(?:[하보으주두내쓰우르기리치키지드꾸누추세가오이피루히비끄트끼]신|셨던|시던)\s*(?:쪽|일|적|경험|장면|때|순간|이야기|얘기|것)")
+_AHEAD_SAID_RE = re.compile(r"(?:말씀하|말씀해\s*주|들려주|이야기하|이야기해\s*주|얘기하|얘기해\s*주|꺼내|전해\s*주|나눠\s*주|답하|답해\s*주)(?:신|셨던|시던)")
+
+
+def _ahead_keys(text: str | None) -> list[str]:
+    out: list[str] = []
+    for w in re.findall(r"[가-힣]+", text or ""):
+        if len(w) < 2 or _AHEAD_BARE_RE.match(w) or w.startswith(_AHEAD_STOP):
+            continue
+        if w[:2] not in out:
+            out.append(w[:2])
+    return out
+
+
+def bridge_ahead(bridge: str | None, next_q: str | None, leader_texts: list[str] | None = None) -> str | None:
+    """넘김말이 다음 여는 질문을 미리 말했으면 'repeat', 리더가 말하지 않은 일을 리더가 한 일처럼 깔았으면 'presup', 아니면 None. 5점 척도에서만 부른다."""
+    b = (bridge or "").strip()
+    keys = _ahead_keys(b)
+    if not keys:
+        return None
+    q_keys = set(_ahead_keys(next_q))
+    if q_keys and sum(1 for k in keys if k in q_keys) / len(keys) >= BRIDGE_AHEAD_RATIO:
+        return "repeat"
+    m = _AHEAD_DEED_RE.search(_AHEAD_SAID_RE.sub(" ", b))
+    if m:
+        said = set(_ahead_keys(" ".join(leader_texts or [])))
+        head = _ahead_keys(_AHEAD_SAID_RE.sub(" ", b)[:m.end()])
+        if head and sum(1 for k in head if k not in said) / len(head) >= BRIDGE_AHEAD_RATIO:
+            return "presup"
+    return None
+
+
 def _bridge_finish(o: dict, issues: list[str], meta: dict, s5_leader: list[str] | None = None, next_q: str = "",
                    persona_name: str | None = None) -> str:
     """s5_leader — (P26-10) 5점 척도일 때 방금 끝난 이야기의 리더 답들(None 이면 종전 그대로). 다시 쓴 뒤에도 남은 기준 낱말·점검 상태·깨진 끝맺음은
@@ -638,13 +691,21 @@ def _bridge_finish(o: dict, issues: list[str], meta: dict, s5_leader: list[str] 
         if bridge and (_hit(bridge) or "bridge_frame" in left or C.broken_end(bridge) or C.mark_leak(bridge, _said) or _bshape):
             meta["bridge_drop_s5"] = "+".join(_bshape) or 1
             bridge = ""
+        if o.get("bridge_cut"):
+            meta["bridge_drop_s5"] = str(o["bridge_cut"])      # (P26-15 1·6) 종전의 고정 넘김말('fixed')이거나 진행 상태를 알리는 말('leak')이라 render_bridge 가 이미 뗐다
         if _moved:
             bridge = lead_sentence(meta.get("q_lead"), persona_name)      # 모델이 쓴 넘김말 자리에 앞 절의 문장꼴
             meta["q_lead_moved"] = 1
-        # (P26-14 1) 한마디가 비었다 — 리더의 마지막 답이 없다 류였거나(ack_why 'none'), 하지 않은 것을 되짚어 뗐거나, 없다는 말이 든 답에 모델이 비워 냈으면 짧은 한마디
-        if not closing and meta.get("ack") and (meta.get("ack_why") or "recv_lack" in _subj):
+        # (P26-15 1) 넘김말이 다음 여는 질문을 미리 말했거나(내용 낱말의 절반 이상이 겹침), 리더가 말하지 않은 일을 리더가 한 일처럼 깔았다 — 넘김말을 뗀다
+        if bridge and not _moved:
+            _ahead = bridge_ahead(bridge, next_q, s5_leader)
+            if _ahead:
+                meta["bridge_drop_s5"] = f"bridge_ahead:{_ahead}"
+                bridge = ""
+        # (P26-14 1 → P26-15 3) 한마디가 비었다 — 리더의 마지막 답이 없다 류일 때만(ack_why 'none') 짧은 한마디. 한 일이 든 답에는 붙이지 않는다
+        if not closing and meta.get("ack") and meta.get("ack_why") == "none":
             closing = str(meta["ack"])
-            meta["ack_used"] = "recv_lack" if "recv_lack" in _subj else meta.get("ack_why")
+            meta["ack_used"] = "none"
         left = [x for x in left if x not in ("recv_first", "recv_caus", "recv_subj", "recv_define", "hon_other", "bridge_clause", "bridge_long", "bridge_settle",
                                              "bridge_why", "bridge_topic", "recv_lack", "noun_hon", "first_word", "bridge_coach")]
         if C.mark_leak(q, _said):
@@ -979,11 +1040,12 @@ def _direction_why(d: str, persona_name: str | None, leader_texts: list[str], la
     return why
 
 
-def _head_ack(persona_name: str | None, coach_said: list[str] | None, last_answer: str | None, meta: dict) -> str:
-    """(P26-14 6) 영역 요약 앞의 짧은 한마디 — 리더의 마지막 답이 없다 류일 때만(받는 말 없이 요약으로 넘어가지 않는다). 그 밖에는 빈 문자열."""
+def _head_ack(persona_name: str | None, coach_said: list[str] | None, last_answer: str | None, meta: dict, before: str | None = None) -> str:
+    """(P26-14 6) 영역 요약 앞의 짧은 한마디 — 리더의 마지막 답이 없다 류일 때만(받는 말 없이 요약으로 넘어가지 않는다). 그 밖에는 빈 문자열.
+    before — (P26-15 3) 한마디 바로 뒤에 올 문장(잘 들었다는 말). '잘'이 겹치지 않는 한마디를 고른다."""
     if not (C.s5_on() and C.none_only(last_answer)):
         return ""
-    meta["ack"] = C.pick_ack(persona_name, coach_said)
+    meta["ack"] = C.pick_ack(persona_name, coach_said, before=before)
     return str(meta["ack"])
 
 
@@ -1047,7 +1109,7 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
                                           for x in bad.values() if x))      # (P26-13 5) 60자 메모는 5점 척도의 것
     elif skip:
         how = skip
-    head = " ".join(x for x in (_head_ack(persona_name, [t for r, t in (convo or []) if r == "model"], (leader_texts or [""])[-1], meta),
+    head = " ".join(x for x in (_head_ack(persona_name, [t for r, t in (convo or []) if r == "model"], (leader_texts or [""])[-1], meta, before=thanks),
                                 thanks, direction) if x)
     meta["notice"] = final_notice(chapter, persona_name, last=last)
     return f"{head}\n\n{meta['notice']} {q}".strip(), how
@@ -1084,7 +1146,7 @@ async def render_area_close(llm, *, convo: list[tuple[str, str]], persona_name: 
     thanks, direction, how = final_thanks(chapter, persona_name), "", "fallback"      # (P25 A-4) 첫 문장은 영역 순서로 정해 둔 문장
     skip = _usable(llm)
     leader_texts = [t for r, t in (convo or []) if r == "user"]
-    _ack_c = _head_ack(persona_name, [t for r, t in (convo or []) if r == "model"], (leader_texts or [""])[-1], meta)
+    _ack_c = _head_ack(persona_name, [t for r, t in (convo or []) if r == "model"], (leader_texts or [""])[-1], meta, before=thanks)
     if not skip and C.s5_on() and n_heard is not None and n_heard < AREA_HEARD_MIN:
         # (P26-14 4) 들은 일이 적다 — 요약 없이 잘 들었다는 말만(모델을 부르지 않는다)
         meta["direction"] = "skip:few"
@@ -1167,6 +1229,5 @@ async def render_final_receive(llm, *, question: str, answer: str, persona_name:
         if trace is not None:
             trace.append(["coach_s1:final_recv", why, s[:200]])
         note = NOTES.get(why) or C.RETRY_NOTES.get(why) or (C.S5_NOTES.get(why) if C.s5_on() else None)
-    if C.s5_on() and why in ("recv_lack", "noun_hon"):
-        return C.pick_ack(persona_name, coach_said), f"fixed:{why}"      # 다시 써도 되짚었다 — 짧은 한마디
+    # (P26-15 3) 다시 써도 되짚었다 — 한 일을 말한 답이므로 짧은 한마디로 바꾸지 않는다(아래 고정 문장. 없다 류 답은 위에서 이미 한마디로 나갔다)
     return FINAL_RECV_FALLBACK[reg], f"fallback:{why}"

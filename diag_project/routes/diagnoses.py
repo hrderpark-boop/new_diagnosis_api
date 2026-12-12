@@ -1445,6 +1445,8 @@ async def _submit_message_phase3a(
                     # (2026-12-11 P26-11 3) 약한 근거로 떨어진 까닭을 다음에 확인할 수 있게 — 매핑의 원 판정·확신도·인용 확인 결과(기록만, 원장·점수에는 쓰지 않는다)
                     _tm["map_raw"] = [f"{x.get('sub')}:{x.get('raw', '-')}:{x.get('confidence', '-')}:{'q' if x.get('quote') else 'noq'}" for x in (labels or [])]
             _tm["closed"] = f"{ep.get('kind', 'episode')}{ep.get('idx')}:{status}"
+            if ep.get("close_why"):
+                _tm["close_why"] = ep.get("close_why")      # (P26-15 5) '그 뒤' 답이 없어 닫은 사례 — 5점 척도에서만 적힌다
             _tm["closed_turns"] = int(ep.get("leader_turns") or 0)
 
         def _then_result_fill(ep_t: dict) -> None:
