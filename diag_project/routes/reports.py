@@ -428,13 +428,13 @@ async def get_report(session_id: str, db: AsyncSession = Depends(get_db), caller
             coverage["composite_note"] = (
                 f"26개 지표 중 {_mt}개가 확인되었습니다. "
                 "남은 지표는 다음 세션에서 이어볼 수 있습니다.")
-    # (2026-09-30) 자가진단 vs 대화 진단(02 절) + 그룹 평균 — 표시·비교 전용(점수·추천 계산 무관)
+    # (2026-09-30) 자가 진단 vs 심층 진단(02 절) + 그룹 평균 — 표시·비교 전용(점수·추천 계산 무관)
     from diag_project.services.self_view import build_self_view, group_average
     from diag_project.data.competencies import COMPETENCY_FRAMEWORK as _CF_SV
     _order_sv = list(_CF_SV.keys())
     _names_sv = {k: v.get("name", k) for k, v in _CF_SV.items()}
     _self_scores = ((session_res.self_assessment_data or {}).get("scores") if session_res else None) or None
-    self_view = build_self_view(_self_scores, details, _names_sv, _order_sv)   # (P27-1) 문구는 두 척도 모두 '자가진단'·'대화 진단' 낱말
+    self_view = build_self_view(_self_scores, details, _names_sv, _order_sv)   # (P27-1 · P27-2) 문구는 두 척도 모두 '자가 진단'·'심층 진단' 낱말
     _group_details: list = []
     try:
         _gc = participant_info.get("group_code")
@@ -471,7 +471,7 @@ async def get_report(session_id: str, db: AsyncSession = Depends(get_db), caller
         "group_comparison": group_comparison,
         "org_comparison": org_comparison,
         # 아키타입·IDP 는 저장돼 있었지만 응답에 빠져 있었다(02 섹션이 비어 보이던 원인). blind_spot 은 내보내지 않는다 —
-        #   '사각지대' 프레이밍 대신 self_view(자가진단 / 대화 진단)를 쓴다.
+        #   '사각지대' 프레이밍 대신 self_view(자가 진단 / 심층 진단)를 쓴다.
         "archetype": saved_scores.get("archetype"),
         "idp": saved_scores.get("idp") or [],
         "user_name": user_name,

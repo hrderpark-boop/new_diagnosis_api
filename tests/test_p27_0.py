@@ -1,4 +1,4 @@
-"""(2026-12-13 P27-0) 리포트·안내 문구 — 종료 문구의 대기 시간, 02 절의 낱말('자가진단'·'대화 진단'). 대화·채점은 건드리지 않는다."""
+"""(2026-12-13 P27-0) 리포트·안내 문구 — 종료 문구의 대기 시간, 02 절의 낱말('자가 진단'·'심층 진단'). 대화·채점은 건드리지 않는다."""
 from diag_project.services import report_prewarm as RP
 from diag_project.services import self_view as SV
 from diag_project.services.persona_register import apply_register
@@ -23,7 +23,7 @@ def test_p27_wait_label_and_end_line_register():
 
 
 def test_p27_self_view_words():
-    """(P27-0) 5점 척도 리포트에만 → (P27-1 판정) 옛 척도 리포트에도 같은 낱말. build_self_view 는 척도를 보지 않는다."""
+    """(P27-0) 5점 척도 리포트에만 → (P27-1 판정) 옛 척도 리포트에도 같은 낱말 → (P27-2) '자가 진단'·'심층 진단'. build_self_view 는 척도를 보지 않는다."""
     d = _details(organization_management=3.2, performance_management=3.0, people_management=2.0, work_management=4.0, self_management=3.0)
     self_scores = {"organization_management": 3.0, "performance_management": 3.5, "people_management": 4.0, "work_management": 3.0, "self_management": 2.5}
     sv = SV.build_self_view(self_scores, d, NAMES, ORDER)
@@ -31,22 +31,24 @@ def test_p27_self_view_words():
     assert kinds == {"organization_management": "match", "performance_management": "self_higher_slight", "people_management": "self_higher",
                      "work_management": "self_lower", "self_management": "self_lower_slight"}
     assert [r["interpretation"] for r in sv["rows"]] == [
-        "자가진단과 대화 진단이 일치하는 영역",
-        "다소 차이 — 자가진단이 대화 진단보다 조금 높은 영역입니다",
-        "차이 큼 — 자가진단이 대화 진단보다 높은 영역입니다",
-        "차이 큼 — 자가진단이 대화 진단보다 낮은 영역입니다",
-        "다소 차이 — 자가진단이 대화 진단보다 조금 낮은 영역입니다"]
-    assert sv["summary"] == "사람관리는 자가진단 4.0점, 대화 진단 2.0점입니다. 일관리는 자가진단 3.0점, 대화 진단 4.0점입니다."
-    # 다소 차이만 있을 때 · 모두 가까울 때 · 대화 진단에서 확인된 영역이 없을 때
+        "자가 진단과 심층 진단이 일치하는 영역",
+        "다소 차이 — 자가 진단이 심층 진단보다 조금 높은 영역입니다",
+        "차이 큼 — 자가 진단이 심층 진단보다 높은 영역입니다",
+        "차이 큼 — 자가 진단이 심층 진단보다 낮은 영역입니다",
+        "다소 차이 — 자가 진단이 심층 진단보다 조금 낮은 영역입니다"]
+    assert sv["summary"] == "사람관리는 자가 진단 4.0점, 심층 진단 2.0점입니다. 일관리는 자가 진단 3.0점, 심층 진단 4.0점입니다."
+    # 다소 차이만 있을 때 · 모두 가까울 때 · 심층 진단에서 확인된 영역이 없을 때
     d2 = _details(organization_management=3.0, performance_management=3.0)
-    assert SV.build_self_view({"organization_management": 3.5, "performance_management": 3.0}, d2, NAMES, ORDER)["summary"] == "조직관리에서 자가진단과 대화 진단이 다소(0.5점 이상) 다릅니다."
-    assert SV.build_self_view({"organization_management": 3.2, "performance_management": 3.0}, d2, NAMES, ORDER)["summary"] == "비교할 수 있었던 영역에서는 자가진단과 대화 진단이 0.5점 이내로 가깝습니다."
+    assert SV.build_self_view({"organization_management": 3.5, "performance_management": 3.0}, d2, NAMES, ORDER)["summary"] == "조직관리에서 자가 진단과 심층 진단이 다소(0.5점 이상) 다릅니다."
+    assert SV.build_self_view({"organization_management": 3.2, "performance_management": 3.0}, d2, NAMES, ORDER)["summary"] == "비교할 수 있었던 영역에서는 자가 진단과 심층 진단이 0.5점 이내로 가깝습니다."
     none = SV.build_self_view({"organization_management": 3.0}, {}, NAMES, ORDER)
-    assert none["rows"][0]["interpretation"] == "대화 진단에서 확인되지 않아 비교할 수 없습니다" and none["summary"] == "대화 진단에서 확인된 영역이 없어 자가진단과 비교할 수 없습니다."
+    assert none["rows"][0]["interpretation"] == "심층 진단에서 확인되지 않아 비교할 수 없습니다" and none["summary"] == "심층 진단에서 확인된 영역이 없어 자가 진단과 비교할 수 없습니다."
+    assert SV.MSG_SKIPPED == "자가 진단을 건너뛰어 비교할 수 없습니다"
     # 옛 낱말이 남지 않는다(참고치·미제출 문구 포함)
     texts = [r["interpretation"] for r in sv["rows"]] + [sv["summary"], none["summary"], SV.MSG_REFERENCE, SV.MSG_SKIPPED, SV.MSG_UNMEASURED]
     for text in texts:
         assert "스스로" not in text and "드러" not in text and "인식" not in text
+        assert "자가진단" not in text and "대화 진단" not in text and "대화" not in text      # (P27-2) 붙여 쓴 꼴·'대화 진단'이 남지 않는다
 
 
 def test_p271_final_closings_do_not_say_right_away():
