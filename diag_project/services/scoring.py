@@ -64,6 +64,16 @@ class SubLedger:
         return round(clamp(float(self.level), SUB_SCORE_MIN, SUB_SCORE_MAX), 1)
 
 
+def round_half_up(value: float, ndigits: int = 1) -> float:
+    """(2026-12-13 P27-1) 끝이 5 이면 올리는 반올림 — 3.25 → 3.3.
+
+    파이썬 round() 는 끝이 정확히 5 이면 짝수 쪽으로 맺는다(round(3.25, 1) == 3.2, round(3.75, 1) == 3.8).
+    리포트 41 조직관리(4.0·4.0·3.0·2.0 = 3.25)가 3.2 로 나간 까닭이다. 값의 십진 표기(str)를 기준으로 올린다.
+    5점 척도의 영역 점수·종합에만 쓴다 — 옛 척도 리포트의 계산은 종전 그대로(round)."""
+    from decimal import ROUND_HALF_UP, Decimal
+    return float(Decimal(str(float(value))).quantize(Decimal(1).scaleb(-int(ndigits)), rounding=ROUND_HALF_UP))
+
+
 def competency_behavior_score(sub_scores: list[float | None]) -> float | None:
     """대역량 행동지표평가 = measured 하위역량 점수 평균. 없으면 None (ZeroDiv 방어)."""
     measured = [s for s in sub_scores if s is not None]
@@ -91,7 +101,8 @@ def competency_final_score(
     if behavior_score is None:
         return None
     if scale5_on() if scale5 is None else scale5:
-        return round(clamp(float(behavior_score), COMP_SCORE_MIN, COMP_SCORE_MAX), 1)
+        # (2026-12-13 P27-1) 끝이 5 이면 올림(3.25 → 3.3) — 새로 발행되는 리포트부터. 저장된 리포트는 조회 때 다시 계산하지 않는다(저장 값 그대로)
+        return round_half_up(clamp(float(behavior_score), COMP_SCORE_MIN, COMP_SCORE_MAX), 1)
     sb = clamp(float(star_bonus or 0.0), 0.0, STAR_BONUS_MAX)
     return round(clamp(behavior_score + sb, COMP_SCORE_MIN, COMP_SCORE_MAX), 1)
 
@@ -111,11 +122,16 @@ def confidence_display(confidence_adj) -> dict:
     return {"confidence_stars": n, "confidence_label": "AI 판정 확신도 " + "★" * n + "☆" * (3 - n)}
 
 
-def overall_score(competency_finals: list[float | None]) -> float | None:
-    """종합 리더십 점수 = measured 대역량 최종점수 평균. 없으면 None."""
+def overall_score(competency_finals: list[float | None], *, scale5: bool | None = None) -> float | None:
+    """종합 리더십 점수 = measured 대역량 최종점수 평균. 없으면 None.
+
+    (2026-12-13 P27-1) 5점 척도에서는 영역 점수와 같은 반올림(끝이 5 이면 올림)을 쓴다. scale5=None 이면 스위치를 따르고,
+    True/False 를 주면 그 척도로 계산한다(조회 때 옛 리포트를 다시 계산하는 곳이 False 를 준다 — 옛 척도의 계산은 종전 그대로)."""
     measured = [s for s in competency_finals if s is not None]
     if not measured:
         return None
+    if scale5_on() if scale5 is None else scale5:
+        return round_half_up(round(sum(measured) / len(measured), 6), 1)   # 6자리 맺음: 합의 이진 오차(3.0499999…)를 지운 뒤 올린다
     return round(sum(measured) / len(measured), 1)
 
 

@@ -277,7 +277,8 @@ def rescore_without_confidence(details: dict) -> dict:
         comp["score"] = new_final
         comp["score_breakdown"] = {**sb, "rubric_base": base, "final": new_final, **disp}
         radar[ch] = new_final
-    return {"changed": changed, "total_score": overall_score(list(radar.values())), "radar": radar}
+    # (P27-1) 이 값은 옛 척도 영역을 다시 계산했을 때(changed)만 쓰인다 — 옛 척도의 계산 그대로(scale5=False). 5점 척도 리포트는 저장된 종합 그대로다
+    return {"changed": changed, "total_score": overall_score(list(radar.values()), scale5=False), "radar": radar}
 
 
 def confidence_free_view(details, total_score, radar, *, is_human_edited: bool = False):

@@ -24,8 +24,9 @@ def test_rows_interpretation_and_summary():
     assert by["self_management"]["diff"] == 3.0 and by["self_management"]["interpretation"] == MSG_HIGH
     assert by["performance_management"]["diff"] == -1.5 and by["performance_management"]["interpretation"] == MSG_LOW
     assert by["work_management"]["measured"] is None and by["work_management"]["interpretation"] == MSG_UNMEASURED
-    assert "자기관리를 스스로는 4.0점으로 보셨지만 대화에서는 1.0점이 확인되었습니다" in sv["summary"]
-    assert "성과관리를 스스로는 2.5점" in sv["summary"]
+    # (P27-1) 문구는 두 척도 모두 '자가진단'·'대화 진단' 낱말
+    assert "자기관리는 자가진단 4.0점, 대화 진단 1.0점입니다" in sv["summary"]
+    assert "성과관리는 자가진단 2.5점" in sv["summary"]
 
 
 def test_skipped_self_assessment():
@@ -91,7 +92,7 @@ def test_slight_gap_is_not_reported_as_match():
     assert by["performance_management"]["kind"] == "self_higher_slight" and by["performance_management"]["interpretation"] == MSG_HIGH_SLIGHT   # +0.7
     assert by["people_management"]["kind"] == "match"                                         # -0.2
     assert by["self_management"]["kind"] == "self_higher" and by["self_management"]["interpretation"] == MSG_HIGH                           # +1.4
-    assert "자기관리를 스스로는 4.0점" in sv["summary"]
+    assert "자기관리는 자가진단 4.0점" in sv["summary"]
     # 큰 차이가 없고 다소 차이만 있으면 요약이 그 영역을 든다
     sv2 = build_self_view({"organization_management": 3.0, "performance_management": 3.0}, d, NAMES, ORDER)
     assert "성과관리" in sv2["summary"] and "다소" in sv2["summary"]
