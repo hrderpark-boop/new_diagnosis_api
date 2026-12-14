@@ -57,7 +57,7 @@ def _render(llm, **kw):
 def test_p281_system_has_three_ways_and_no_removed_lines(monkeypatch):
     _on(monkeypatch)
     sys_f = S.build_system("mid", "Lucas", sub_name="문제해결", can_close=True, single_tail=False, prior=False, then_asked=False)
-    for part in ("가) 되짚기 + 공감", "나) 정리", "다) 짧은 호응", "상황 → 리더가 직접 한 일(한 말) → 상대의 반응 → 결과 → 그 뒤", "가정으로 묻지 않는다",
+    for part in ("가) 되짚기 + 공감", "나) 되짚기", "다) 짧은 호응", "상황 → 리더가 직접 한 일(한 말) → 상대의 반응 → 결과 → 그 뒤", "가정으로 묻지 않는다",
                  "짧게 줄이려 하지 않는다", "바로 앞 답만 받는다"):
         assert part in sys_f, part
     # 없앤 지시 줄 — 60자·한 문장·사실 하나만·'그 뒤'의 조건 꼴
@@ -86,8 +86,9 @@ def test_p281_examples_do_not_touch_the_sim_profile_or_the_sample(monkeypatch):
         assert not any(S._squash(ex)[:S.EXAMPLE_COPY_RUN] in S._squash(t) for t in said), ex
     assert not S.example_copy(" ".join(said)) and S.example_copy(S._EX_FORMAL[1][2]) and not S.example_copy("그럴 수 있습니다.")
     assert not S.example_copy("창구 순서를 바꾸신 이야기는 잘 들었습니다. 이어서 팀원들과 있었던 일을 하나 여쭙겠습니다.")      # 흔한 틀 몇 낱말이 겹치는 것은 세지 않는다
-    assert S.example_copy("이번에는 조금 다른 장면을 여쭙고 싶습니다.")      # 보기의 문장이 거의 그대로 나간 것은 건다
-    assert len({a for a, _, _, _ in S._EX_FORMAL}) == 4 and {w for _, w, _, _ in S._EX_FORMAL} == {"가", "나", "다"}
+    assert not S.example_copy("이번에는 결이 조금 다른 장면을 여쭙고 싶습니다.")      # (P28-2) 건너가는 말(이음말)은 대상이 아니다 — 보기의 이음말 그대로여도 걸지 않는다
+    assert S.example_copy(S._BR_EX_FORMAL[0][2])      # 넘어가는 턴 보기의 받는 말은 대상
+    assert len({a for a, _, _, _ in S._EX_FORMAL}) == 5 and {w for _, w, _, _ in S._EX_FORMAL} == {"가", "나", "다"}
 
 
 # ── 사례 안 턴 ───────────────────────────────────────────────────────────────────────────────────────────
@@ -178,18 +179,22 @@ def _bridge(replies, case=CASE, **kw):
 def test_p281_bridge_is_receive_plus_closing_words_plus_dictionary_question(monkeypatch):
     _on(monkeypatch)
     nq = "최근에 팀원에게 일을 맡겨 보신 적이 있습니까?"
-    good = {"closing": "앞 창구로 옮기고 안내도 따로 두셨군요.", "bridge": "창구 순서를 바꾸신 이야기는 잘 들었습니다. 이어서 팀원들과 있었던 일을 하나 여쭙겠습니다."}
+    good = {"closing": "앞 창구로 옮기고 안내도 따로 두셨군요.", "bridge": "이번에는 조금 다른 장면을 하나 여쭙고 싶습니다."}
     text, how, meta, llm = _bridge([good])
-    assert text == f"{good['closing']} {good['bridge']} {nq}" and how == "llm" and meta["question"] == nq      # '잘 들었습니다'가 걸리지 않는다
-    # 걸린 토막은 한 번 다시 쓰고, 그래도 남으면 떼지 않고 정해진 말로 바꾼다
+    assert text == f"{good['closing']} {good['bridge']} {nq}" and how == "llm" and meta["question"] == nq
+    # 걸린 토막은 한 번 다시 쓰고, 그래도 남으면 떼지 않고 정해진 이음말로 바꾼다(P28-2: 고정 문장 '그러면 다음 이야기로 넘어가겠습니다'는 여기서 쓰지 않는다)
     bad = {"closing": good["closing"], "bridge": "이번에는 권한위임을 여쭙겠습니다."}
     text, how, meta, llm = _bridge([bad, good])
     assert how == "llm_retry" and "sub_name" in meta["rewrite"] and text.startswith(good["closing"])
     text, how, meta, llm = _bridge([bad, bad])
-    assert text == f"{good['closing']} {S.NONE_BRIDGE['formal']} {nq}" and meta["bridge_swap"] == "sub_name"
+    assert text == f"{good['closing']} {S.LINKS['formal'][0]} {nq}" and meta["bridge_swap"] == "sub_name" and S.NONE_BRIDGE["formal"] not in text
     # 사례가 없다고만 한 이야기에서 넘어갈 때 — 모델을 부르지 않는다: 짧은 호응 + 넘어간다는 말 + 다음 질문
     none_case = [("model", "최근에 그런 일이 있으셨습니까?"), ("user", "그런 적은 없었어요."), ("model", "다른 장면은 있으셨습니까?"), ("user", "딱히 없습니다.")]
+    #   (P28-2) 고정 문장은 세 번 물어 세 번 다 없다고 했을 때만. 그에 못 미치면 짧은 호응 + 정해진 이음말
     text, how, meta, llm = _bridge([], case=none_case)
+    assert how == "fixed:none_short" and llm.calls == [] and text == f"네, 알겠습니다. {S.LINKS['formal'][0]} {nq}"
+    none3 = none_case + [("model", "예전 일 가운데에서라도 떠오르시면 들려주시겠습니까?"), ("user", "없습니다.")]
+    text, how, meta, llm = _bridge([], case=none3)
     assert how == "fixed:none" and llm.calls == [] and text == f"네, 알겠습니다. 그러면 다음 이야기로 넘어가겠습니다. {nq}"
     # 앞 절은 길이와 상관없이 질문 앞에 붙는다
     text, how, meta, llm = _bridge([good], q_lead=C1.Q_LEADS[0])
@@ -199,7 +204,7 @@ def test_p281_bridge_is_receive_plus_closing_words_plus_dictionary_question(monk
 # ── 여는 질문 · 사례 없음 · 같은 답 ────────────────────────────────────────────────────────────────────────
 def test_p281_wide_openers_and_scenes():
     assert set(K.WIDE_ANCHOR_QUESTIONS_S5) == {"trust_building", "teamwork_promotion", "motivation", "empathy_emotional_intelligence", "communication",
-                                              "resilience", "goal_setting_sharing", "delegation"}      # 변화관리는 판정 대기 — 넣지 않았다
+                                              "resilience", "goal_setting_sharing", "delegation", "change_management"}      # (P28-2) 변화관리는 사용자가 다시 준 문안으로 넣었다
     assert all(q.endswith("최근에 있으셨어요?") for q in K.WIDE_ANCHOR_QUESTIONS_S5.values())
     keys = [k for c in K.COMPETENCY_FRAMEWORK.values() for k in (c.get("indicators") or {})]
     assert len(keys) == 26 and set(K.NONE_SCENES_S5) == set(keys)

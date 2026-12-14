@@ -1809,7 +1809,13 @@ async def _submit_message_phase3a(
                 # (2026-12-11 P26-9) 앞 절('앞에서 들려주신 일 말고')을 붙여 물었는데 없다·그 일뿐이라는 답 — 다른 일을 다시 청하지 않고, 강한 근거로 잡혀 있던
                 #   앞의 그 일을 받아들인다(P18 과 같은 길: 지금 하위역량의 눈으로 질문 하나를 하고 그 답을 들은 뒤 닫는다). 같은 일을 다시 꺼낸 답은 위의 P18 경로 그대로.
                 _ot_r = _ep.get("other_than") if isinstance(_ep.get("other_than"), dict) else None
-                if (_v2_on and _ot_r and _opening_turn and _no_case and _ep.get("repeat_of") is None and not _repeat_ask_now
+                # (2026-12-14 P28-2) 5점 척도 — '그 일뿐' 처리는 리더가 앞의 일을 가리켜 그것뿐이라고 했을 때만. 그냥 없다고 한 답은 아래의 사례 없음 세 단계로 간다
+                #   (p281: 앞 절이 붙은 공감 칸의 여는 질문에 없다고 하자 세 단계 대신 앞의 일로 돌아가 물었다).
+                _only_r = True
+                if _cv2.s5_on() and _cv2.sonnet():
+                    from diag_project.services import coach_s5 as _c5_o
+                    _only_r = _c5_o.only_that(_bei_user_text)
+                if (_v2_on and _ot_r and _opening_turn and _no_case and _only_r and _ep.get("repeat_of") is None and not _repeat_ask_now
                         and not _ep.get("repeat_asked") and not state.get("bei_anomaly_repeat") and _closed_r.get(_ot_r.get("tag"))):
                     _no_case = False
                     _ep["repeat_of"] = _ot_r.get("tag")
@@ -4968,6 +4974,10 @@ async def _submit_message_phase3a(
             # (P26-9) q_lead 여는 질문 앞에 붙인 절 · other_than 앞 절이 붙은 여는 질문의 답: only(그 일뿐 — 받아들임) | same(같은 일을 다시 꺼냄) | new(새 일) | none(사례 없음)
             #   쓰인 턴에만 적는다(5점 척도가 꺼져 있으면 항목의 열쇠가 종전과 같다)
             **({"q_lead": _tm.get("q_lead"), "other_than": _tm.get("other_than")} if (_tm.get("q_lead") or _tm.get("other_than")) else {}),
+            # (P28-2) 5점 척도의 넘어가는 턴 — 어느 길로 나갔는가(s1) · 다시 쓴 까닭과 토막을 어떻게 골랐는가(s1_meta: rewrite · closing_kept · bridge_kept ·
+            #   closing_swap · bridge_swap · no_case_fixed) · 걸린 시간. 사례 없음 단계(none_step 2·3)도 함께. 그 경로의 턴에만 적는다(꺼져 있으면 열쇠가 종전과 같다)
+            **({"s1": _tm.get("s1"), "s1_meta": _tm.get("s1_meta"), "s1_s": _tm.get("s1_s")} if (_tm.get("s1_meta") or {}).get("p28") else {}),
+            **({"none_step": _tm.get("none_step")} if _tm.get("none_step") else {}),
         })
         _gl_store["guard_log"] = _gl
         if _gl_store.get("llm_error_streak"):

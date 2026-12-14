@@ -34,7 +34,14 @@
     '구체화 질문이 구체화를 물었는가'도 사람이 읽어 판정한다.
   '첫 꼬리 질문이 리더 본인의 말·조치를 물었는가'(사례의 78% 이상)는 사람이 읽어 판정한다 — 이 스크립트는 문장만 뽑아 준다.
 
+5점 척도 실행(FM_SCALE5=1 · --v2)의 조건(2026-12-14 P28-2 — 본보기 방향에 맞춰 바꾼 표. 하나라도 넘으면 종료 코드 1):
+    세션 completed · 받는 말 없는 턴 0 · 가정 질문 0 · 같은 질문 되풀이 0 · 판정·점검 상태를 말한 턴 0 · 내부 표지 0 · 깨진 꼴 0
+    · 받는 방식이 한 꼴로 네 번 넘게 이어지지 않음 · 사례 안 다시 쓰기 25% 이하 · 응답 p95 9초 이하(영역 안 코치 턴 전체)
+    버린 조건: a) 되짚는 턴 30% 이하 · b) 꼬리 질문 턴 받는 말 0 · 8어절 미만 꼬리 질문 · 질문 길이 상한
+    (위의 종전 조건표는 regression_TAG_summary.md 로만 남는다 — 5점 척도가 꺼진 실행은 종전 그대로다.)
+
 산출물(결과 폴더):
+    regression_TAG_s5.md          (5점 척도 실행) 조건 판정표 + 걸린 턴 목록 + 받는 방식의 차례
     sim_result_TAG_<코치>.json · sim_usage_TAG_*.jsonl · sim_server_TAG_<코치>.log      시뮬 원자료
     regression_TAG_table.md       코치별 점검표(tools/regression_table.py --detail)
     regression_TAG_lint.md        전문 린트(tools/transcript_lint.py)
@@ -793,6 +800,133 @@ def v2_report(tag: str, coaches: list[str], files: list[Path], ms: dict, out_dir
     return "\n".join(L)
 
 
+# ── (2026-12-14 P28-2) 5점 척도(FM_SCALE5=1) 대화의 회귀 조건 — 본보기 방향(P28-1)에 맞춰 바꾼 표 ────────────────────────────────
+#   버린 조건: 'a) 되짚는 턴 30% 이하' · 'b) 꼬리 질문 턴 받는 말 0' · '8어절 미만 꼬리 질문' · 질문 길이 상한 — 받는 말을 붙이고 질문을 구체적으로 쓰는 방향과 맞지 않는다.
+#   5점 척도가 꺼진 실행은 종전 표(LIMITS · 새 방식 집계)를 그대로 쓴다.
+S5_LIMITS: tuple[tuple[str, str, float | None, float], ...] = (
+    ("세션 completed", "completed", 1, 1),
+    ("받는 말 없는 턴 0", "no_recv_n", None, 0), ("가정 질문 0", "hypo_n", None, 0), ("같은 질문 되풀이 0", "same_q_n", None, 0),
+    ("판정·점검 상태를 말한 턴 0", "state_n", None, 0), ("내부 표지 0", "mark_n", None, 0), ("깨진 꼴 0", "broken_n", None, 0),
+    ("받는 방식이 한 꼴로 이어진 최대 횟수 ≤ 4", "way_run_max", None, 4), ("사례 안 다시 쓰기 ≤ 25%", "rewrite_pct", None, 25),
+    ("응답 p95 ≤ 9.0초(영역 안 코치 턴 전체)", "p95_all", None, 9.0),
+)
+S5_DROPPED = ("a) 되짚는 턴 ≤ 30%", "b) 꼬리 질문 턴 받는 말 0", "8어절 미만 꼬리 질문 ≤ 1", "질문 길이 상한(60자 · 한 문장)")
+S5_SCOPE_INSTR = MAIN_INSTR + ("NO_CASE_REFRAME",)
+_S5_HYPO_RE = re.compile(r"(?:ㄴ다면|는다면|한다면|된다면|생긴다면|온다면|있다면|있었다면|이라면|라면)[^.?!]{0,40}(?:하시겠|하실|어떻게\s*하|어떨)|다시\s*한다면|만약|가정")
+
+
+def s5_conditions(data: dict) -> dict:
+    """5점 척도 대화의 조건 값 — 영역 안의 사례 턴(사례 안 턴 · 넘어가는 턴 · 사례 없음 단계)을 글과 기록으로 센다. 모델을 부르지 않는다.
+      · 받는 말 없는 턴: 첫 질문 앞에 리더의 답을 받은 문장이 없는 턴(건너가는 말만 있는 턴 포함). 영역 끝의 '하나만 더' 턴(여러 줄)은 대상이 아니다
+      · 같은 질문 되풀이: 한 이야기(여는 질문 ~ 다음 여는 질문 앞) 안에서 앞서 한 질문과 거의 같은 질문(coach_v2.same_question)
+      · 받는 방식: 나간 글로 본 것(coach_s5.way_of — 공감 문장이 있으면 가, 한 문장 다섯 어절 이하면 다, 그 밖은 나). 영역마다 이어진 최대 횟수
+      · 사례 안 다시 쓰기: 사례 안 턴(v2 mid·wrap) 가운데 한 번 다시 쓴 턴의 비율
+      · p95: 영역 안 코치 턴 전체(영역 시작·마무리 포함)의 서버 처리 시간(total). 사례 안 턴·넘어가는 턴의 p50·p95 는 참고로 따로 적는다"""
+    import regression_table as rt
+    from diag_project.services import coach_s5 as S5
+    from diag_project.services import coach_v2 as V
+    from diag_project.services.output_guard import find_instruction_leak, is_question, split_sentences
+    rows = data.get("rows") or []
+    g = lambda r: r.get("guard") or {}          # noqa: E731
+    qs_of = lambda t: [x.strip() for x in split_sentences((t or "").replace("\n", " ")) if x.strip() and is_question(x)]  # noqa: E731
+    area = [r for r in rows if r.get("role") == "model" and r.get("chapter")]
+    scope = [r for r in area if r.get("instr") in S5_SCOPE_INSTR and "\n" not in (r.get("content") or "").strip()]
+    inner = [r for r in scope if g(r).get("v2") in ("mid", "wrap")]
+    bridge = [r for r in scope if r.get("instr") in OPEN_INSTR]
+    leader_all = [r.get("content") or "" for r in rows if r.get("role") == "user"]
+    tag = lambda r: f"t{r.get('t')} [{r.get('instr')}] {(r.get('content') or '')[:110]}"      # noqa: E731
+    no_recv = [tag(r) for r in scope if not S5.receive_sents(r.get("content"))]
+    hypo = [tag(r) for r in scope if any(_S5_HYPO_RE.search(q) for q in qs_of(r.get("content")))]
+    state = [tag(r) for r in scope if S5._state_talk(r.get("content"))]
+    mark = [tag(r) for r in area if V.mark_leak(r.get("content"), leader_all) or find_instruction_leak(r.get("content"))]
+    broken = [tag(r) for r in scope if V.broken_end(r.get("content"))]
+    # 같은 질문 — 한 이야기 안에서. 여는 질문 턴에서 새 이야기가 시작된다
+    same_q, case_qs = [], []
+    for r in rows:
+        if r.get("role") != "model" or not r.get("chapter"):
+            continue
+        if r.get("instr") in OPEN_INSTR + ("COMPETENCY_ALIGN",):
+            case_qs = []
+        if r not in scope:
+            continue
+        q = (qs_of(r.get("content")) or [""])[-1]
+        if q and V.same_question(q, case_qs):
+            same_q.append(tag(r))
+        if q:
+            case_qs.append(q)
+    # 받는 방식의 차례 — 영역마다
+    ways: dict[str, list[tuple[int, str]]] = {}
+    for r in scope:
+        w = S5.way_of(r.get("content"))
+        if w:
+            ways.setdefault(r.get("chapter"), []).append((r.get("t"), w))
+    run_max, run_at = 0, ""
+    for ch, seq in ways.items():
+        n = 0
+        for i, (t, w) in enumerate(seq):
+            n = n + 1 if (i and seq[i - 1][1] == w) else 1
+            if n > run_max:
+                run_max, run_at = n, f"{ch} t{t} '{w}' {n}번째"
+    cnt = {k: sum(1 for seq in ways.values() for _, w in seq if w == k) for k in ("가", "나", "다")}
+    rew = [r for r in inner if (g(r).get("v2_meta") or {}).get("rewrite")]
+    br_rew = [r for r in bridge if any(str(d[0]) == "coach_s1_bridge" and str(d[1]).startswith("rewrite") for d in (g(r).get("call_drops") or []) if isinstance(d, (list, tuple)) and len(d) > 1)
+              or (g(r).get("s1_meta") or {}).get("rewrite")]
+    # 고정 문장('그러면 다음 이야기로 넘어가겠습니다')으로 나간 넘어가는 턴 — 사례가 없다는 답이 세 번 이어진 뒤(s1 = bridge:fixed:none)가 아닌 것
+    fixed = [tag(r) for r in bridge if any(x in (r.get("content") or "") for x in S5.NONE_BRIDGE.values()) and g(r).get("s1") != "bridge:fixed:none"]
+    tot = lambda rs: [float(g(r).get("total")) for r in rs if g(r).get("total")]      # noqa: E731
+    pc = lambda rs, q: rt.percentile(tot(rs), q)      # noqa: E731
+    return {"completed": 1 if str(data.get("status")) == "completed" else 0, "status": data.get("status"),
+            "no_recv_n": len(no_recv), "no_recv_list": no_recv, "hypo_n": len(hypo), "hypo_list": hypo, "same_q_n": len(same_q), "same_q_list": same_q,
+            "state_n": len(state), "state_list": state, "mark_n": len(mark), "mark_list": mark, "broken_n": len(broken), "broken_list": broken,
+            "way_run_max": run_max, "way_run_at": run_at, "way_cnt": cnt, "ways": ways,
+            "inner_n": len(inner), "rewrite_n": len(rew), "rewrite_pct": round(100 * len(rew) / len(inner), 1) if inner else 0.0,
+            "bridge_n": len(bridge), "bridge_rewrite_n": len(br_rew), "fixed_n": len(fixed), "fixed_list": fixed,
+            "p50_all": pc(area, 0.5), "p95_all": pc(area, 0.95), "p50_inner": pc(inner, 0.5), "p95_inner": pc(inner, 0.95),
+            "p50_bridge": pc(bridge, 0.5), "p95_bridge": pc(bridge, 0.95), "area_n": len(area)}
+
+
+def s5_report(tag: str, coaches: list[str], files: list[Path], coach_cost: float, leader_cost: float, ran: bool) -> tuple[str, bool]:
+    """5점 척도 조건 판정표 — (글, 모두 통과했는가)."""
+    cs = {c: s5_conditions(json.loads(p.read_text(encoding="utf-8"))) for c, p in zip(coaches, files)}
+    name = lambda c: COACH_NAMES[c].capitalize()      # noqa: E731
+    L = [f"# 5점 척도 대화 회귀 조건 {tag} — 코치 × {PROFILE} × {TOPICS}", "",
+         "| 조건 | " + " | ".join(name(c) for c in coaches) + " |", "|---|" + "---|" * len(coaches)]
+    all_ok = True
+    for label, key, lo, hi in S5_LIMITS:
+        cells = []
+        for c in coaches:
+            v = cs[c].get(key)
+            ok = v is not None and (lo is None or v >= lo) and v <= hi
+            all_ok = all_ok and ok
+            shown = cs[c]["status"] if key == "completed" else v
+            cells.append(f"{shown}" if ok else f"**{shown} 미달**")
+        L.append(f"| {label} | " + " | ".join(cells) + " |")
+    row = lambda label, fn: L.append(f"| {label} | " + " | ".join(str(fn(cs[c])) for c in coaches) + " |")      # noqa: E731
+    row("참고: 사례 안 턴 수 / 다시 쓴 턴", lambda v: f"{v['inner_n']} / {v['rewrite_n']}")
+    row("참고: 넘어가는 턴 수 / 다시 쓴 턴", lambda v: f"{v['bridge_n']} / {v['bridge_rewrite_n']}")
+    row("참고: 고정 문장으로 나간 넘어가는 턴(세 번 없다 뒤가 아닌 것)", lambda v: v["fixed_n"])
+    row("참고: 받는 방식 가 · 나 · 다(나간 글 기준)", lambda v: " · ".join(str(v["way_cnt"][k]) for k in ("가", "나", "다")))
+    row("참고: 한 꼴이 가장 길게 이어진 곳", lambda v: v["way_run_at"] or "-")
+    row("참고: 응답 p50 / p95 — 영역 안 전체", lambda v: f"{v['p50_all']} / {v['p95_all']} ({v['area_n']}턴)")
+    row("참고: 응답 p50 / p95 — 사례 안 턴", lambda v: f"{v['p50_inner']} / {v['p95_inner']}")
+    row("참고: 응답 p50 / p95 — 넘어가는 턴", lambda v: f"{v['p50_bridge']} / {v['p95_bridge']}")
+    L += ["", "버린 조건(새 방향과 맞지 않음): " + " · ".join(S5_DROPPED),
+          "", f"실제 USD: 코치 쪽 ${coach_cost:.4f}" + (f" + 시뮬 리더 쪽 ${leader_cost:.4f} = ${coach_cost + leader_cost:.4f}" if ran else ""),
+          "", f"판정: {'통과' if all_ok else '미달 있음'} — 가정 질문·받는 말과 질문의 되풀이·두 물음·말투는 전문을 읽어 따로 확정한다.", ""]
+    for c in coaches:
+        v = cs[c]
+        L.append(f"## {name(c)}")
+        for label, key in (("받는 말 없는 턴", "no_recv_list"), ("가정 질문", "hypo_list"), ("같은 질문 되풀이", "same_q_list"), ("판정·점검 상태", "state_list"),
+                           ("내부 표지", "mark_list"), ("깨진 꼴", "broken_list"), ("고정 문장으로 나간 넘어가는 턴", "fixed_list")):
+            if v[key]:
+                L.append(f"{label} {len(v[key])}:")
+                L += [f"   - {x}" for x in v[key]]
+        for ch, seq in v["ways"].items():
+            L.append(f"받는 방식의 차례 [{ch}]: " + " ".join(f"t{t}:{w}" for t, w in seq))
+        L.append("")
+    return "\n".join(L), all_ok
+
+
 def run_sim(tag: str, coach: str, out_dir: Path, port: int) -> tuple[int, float]:
     """시뮬 한 명. (종료 코드, 시뮬 리더 쪽 비용)."""
     env = dict(os.environ, SIM_OUT=str(out_dir), RP_PORT_BASE=str(port), FM_PREWARM="0")
@@ -812,7 +946,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default=os.environ.get("SIM_OUT") or str(ROOT.parent / "sim"))
     ap.add_argument("--port", type=int, default=8180)
     ap.add_argument("--no-run", action="store_true", help="시뮬을 돌리지 않고 있는 결과만 판정한다(LLM 호출 없음)")
-    ap.add_argument("--v2", action="store_true", help="코치 턴 새 방식(FM_COACH_V2=1)으로 돌리고 새 방식 집계를 낸다 — 조건 판정 없음")
+    ap.add_argument("--v2", action="store_true", help="코치 턴 새 방식(FM_COACH_V2=1)으로 돌리고 새 방식 집계를 낸다 — 조건 판정 없음(FM_SCALE5=1 이면 5점 척도 조건표로 판정한다)")
     ap.add_argument("--profile", default=None, help="(P16-2) 시뮬 리더 프로필(기본: 요약형 팀장) — 예: tools/sim_profiles/detail_team_lead.json")
     ap.add_argument("--all-chapters", action="store_true", help="(P17) 다섯 영역을 모두 돈다(기본은 조직관리·사람관리 두 영역)")
     ap.add_argument("--topics", default=None, help="(P19) 돌 영역을 쉼표로 — 예: 성과관리,사람관리 (영역 수도 그 개수로 맞춘다)")
@@ -928,6 +1062,12 @@ def main(argv: list[str] | None = None) -> int:
         text_v2 = v2_report(args.tag, coaches, files, ms, out_dir, leader_cost, not args.no_run)
         (out_dir / f"regression_{args.tag}_v2.md").write_text(text_v2, encoding="utf-8")
         print(text_v2)
+        if os.environ.get("FM_SCALE5") == "1":
+            # (P28-2) 5점 척도 실행 — 새 방향에 맞춘 조건표로 판정한다(종전 조건표와 새 방식 집계는 파일로 남는다)
+            text_s5, ok_s5 = s5_report(args.tag, coaches, files, coach_cost, leader_cost, not args.no_run)
+            (out_dir / f"regression_{args.tag}_s5.md").write_text(text_s5, encoding="utf-8")
+            print("\n" + text_s5)
+            return 0 if ok_s5 else 1
         return 0
     print(text)
     return 0 if all_ok else 1
