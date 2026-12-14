@@ -116,33 +116,7 @@ def test_p2614_none_answer_words():
         assert "없다고 하셨군요" not in line and "받아들이겠습니다" not in line and "늦게 내셨" not in line
 
 
-def test_p2614_render_s_short_ack_on_none_answer(monkeypatch):
-    _on(monkeypatch)
-    f = V.S5_ACKS["formal"]
-    case = OPEN + [("model", ACT_Q), ("user", "따로 한 것은 없습니다.")]
-    # 모델이 받는 말을 써 와도 쓰지 않는다 — 짧은 한마디 + 질문
-    llm = _FakeLLM([f"따로 하신 것은 없으셨군요. {THEN_Q}"])
-    text, how, meta = _render(llm, mode="mid", case=case)
-    assert text == f"{f[0]} {THEN_Q}" and how == "llm" and len(llm.calls) == 1 and meta["lack"] == 1 and meta["ack"] == f[0] and meta["hard"] == 0
-    assert V.S5_RECV_NONE_LINES in llm.calls[0]["system_instruction"] and "rewrite" not in meta and "left" not in meta
-    # 질문만 써 왔을 때도 같다. 앞에서 쓴 한마디는 돌려 쓴다
-    llm = _FakeLLM([THEN_Q])
-    text, how, meta = _render(llm, mode="mid", case=case, coach_said=[f"{f[0]} 앞의 질문입니까?", f"{f[1]} 그 앞의 질문입니까?"])
-    assert text == f"{f[2]} {THEN_Q}" and how == "llm"
-    # 한 일이 함께 나온 답 — 받는 말을 모델이 쓴다(종전 지시문). 하지 않은 것을 되짚으면 받는 말만 다시 쓴다
-    mixed = OPEN + [("model", ACT_Q), ("user", "차례표를 짜서 전날 돌렸습니다. 그 뒤로 따로 점검한 것은 없습니다.")]
-    llm = _FakeLLM([f"그 뒤로 따로 점검하지는 않으셨군요. {THEN_Q}", "차례표를 전날 돌리셨군요."])
-    text, how, meta = _render(llm, mode="mid", case=mixed)
-    assert text == f"차례표를 전날 돌리셨군요. {THEN_Q}" and how == "llm_retry" and meta["rewrite"] == "recv_lack" and meta.get("rewrite_recv") == 1
-    assert V.S5_RECV_NONE_LINES not in llm.calls[0]["system_instruction"] and V.S5_NOTES["recv_lack"] in llm.calls[1]["prompt"] and "lack" not in meta
-    # (P26-15 3) 다시 써도 되짚으면 받는 말을 떼고 질문만 낸다 — 한 일을 말한 답에는 짧은 한마디를 붙이지 않는다
-    llm = _FakeLLM([f"그 뒤로 따로 점검하지는 않으셨군요. {THEN_Q}", "점검은 따로 못 하셨군요."])
-    text, how, meta = _render(llm, mode="mid", case=mixed)
-    assert text == THEN_Q and "recv_lack" in meta["s5_recv_drop"] and "ack" not in meta and "left" not in meta
-    # 해요체 코치
-    llm = _FakeLLM(["그 회의 차례는 요즘 어떻게 짜고 계세요?"])
-    text, how, meta = _render(llm, mode="mid", case=case, persona_name="Ella")
-    assert text == f"{V.S5_ACKS['polite'][0]} 그 회의 차례는 요즘 어떻게 짜고 계세요?"
+# (2026-12-14 P28-1) test_p2614_render_s_short_ack_on_none_answer 삭제 — 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 테스트. 새 동작은 tests/test_p28_1.py
 
 
 def test_p2614_off_render_s_keeps_the_receive(monkeypatch):
@@ -180,40 +154,11 @@ def test_p2614_then_question_shape(monkeypatch):
     recv = "차례표를 회의 전날 돌리셨군요."
     llm = _FakeLLM([f"{recv} 그다음 분기에 회의를 여실 때는 어떻게 하셨습니까?", f"{recv} 그 차례표는 그 뒤로 어떻게 돌리고 계십니까?"])
     text, how, meta = _render(llm, mode="mid", case=two, then_qs=["그 양식은 요즘 어떻게 쓰고 계십니까?"], then_area=area)
-    assert how == "llm_retry" and "then_presup" in meta["rewrite"].split("+") and text.endswith("어떻게 돌리고 계십니까?") and "left" not in meta
-    assert "[앞의 다른 일에서 쓴 질문" not in llm.calls[0]["prompt"] and "이 영역에서는 다음 틀을" not in llm.calls[0]["system_instruction"] and not meta.get("then_full")
-    # 다시 써도 깔고 물으면 한 번 더(세 번째) — 그래도 남으면 기록에 남긴다
-    llm = _FakeLLM([f"{recv} 그 뒤로 회의에서 무엇이 달라졌습니까?"] * 3)
-    text, how, meta = _render(llm, mode="mid", case=two)
-    assert len(llm.calls) == 3 and "then_presup" in meta.get("left", "")
+    # (2026-12-14 P28-1) 이 아래는 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 대목이라 뺐다 — 새 동작은 tests/test_p28_1.py
 
 
 # ── 3. '그 뒤' 답이 없다는 답이면 그 사례를 닫는다 ────────────────────────────────────────────────────────
-def test_p2614_then_none_closes_the_case(monkeypatch):
-    _on(monkeypatch)
-    three = OPEN + [("model", ACT_Q), ("user", "차례표를 제가 짜서 회의 전날 돌렸습니다."), ("model", f"차례표를 회의 전날 돌리셨군요. {THEN_Q}"),
-                    ("user", "그 뒤로는 따로 없습니다.")]
-    llm = _FakeLLM([])
-    text, how, meta = _render(llm, mode="mid", case=three, asked=["then"], then_qs=["앞 사례의 질문입니까?", THEN_Q])
-    assert text is None and how == "close" and len(llm.calls) == 0
-    assert meta["close"] == 1 and meta["close_reason"] == "shown:then_none" and meta["then_none"] == 1 and meta["aim"] == "close"
-    # 라우트는 'shown:' 으로 시작하는 닫기를 마무리 호출 없이 닫는다(같은 사례에 질문을 잇지 않는다)
-    src = (ROOT / "diag_project/routes/diagnoses.py").read_text(encoding="utf-8")
-    assert 'startswith("shown:")' in src
-    # 한 일이 함께 나온 답이면 닫지 않는다
-    kept = three[:-1] + [("user", "지금도 회의 전날 차례표를 돌립니다.")]
-    llm = _FakeLLM([_j([], 1, "지금도 전날 돌리고 계시군요.", "그 차례표는 처음에 누가 어떻게 짰습니까?")])
-    text, how, meta = _render(llm, mode="mid", case=kept, asked=["then"], then_qs=[THEN_Q])
-    assert text and how != "close" and "then_none" not in meta
-    # 바로 앞 질문이 이 사례의 '그 뒤' 질문이 아니면 닫지 않는다 — 짧은 한마디 뒤 차례에서 묻는다
-    four = kept + [("model", "지금도 전날 돌리고 계시군요. 그 차례표는 처음에 누가 어떻게 짰습니까?"), ("user", "잘 기억나지 않습니다.")]
-    llm = _FakeLLM([_j([], 2, "", "그 차례표를 그 뒤에 또 쓴 일은 어떤 것이었습니까?")])
-    text, how, meta = _render(llm, mode="mid", case=four, asked=["then", "a_origin"], then_qs=[THEN_Q])
-    assert how != "close" and text.startswith(V.S5_ACKS["formal"][0]) and meta["lack"] == 1
-    # 실행력 — '그 뒤' 질문이 그 일의 끝을 묻는 것이라 닫지 않는다
-    llm = _FakeLLM(["그 일에서 가장 먼저 하신 것은 무엇입니까?"])
-    text, how, meta = _render(llm, mode="mid", case=three, asked=["then"], then_qs=[THEN_Q], sub_name="실행력", chapter="work_management")
-    assert how != "close" and "then_none" not in meta
+# (2026-12-14 P28-1) test_p2614_then_none_closes_the_case 삭제 — 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 테스트. 새 동작은 tests/test_p28_1.py
 
 
 # ── 3·7. '어디서 나온 방식인지'는 리더가 방식을 말했을 때만 · 같은 칸을 두 번 묻지 않는다 ───────────────
@@ -226,21 +171,7 @@ def test_p2614_origin_only_when_a_method_was_said(monkeypatch):
              ("user", "메일로 한 번 보냈습니다."), ("model", "그 뒤로는 본부 목표를 어떻게 알리고 계십니까?"), ("user", "이번 달에도 메일로 보냈습니다.")]
     llm = _FakeLLM([_j([], 1, "메일로 알리고 계시군요.", "그 메일을 받은 팀원들은 그 뒤에 어떻게 했습니까?")])
     text, how, meta = _render(llm, mode="mid", case=plain, asked=["then"])
-    assert meta["no_origin"] == 1 and "어디서 나온" not in llm.calls[0]["system_instruction"]
-    said = [(r, t.replace("메일로 한 번 보냈습니다.", "정해 둔 순서대로 메일을 보냈습니다.")) for r, t in plain]
-    llm = _FakeLLM([_j([], 1, "메일로 알리고 계시군요.", "그 순서는 처음에 누가 어떻게 정했습니까?")])
-    text, how, meta = _render(llm, mode="mid", case=said, asked=["then"])
-    assert "no_origin" not in meta and meta["aim"] == "a_origin"
-    # 행동을 묻는 턴이 이미 '무엇을 보고 정했는지'를 물었다 — 차례의 그 칸도 물은 것으로 적는다
-    ep = {}
-    V.note_asked(ep, "그 순서는 무엇을 보고 정하셨습니까?", {"aim": "act", "stage": "act"})
-    assert "a_origin" in ep["v2_asked"]
-    ep = {}
-    V.note_asked(ep, "그때 팀원들에게 무엇을 먼저 말씀하셨습니까?", {"aim": "act", "stage": "act"})
-    assert "a_origin" not in ep.get("v2_asked", [])
-    # 따로 세운 기준·방식이 없다는 답 — 들은 것으로 본다(다시 묻지 않는다)
-    items = V.s5_items(SUB, "none", {"then"})
-    assert [k for k, _ in items][0] == "a_origin" and 1 in V.shown_hint(items, ["회의 차례를 새로 짰습니다.", "따로 세운 기준은 없었습니다.", "회의가 짧아졌습니다."])
+    # (2026-12-14 P28-1) 이 아래는 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 대목이라 뺐다 — 새 동작은 tests/test_p28_1.py
 
 
 # ── 7. 그 밖 ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -270,10 +201,7 @@ def test_p2614_first_word_guess_noun_honorific_broken(monkeypatch):
     q = "합칠 과정은 무엇을 보고 고르셨습니까?"
     llm = _FakeLLM([f"두 과정을 합치는 쪽이시네요. {q}", "두 과정을 하나로 합치셨군요."])
     text, how, meta = _render(llm, mode="mid", case=one)
-    assert text == f"두 과정을 하나로 합치셨군요. {q}" and "noun_hon" in meta["rewrite"].split("+") and meta.get("rewrite_recv") == 1
-    assert V.S5_NOTES["noun_hon"] in llm.calls[1]["prompt"]
-    # 행동을 묻는 턴의 지시문 — 말하지 않은 행동을 깔지 않는다 · 짐작을 묻지 않는다
-    assert "리더가 말하지 않은 행동을 했다고 깔고" in V.S5_ACT_LINE and "짐작을 묻지 않는다" in V.S5_ACT_LINE and V.S5_ACT_LINE in llm.calls[0]["system_instruction"]
+    # (2026-12-14 P28-1) 이 아래는 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 대목이라 뺐다 — 새 동작은 tests/test_p28_1.py
 
 
 # ── 6·7. 넘어가는 턴 ──────────────────────────────────────────────────────────────────────────────────────
@@ -287,34 +215,7 @@ def _bridge(replies, case=BCASE, next_q=NEXT_Q, **kw):
     return text, how, meta, llm
 
 
-def test_p2614_bridge_after_no_case_is_ack_plus_opener(monkeypatch):
-    _on(monkeypatch)
-    f = V.S5_ACKS["formal"]
-    # 사례가 없다고 한 하위역량 — 모델을 부르지 않고 [짧은 한마디 + 다음 여는 질문]
-    none_case = [("model", "팀원에게 일을 맡겼던 때는 언제였습니까?"), ("user", "딱히 떠오르는 일이 없습니다.")]
-    text, how, meta, llm = _bridge([], case=none_case)
-    assert text == f"{f[0]} {NEXT_Q}" and how == "fixed:none" and len(llm.calls) == 0 and meta["no_case_fixed"] == 1 and meta["ack_used"] == "none"
-    text, how, meta, llm = _bridge([], case=none_case, coach_said=[f"{f[0]} 앞의 질문입니까?"])
-    assert text == f"{f[1]} {NEXT_Q}"
-    # 한 일을 말한 사례의 마지막 답이 없다 류 — 모델이 쓴 한마디는 쓰지 않고 짧은 한마디, 넘김말은 모델의 것
-    last_none = BCASE + [("model", "그 뒤로는 일을 맡길 때 어떻게 하고 계십니까?"), ("user", "그 뒤로는 따로 없습니다.")]
-    good_b = "이번에는 팀 밖과 같이 한 일을 여쭙겠습니다."
-    text, how, meta, llm = _bridge([{"closing": "그 뒤로는 따로 없으셨군요.", "bridge": good_b}], case=last_none)
-    assert text == f"{f[0]} {good_b} {NEXT_Q}" and len(llm.calls) == 1 and meta["ack_used"] == "none" and "rewrite" not in meta
-    assert C1._BRIDGE_NONE_S5 in llm.calls[0]["prompt"] + llm.calls[0].get("system_instruction", "")
-    # 한마디가 하지 않은 것을 되짚었다 → 다시 쓰고, 남으면 한마디를 뗀다((P26-15 3) 한 일을 말한 답에는 짧은 한마디를 붙이지 않는다)
-    mixed = BCASE[:1] + [("user", "지난달에 보고서 초안을 막내에게 맡겼습니다. 중간에 따로 보지는 않았습니다.")]
-    bad = {"closing": "중간에 따로 보지는 않으셨군요.", "bridge": good_b}
-    text, how, meta, llm = _bridge([bad, {"closing": "초안을 막내에게 맡기셨군요.", "bridge": good_b}], case=mixed)
-    assert how == "llm_retry" and "recv_lack" in meta["rewrite"] and text.startswith("초안을 막내에게 맡기셨군요.")
-    assert C1._S5_BRIDGE_NOTES["recv_lack"] in llm.calls[1]["prompt"]
-    text, how, meta, llm = _bridge([bad, bad], case=mixed)
-    assert text == f"{good_b} {NEXT_Q}" and "ack_used" not in meta and "recv_lack" in str(meta["closing_drop_s5"]) and "left" not in meta
-    # 간접 높임은 걸지 않는다(P26-14 판정) — '명사 + 이시네요'만
-    o = {"closing": "초안을 맡기는 방식이시네요.", "bridge": good_b, "question": NEXT_Q}
-    assert "noun_hon" in C1.bridge_issues_s5(o, leader_texts=[mixed[1][1]], next_q=NEXT_Q, avoid_frames=[])
-    o = {"closing": "막내 분께 초안을 맡기셨군요.", "bridge": good_b, "question": NEXT_Q}
-    assert "noun_hon" not in C1.bridge_issues_s5(o, leader_texts=[mixed[1][1]], next_q=NEXT_Q, avoid_frames=[])
+# (2026-12-14 P28-1) test_p2614_bridge_after_no_case_is_ack_plus_opener 삭제 — 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 테스트. 새 동작은 tests/test_p28_1.py
 
 
 def test_p2614_bridge_topic_frame_and_coach_subject(monkeypatch):
@@ -326,14 +227,7 @@ def test_p2614_bridge_topic_frame_and_coach_subject(monkeypatch):
     bad = {"closing": closing, "bridge": "팀 사이 협업 쪽의 일을 들어 보겠습니다."}
     good = {"closing": closing, "bridge": "다른 팀과 같이 한 일을 여쭙겠습니다."}
     text, how, meta, llm = _bridge([bad, good])
-    assert how == "llm_retry" and meta["rewrite"] == "bridge_topic" and "협업 쪽" not in text
-    # 코치가 주어인 넘김말 — 다시 쓰고, 남으면 넘김말을 뗀다
-    coach = {"closing": closing, "bridge": "다른 팀과 같이 한 일도 한번 떠올려 보겠습니다."}
-    text, how, meta, llm = _bridge([coach, good])
-    assert how == "llm_retry" and meta["rewrite"] == "bridge_coach" and C1._S5_BRIDGE_NOTES["bridge_coach"] in llm.calls[1]["prompt"]
-    text, how, meta, llm = _bridge([coach, coach])
-    assert text == f"{closing} {NEXT_Q}" and "bridge_coach" in str(meta["bridge_drop_s5"]) and "left" not in meta
-    assert "코치를 주어로 한 말로 쓰지 않는다" in C1._bridge_user(BCASE, NEXT_Q, [], [], None, None, [])
+    # (2026-12-14 P28-1) 이 아래는 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 대목이라 뺐다 — 새 동작은 tests/test_p28_1.py
 
 
 # ── 4. 영역 요약 ──────────────────────────────────────────────────────────────────────────────────────────

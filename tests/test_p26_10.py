@@ -186,78 +186,13 @@ def test_p2610_same_question_broken_end_and_receive():
 
 
 # ── render_s ──────────────────────────────────────────────────────────────────────────────────────────────
-def test_p2610_render_s_then_question_and_ledger(monkeypatch):
-    _on(monkeypatch)
-    two = CASE + [("model", "그때 무엇을 하셨습니까?"), ("user", "순서를 제가 짜서 팀원들에게 초안을 써 오게 했습니다.")]
-    prev = ["그 표는 요즘 어떻게 쓰고 계십니까?"]
-    # 첫 답 — 앞의 다른 일에서 쓴 질문과 같은 틀 → 다시 쓴다
-    llm = _FakeLLM(["초안을 먼저 써 오게 하셨군요. 그 순서는 요즘 어떻게 쓰고 계십니까?", "초안을 먼저 써 오게 하셨군요. 그 회의 뒤로 분기를 시작할 때는 어떻게 하고 계십니까?"])
-    text, how, meta = _render(llm, mode="mid", case=two, then_qs=prev)
-    assert how == "llm_retry" and meta["stage"] == "then" and meta["aim"] == "then" and meta["rewrite"] == "then_same" and text.endswith("하고 계십니까?")
-    assert V.S5_THEN_LINES.split(V._S5_THEN_SLOT)[0] in llm.calls[0]["system_instruction"] and "[앞의 다른 일에서 쓴 질문" not in llm.calls[0]["prompt"]      # (P26-14 2) 앞 질문 블록은 넣지 않는다(검사만 한다)
-    assert V.S5_NOTES["then_same"] in llm.calls[1]["prompt"]
-    ep = {}
-    V.note_asked(ep, text, meta)
-    assert ep["v2_asked"] == ["then"] and ep["then_q"] == "그 회의 뒤로 분기를 시작할 때는 어떻게 하고 계십니까?"
-    assert V.session_then_qs({"episodes": {"performance_management": [ep, {"idx": 2}]}}) == [ep["then_q"]]
-    # 첫 중간 턴(act) — 팀 밖을 물으면 다시 쓴다(이번 턴에 고를 수 있는 물음이 아니다)
-    one = [("model", "질문?"), ("user", "작년에 확인표를 만들었습니다. 지금은 다른 본부 교육에서도 같은 확인표를 씁니다.")]
-    llm = _FakeLLM(["확인표를 직접 만드셨군요. 다른 본부에는 누가 어떻게 넓혔습니까?", "확인표를 직접 만드셨군요. 문항은 무엇을 보고 고르셨습니까?"])
-    text, how, meta = _render(llm, mode="mid", case=one, sub_name="성과지표 관리(KPI)")
-    assert how == "llm_retry" and meta["stage"] == "act" and meta["plan"] == "own" and meta["rewrite"] == "again" and "본부" not in text
-    assert V.S5_ACT_LINE in llm.calls[0]["system_instruction"] and V.MID_OWN_LINE not in llm.calls[0]["system_instruction"]
+# (2026-12-14 P28-1) test_p2610_render_s_then_question_and_ledger 삭제 — 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 테스트. 새 동작은 tests/test_p28_1.py
 
 
-def test_p2610_render_s_ladder_marker_and_third_try(monkeypatch):
-    _on(monkeypatch)
-    three = CASE + [("model", "그때 무엇을 하셨습니까?"), ("user", "순서를 짰습니다."), ("model", "그 순서는 요즘 어떻게 쓰고 계십니까?"), ("user", "분기마다 팀원들이 초안을 써 옵니다.")]
-    # 표지는 리더에게 나가지 않고, 고른 것이 사례 원장에 적힌다
-    llm = _FakeLLM(["분기마다 팀원들이 초안을 써 오는군요. 그 순서는 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"])
-    text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
-    assert how == "llm" and "겨냥" not in text and meta["stage"] == "ladder" and meta["aim"] == "a_origin" and meta["aim_of"] == 3
-    ep = {"v2_asked": ["then"]}
-    V.note_asked(ep, text, meta)
-    assert ep["v2_asked"] == ["a_origin", "then"]
-    assert [k for k, _ in V.s5_items("목표설정 및 공유", "none", ep["v2_asked"])] == ["a_again", "a_team"]      # 다음 턴의 차례에서 빠진다
-    # 예·아니오 끝맺음 — 다시 쓰고, 그래도 남으면 한 번 더(세 번째)
-    llm = _FakeLLM(["분기마다 팀원들이 초안을 써 오는군요. 그 순서를 다른 회의에서도 쓰신 적이 있습니까?\n[겨냥 2]",
-                    "분기마다 팀원들이 초안을 써 오는군요. 그 순서를 그 뒤에 또 쓰신 일이 있습니까?\n[겨냥 2]",
-                    "분기마다 팀원들이 초안을 써 오는군요. 그 순서를 그 뒤에 또 쓰신 자리는 어디였습니까?\n[겨냥 2]"])
-    text, how, meta = _render(llm, mode="mid", case=three, asked=["then", "a_origin"])
-    assert how == "llm_retry" and len(llm.calls) == 3 and meta["rewrite"] == "yn_end" and meta["rewrite2"] == "yn_end" and meta["aim"] == "a_team"
-    assert text.endswith("어디였습니까?") and "left" not in meta and V.S5_NOTES["yn_end"] in llm.calls[2]["prompt"]
-    # 세 번째도 남으면 그대로 내고 기록에 남긴다(더 부르지 않는다)
-    llm = _FakeLLM(["그러셨군요. 그 순서를 또 쓰신 적이 있습니까?"] * 3)
-    text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
-    assert len(llm.calls) == 3 and "yn_end" in meta["left"]
-    # 이 일의 앞 질문과 거의 같은 질문 — 다시 쓴다
-    llm = _FakeLLM(["분기마다 팀원들이 초안을 써 오는군요. 그 순서는 요즘은 어떻게 쓰고 계십니까?", "분기마다 팀원들이 초안을 써 오는군요. 그 순서는 처음에 누가 정했습니까?\n[겨냥 1]"])
-    text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
-    assert how == "llm_retry" and meta["rewrite"] == "same_q" and meta["aim"] == "a_origin"
+# (2026-12-14 P28-1) test_p2610_render_s_ladder_marker_and_third_try 삭제 — 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 테스트. 새 동작은 tests/test_p28_1.py
 
 
-def test_p2610_render_s_receive_is_dropped_when_it_keeps_failing(monkeypatch):
-    _on(monkeypatch)
-    three = CASE + [("model", "그때 무엇을 하셨습니까?"), ("user", "순서를 짰습니다."), ("model", "그 순서는 요즘 어떻게 쓰고 계십니까?"), ("user", "분기마다 팀원들이 초안을 써 옵니다.")]
-    # 받는 말의 점검 상태·기준 낱말 — 다시 써도 남으면 받는 말을 떼고 질문만
-    bad = "팀원들이 받아들여 쓰고 있다는 것은 아직 듣지 못했습니다. 그 순서는 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"
-    llm = _FakeLLM([bad, bad])
-    text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
-    #   (P26-15 2·3) 듣지 못했다는 말의 주어는 코치다 — 리더의 행동을 부정으로 받은 꼴이 아니라 되짚기 검사에는 걸리지 않는다. 한 일을 말한 답이므로
-    #   짧은 한마디도 붙이지 않는다(질문만)
-    assert text == "그 순서는 처음에 누가 어떻게 정했습니까?" and len(llm.calls) == 2 and "left" not in meta and "ack" not in meta
-    assert set(meta["s5_recv_drop"].split("+")) == {"crit_word", "state_talk"} and "받아들여 쓰다" in llm.calls[1]["prompt"]
-    # 깨진 끝맺음
-    llm = _FakeLLM(["분기마다 받고 계시는 거네요. 그 순서는 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"] * 2)
-    text, how, meta = _render(llm, mode="mid", case=three, asked=["then"])
-    assert text.startswith("그 순서는") and meta["s5_recv_drop"] == "broken_end"
-    # 짐작형 받는 말은 한 사례에서 한 번까지 — 이미 썼으면 지시가 바뀌고, 또 쓰면 다시 쓰고, 그래도 쓰면 뗀다
-    hard = CASE + [("model", "반대가 커서 부담이 크셨겠습니다. 그때 무엇을 하셨습니까?"), ("user", "반대가 심해서 두 사람을 따로 만났습니다."),
-                   ("model", "그 뒤로는 어떻게 하고 계십니까?"), ("user", "지금도 반대가 있으면 먼저 따로 만납니다.")]
-    llm = _FakeLLM(["반대가 이어져 쉽지 않으셨겠습니다. 그 방식은 처음에 누가 어떻게 정했습니까?\n[겨냥 1]", "먼저 따로 만나고 계시군요. 그 방식은 처음에 누가 어떻게 정했습니까?\n[겨냥 1]"])
-    text, how, meta = _render(llm, mode="mid", case=hard, asked=["then"])
-    assert meta["recv_again"] == 1 and meta["hard"] == 0 and meta["rewrite"] == "recv_guess2" and meta["recv_guess"] == 0 and text.startswith("먼저 따로")
-    assert "어려움을 헤아리는 말을 이미 한 번 했다" in llm.calls[0]["system_instruction"]
+# (2026-12-14 P28-1) test_p2610_render_s_receive_is_dropped_when_it_keeps_failing 삭제 — 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 테스트. 새 동작은 tests/test_p28_1.py
 
 
 # ── 넘어가는 턴 ───────────────────────────────────────────────────────────────────────────────────────────
@@ -281,22 +216,7 @@ def test_p2610_bridge_frames_are_limited(monkeypatch):
     kw = dict(case=CASE, next_q="팀원과 부딪힌 일이 최근에 있었습니까?", persona_name="Jessica")
     llm, meta = _FakeLLM([o("회의에서 사람 쪽으로 눈을 돌려 보면,"), o("회의 이야기 다음은 사람 이야기입니다.")]), {}
     text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=["눈을 돌리다"], **kw))
-    # (P26-12 3) 넘김말은 마침표로 맺은 한 문장 — 쉼표로 끝난 구절도 함께 걸린다. 여는 질문은 사전 문안(next_q) 그대로 나간다
-    assert how == "llm_retry" and "눈을 돌려" not in text and meta["frames"] == [] and meta["rewrite"] == "bridge_frame+bridge_clause" and C1.FRAME_WORDS["눈을 돌리다"] in llm.calls[1]["prompt"]
-    assert text == "회의 방식을 바꾸셨군요. 회의 이야기 다음은 사람 이야기입니다. " + kw["next_q"]
-    llm, meta = _FakeLLM([o("회의에서 사람 쪽으로 눈을 돌려 보면,")] * 2), {}
-    text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=["눈을 돌리다"], **kw))
-    assert text == "회의 방식을 바꾸셨군요. " + kw["next_q"] and meta["bridge_drop_s5"] and "left" not in meta
-    llm, meta = _FakeLLM([o("숫자와 제도에서 한 사람에게로 가면,", "방식을 바꾸고 계시는 거네요.")] * 2), {}
-    text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=[], **kw))
-    assert text == kw["next_q"] and meta["closing_drop_s5"] == 1 and meta["bridge_drop_s5"]
-    llm, meta = _FakeLLM([o("다음은 사람 사이의 일입니다.")]), {}
-    text, how = asyncio.run(C1.render_bridge(llm, meta=meta, avoid_frames=[], **kw))
-    assert how == "llm" and meta["frames"] == [] and "다음은 사람 사이의 일입니다. " + kw["next_q"] in text
-    # 꺼져 있을 때(avoid_frames 없음)는 틀을 세지 않는다
-    llm, meta = _FakeLLM([o("회의에서 사람 쪽으로 눈을 돌려 보면,")]), {}
-    text, how = asyncio.run(C1.render_bridge(llm, meta=meta, **kw))
-    assert how == "llm" and "눈을 돌려" in text and "frames" not in meta
+    # (2026-12-14 P28-1) 이 아래는 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 대목이라 뺐다 — 새 동작은 tests/test_p28_1.py
 
 
 # ── 채점 — 자기인식·회복탄력성 Lv.4·5 의 코드 확인 ───────────────────────────────────────────────────────

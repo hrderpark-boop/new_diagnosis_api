@@ -138,6 +138,16 @@ class Leader:
                 return str(_alt.get("opening") or _alt.get("context"))
         if instr in ("COMPETENCY_ALIGN", "EPISODE_OPEN", "SWEEP_ANCHOR"):
             self._last_target = target_sub
+            # (2026-12-14 P28-1) 프로필 no_case_first {하위역량: n} — 그 하위역량의 여는 질문부터 n번은 없다고 답하고, 그다음 물음에 사례를 꺼낸다
+            #   (사례가 없다는 답에 코치가 세 번까지 묻는지 확인용. 없는 프로필의 답은 바뀌지 않는다)
+            self._nf_sub = None
+            _nf = self.p.get("no_case_first") or {}
+            if target_sub and target_sub in _nf and target_sub not in getattr(self, "_nf_done", set()):
+                self._nf_done = getattr(self, "_nf_done", set()) | {target_sub}
+                self._nf_sub, self._nf_left, self._nf_chapter = target_sub, int(_nf[target_sub]) - 1, (chapter or "")
+                self.start_episode(None)
+                self._no_case_open = True
+                return self._no_case_reply()
             ep = self.pick_episode(chapter or "", target_sub, allow_reuse=(instr == "SWEEP_ANCHOR"))
             reuse = ep is not None and ep["id"] in self.used
             self.start_episode(ep)
@@ -163,6 +173,17 @@ class Leader:
         _vr = float(self.p.get("vague_rate") or 0)
         if _vr and self.current is not None and instr in ("EPISODE_PROBE", "SWEEP_FOLLOWUP") and self.rng.random() < _vr:
             return self.rng.choice(self.p.get("vague_replies") or ["글쎄요, 잘 모르겠어요."])
+        if self.current is None and getattr(self, "_nf_sub", None):
+            if self._nf_left > 0:      # (P28-1) 아직 없다고 답할 차례
+                self._nf_left -= 1
+                return self._no_case_reply()
+            _sub_nf, self._nf_sub, self._no_case_open = self._nf_sub, None, False
+            ep = self.pick_episode(self._nf_chapter or chapter or "", _sub_nf)
+            self.start_episode(ep)
+            if ep is None:
+                return self._no_case_reply()
+            if ep.get("opening"):
+                return str(ep["opening"])
         if self.current is None:
             if getattr(self, "_no_case_open", False):
                 return self._no_case_reply()      # (P19 판정 5) 다른 하위역량의 사례를 대신 꺼내지 않는다

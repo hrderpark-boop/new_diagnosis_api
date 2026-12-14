@@ -226,25 +226,7 @@ class _FakeLLM:
         return self.replies.pop(0)
 
 
-def test_p269_render_s_uses_the_5scale_prompt(monkeypatch):
-    _on(monkeypatch)
-    monkeypatch.delenv("FM_LLM_STUB", raising=False)
-    case = [("model", "권한을 넘겨 맡기신 적, 최근에 있으셨습니까?"), ("user", "작년 가을에 새 과정 하나를 3년 차 팀원에게 예산까지 맡겼습니다.")]
-    llm, meta = _FakeLLM(["새 과정을 통째로 맡기셨군요. 어디까지 맡길지는 어떻게 정하셨습니까?"]), {}
-    text, how = asyncio.run(V.render_s(llm, mode="mid", chapter="people_management", sub_name="권한위임", case=case, persona_name="Jessica",
-                                       meta=meta, single_tail=True, prior="앞에서 한 말"))
-    assert how == "llm" and text.endswith("정하셨습니까?") and meta["plan"] == "none"
-    call = llm.calls[0]
-    assert V.S5_TAIL_LEVELS_LINE in call["system_instruction"] and V.S5_PRIOR_LINE in call["system_instruction"] and V.S5_DIR_SPREAD in call["system_instruction"]
-    assert "[이 하위역량의 2.0~4.0 기준 — 코치만 보는 자료]" in call["prompt"] and "[권한위임 — 확산형]" in call["prompt"] and "Lv." not in call["prompt"]
-    # 팀 밖으로 넓힌 일을 말한 사례의 마무리 턴 — (다)를 물을 수 있다(이 사례에서 팀 밖을 이미 물었어도)
-    case2 = case + [("model", "그 뒤는 어땠습니까?"), ("user", "제가 다른 부서에 제안해서 다른 부서에서도 그 범위표를 씁니다.")]
-    #   (P26-10 2) '그 뒤'를 이미 물은 사례(then) — 차례의 맨 끝에 (다)가 들어가고, 고른 번호 표지는 리더에게 나가지 않는다
-    llm2, meta2 = _FakeLLM(["다른 부서에까지 제안하셨군요. 그 부서에서는 지금 그 표를 어떤 일에 어떻게 쓰고 있습니까?\n[겨냥 4]"]), {}
-    text2, how2 = asyncio.run(V.render_s(llm2, mode="wrap", chapter="people_management", sub_name="권한위임", case=case2, persona_name="Jessica",
-                                         meta=meta2, asked=["beyond", "then"], beyond_n=9))
-    assert how2 == "llm" and meta2["plan"] == "use" and meta2.get("spread") == 1 and "다른 부서" in text2 and "겨냥" not in text2
-    assert meta2["stage"] == "ladder" and meta2["aim"] == "a_use" and V._S5_ITEM["a_use"] in llm2.calls[0]["system_instruction"]
+# (2026-12-14 P28-1) test_p269_render_s_uses_the_5scale_prompt 삭제 — 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 테스트. 새 동작은 tests/test_p28_1.py
 
 
 # ── ⑤ 여는 질문 앞 절 ─────────────────────────────────────────────────────────────────────────────────────
@@ -377,7 +359,7 @@ def test_p269_stub_route_lead_and_only_reply(client, seed_data, monkeypatch, sca
         return
     # 켜짐 — 첫 하위역량의 여는 질문에만 앞 절(연달아 쓰지 않는다)
     # (P26-13 6) 앞 절을 붙이면 60자를 넘는 질문 — 앞 절은 질문 앞의 한 문장으로 놓인다
-    assert C1.Q_LEAD_SENTENCES["formal"][0] in text1 and not any(l in text2 for l in C1.Q_LEADS), anchors
+    assert any(l in text1 for l in C1.Q_LEADS) and not any(l in text2 for l in C1.Q_LEADS), anchors      # (P28-1) 60자 제한을 없앴다 — 앞 절은 늘 질문 앞에 붙는다
     assert eps[sub1].get("other_than") == {"tag": 1, "n": 0} and not eps[sub2].get("other_than")
     # '그 일뿐' — 받아들이고(같은 일 기록 = 근거 사례 1), 다른 일을 다시 청하지 않고 꼬리 질문 하나, 그 답 뒤에 닫힘
     assert after_only[0] == "SWEEP_FOLLOWUP" and "말고" not in after_only[1], after_only

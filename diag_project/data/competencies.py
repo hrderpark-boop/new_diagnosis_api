@@ -729,6 +729,52 @@ SUBCOMPETENCY_MUST_ASK: dict[str, list[str]] = {
 
 
 
+# (2026-12-14 P28-1) 5점 척도(FM_SCALE5=1) 경로의 넓힌 첫 질문 — 사용자 문안 그대로. 있는 하위역량은 이것이 첫 질문이고, 위 사전의 문안 1·2 는
+#   사례가 없다는 답 뒤의 대체 질문으로 쓴다. 꺼진 경로는 이 사전을 읽지 않는다.
+#   변화관리("팀의 일하는 방식이나 제도를 바꿔야 했던 일, 최근에 있으셨어요?")는 넣지 않았다 — 기준 문장(이유 설명·수용 유도·저항 대응)과 어긋나 판정 대기.
+WIDE_ANCHOR_QUESTIONS_S5: dict[str, str] = {
+    "trust_building": "팀원들과 믿음을 쌓으려고 특별히 신경 써서 하신 일, 최근에 있으셨어요?",
+    "teamwork_promotion": "팀원들이 서로 맞물려 함께 일하도록 직접 나서서 하신 일, 최근에 있으셨어요?",
+    "motivation": "팀원이 일에 의욕을 갖도록 일부러 해 보신 일, 최근에 있으셨어요?",
+    "empathy_emotional_intelligence": "팀원의 상태나 마음을 살펴서 먼저 움직이신 일, 최근에 있으셨어요?",
+    "communication": "꼭 이해시켜야 하는 내용을 전하느라 전달 방법을 고민하신 일, 최근에 있으셨어요?",
+    "resilience": "일이 뜻대로 풀리지 않아 힘들었다가 다시 추슬러 이어 가신 일, 최근에 있으셨어요?",
+    "goal_setting_sharing": "팀의 목표를 정하고 팀원들과 나누신 일, 최근에 있으셨어요?",
+    "delegation": "평소 직접 하시던 일을 팀원에게 맡겨 보신 일, 최근에 있으셨어요?",
+}
+
+# (2026-12-14 P28-1) 사례가 없다는 답이 두 번 이어졌을 때 시기를 넓혀 한 번 더 묻는 문장에 넣는 장면 —
+#   "최근 일이 아니어도 좋습니다. 예전 일 가운데에서라도 {장면} 경험이 떠오르시면 들려주시겠습니까?"
+NONE_SCENES_S5: dict[str, str] = {
+    "vision_sharing": "팀이 나아갈 방향을 팀원들과 맞춰 보셨던",
+    "strategic_thinking": "당장보다 멀리 보고 팀의 계획이나 방향을 정하셨던",
+    "change_management": "팀에 바뀐 것을 들이면서 팀원들을 이끌어 보셨던",
+    "innovative_thinking": "늘 하던 것과 다른 방법을 시도해 보셨던",
+    "goal_setting_sharing": "팀의 목표를 정하고 팀원들과 나누셨던",
+    "kpi_management": "팀의 성과를 숫자로 정해 놓고 살펴보셨던",
+    "performance_evaluation_feedback": "팀원의 성과를 두고 솔직한 이야기를 전하셨던",
+    "problem_solving": "되풀이되는 문제의 원인을 찾아 풀어 보셨던",
+    "execution_power": "잘 풀리지 않는 일을 끝까지 해내셨던",
+    "conflict_management": "팀 안의 갈등이나 의견 충돌을 풀어 보셨던",
+    "trust_building": "팀원과 믿음을 쌓거나 되찾으려고 애쓰셨던",
+    "teamwork_promotion": "팀원들이 함께 일하도록 직접 나서셨던",
+    "coaching_feedback": "팀원이 더 잘할 수 있게 이야기를 나누며 도우셨던",
+    "delegation": "직접 하시던 일을 팀원에게 맡겨 보셨던",
+    "motivation": "팀원이 일에 의욕을 갖도록 마음을 쓰셨던",
+    "empathy_emotional_intelligence": "팀원의 상태나 마음을 살펴 먼저 움직이셨던",
+    "communication": "꼭 전해야 하는 내용을 전하느라 고민하셨던",
+    "talent_development": "팀원의 성장을 생각해 배우거나 경험할 기회를 마련하셨던",
+    "work_planning_organization": "팀의 일을 계획하고 순서를 짜 보셨던",
+    "resource_time_management": "부족한 사람이나 시간을 나눠 가며 일을 해내셨던",
+    "work_division": "팀원들의 일을 나누거나 다시 조정하셨던",
+    "work_improvement_standardization": "일하는 절차를 고치거나 하나로 정리하셨던",
+    "digital_literacy": "새 도구나 데이터를 일에 써 보셨던",
+    "self_awareness": "주변의 반응을 듣고 스스로 무엇인가 바꿔 보셨던",
+    "resilience": "힘든 일을 겪고 다시 추슬러 이어 가셨던",
+    "centrality": "압박 속에서도 본인의 기준을 지키셨던",
+}
+
+
 def get_anchor_questions(sub_key: str) -> list[str]:
     """하위역량 키 → 대상자에게 던지는 앵커 질문 2개(없으면 빈 리스트)."""
     return list(SUBCOMPETENCY_ANCHOR_QUESTIONS.get(sub_key, []))

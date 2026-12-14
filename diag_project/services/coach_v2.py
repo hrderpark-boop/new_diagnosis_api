@@ -3500,6 +3500,13 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
         return None, "stub"
     if llm is None or not case:
         return None, "miss:no_llm" if llm is None else "miss:no_material"
+    if s5_on():
+        # (2026-12-14 P28-1) 5점 척도 — 사례 안 턴은 본보기 기준으로 다시 쓴 지시문과 남긴 검사로 쓴다(coach_s5). 이 함수의 아래쪽 5점 척도 갈래는 더 지나지 않는다.
+        #   꺼져 있으면 이 줄을 지나지 않는다 — 아래는 글자까지 종전 그대로다.
+        from diag_project.services import coach_s5 as _c5
+        return await _c5.render(llm, mode=mode, chapter=chapter, sub_name=sub_name, case=case, persona_name=persona_name, coach_said=coach_said,
+                                trace=trace, meta=meta, asked=set(asked or ()), can_close=can_close, single_tail=single_tail, prior=prior,
+                                spread_heard=spread_heard)
     asked = set(asked or ())
     can_close = bool(can_close) and mode == "mid"
     leader_texts = [t for r, t in case if r == "user"]

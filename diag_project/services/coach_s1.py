@@ -326,6 +326,11 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
     skip = _usable(llm)
     if skip or not case or not (next_q or "").strip():
         return None, skip or "miss:no_material"
+    if avoid_frames is not None:
+        # (2026-12-14 P28-1) 5점 척도 — 넘어가는 턴은 [마지막 답을 받는 말] + [방금 이야기를 맺고 건너가는 말] + 사전 질문(coach_s5). 아래의 5점 척도 갈래는 더 지나지 않는다.
+        from diag_project.services import coach_s5 as _c5
+        return await _c5.render_bridge(llm, case=case, next_q=next_q, persona_name=persona_name, coach_said=coach_said, sub_names=sub_names,
+                                       trace=trace, meta=meta, q_lead=q_lead)
     leader_texts = [t for r, t in case if r == "user"]
     leader_last = leader_texts[-1] if leader_texts else ""
     prior_recv = C.prior_recvs(coach_said)
@@ -610,8 +615,9 @@ def lead_sentence(lead: str | None, persona_name: str | None) -> str:
 
 
 def lead_moves(lead: str | None, question: str | None) -> bool:
-    """5점 척도에서 앞 절을 붙인 여는 질문이 60자를 넘는가 — 넘으면 앞 절을 넘김말 문장으로 옮긴다."""
-    return bool(C.s5_on() and (lead or "").strip() in Q_LEADS and C.q_long(with_lead(lead, question)))
+    """(P26-13) 5점 척도에서 앞 절을 붙인 여는 질문이 60자를 넘으면 앞 절을 넘김말 문장으로 옮겼다 — (2026-12-14 P28-1) 60자 제한을 없앴다. 늘 질문 앞에 붙인다.
+    꺼진 경로에서는 종전에도 늘 False 였다."""
+    return False
 
 
 def lead_open(lead: str | None, question: str | None, persona_name: str | None) -> str:
@@ -1072,7 +1078,7 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
                 "- question: 하나만 가볍게 더 묻는 질문. [더 확인할 것]에 견주어, 지금까지의 대화에서 아직 드러나지 않은 리더 본인의 행동을 묻는다. 물음은 하나.\n"
                 "  · 앞에서 이미 물어 답을 들은 것은 다시 묻지 않는다. 앞에서 들은 일을 가리키며 그 대목을 더 말해 달라고 되묻지 않는다.\n"
                 "  · 리더가 새로 떠올려 답할 수 있게, 앞의 이야기를 가리키는 말 없이 묻는다.\n"
-                + (FINAL_Q_SHORT_LINE + FINAL_Q_OPEN_LINE if C.s5_on() else "") +      # (P26-13 5) 60자 안의 한 문장 · (P26-14 5) 열린 꼴·위 단계 먼저 금지
+                + (FINAL_Q_OPEN_LINE if C.s5_on() else "") +      # (P26-14 5) 열린 꼴·위 단계 먼저 금지 · (P28-1) 60자 안의 한 문장 줄(FINAL_Q_SHORT_LINE)은 뺐다
                 "(direction 앞에는 이 영역의 이야기를 잘 들었다는 정해진 말이, 질문 앞에는 하나만 더 묻겠다는 정해진 말이 들어간다 — 쓰지 않는다.)\n\n"
                 f"[더 확인할 것 — 코치만 보는 자료, 이름은 말하지 않는다]\n"
                 + (f"  확인할 행동: {cue}\n" if cue else "") + f"{lv or sub_name}\n\n"
@@ -1128,8 +1134,7 @@ def final_question_why(q: str, persona_name: str | None, leader_texts: list[str]
         return "sub_name"
     if C.self_sense(q):
         return "self"
-    if C.s5_on() and C.q_long(q):
-        return "q_long"      # (P26-13 5) '하나만 더' 질문에도 60자 검사
+    # (2026-12-14 P28-1) '하나만 더' 질문의 60자 검사(P26-13 5)는 없앴다
     if C.s5_on() and C.yn_end(q):
         return "yn_end"      # (P26-14 5) 사례 안 턴과 같은 열린 꼴
     if C.s5_on() and C.q_guess(q):

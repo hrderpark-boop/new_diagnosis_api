@@ -988,6 +988,13 @@ async def _submit_message_phase3a(
     # (2026-11-23 P16-1) 코치 턴 새 방식 — FM_COACH_V2=1 일 때만. 사례 안 코치 턴을 호출 하나로 만든다(services/coach_v2). 기본값은 종전 경로.
     from diag_project.services import coach_v2 as _cv2
     _v2_on = _cv2.enabled()
+
+    def _rn_s5(pn: str | None) -> str | None:
+        """(2026-12-14 P28-1) 5점 척도 — 같은 답이 다시 들어왔을 때의 안내를 합쇼체 코치에 한해 부드러운 문구로(12/12 실세션). 그 밖에는 None(종전 문구)."""
+        if not (_cv2.s5_on() and _cv2.sonnet()):
+            return None
+        from diag_project.services.coach_s5 import repeat_notice as _rn5
+        return _rn5(pn)
     _v2_text = None         # 새 방식이 쓴 이 턴의 코치 말(사례 중간 턴·마무리 턴) — 있으면 끝에서 그대로 놓는다
     _s1_text = None         # (2026-12-07 P24-3 A) 1차 샘플 방식이 쓴 이 턴의 코치 말(넘어가는 턴·영역 시작·영역 마무리) — 있으면 맨 끝에서 그대로 놓는다
     _v2_spread_new: dict = {"on": False}      # (P25 A-6) 이번 턴의 판정에서 '앞 영역에서 팀 밖 답을 들은 일과 같은 일'로 정해졌다 — 판정 전에 시작한 호출은 버린다
@@ -1112,11 +1119,11 @@ async def _submit_message_phase3a(
                 #   '그 일 말고' 는 닫힌 사례를 다시 말한 답(같은 장면 판정)에서만 쓴다.
                 # (2026-12-09 P24-5 2) 직전 코치 턴이 넘어가는 턴이면 그 턴의 질문 문장만 다시 붙인다 — 한마디·잇는 말은 다시 붙이지 않는다(_reask_q_an)
                 from diag_project.services.intro_messages import repeat_notice_line as _rnl_an
-                _anomaly_override_text = f"{_rnl_an(_pn_a)} {_reask_q_an(_q_a)}".strip(); instruction_used = "INPUT_REPEATED"
+                _anomaly_override_text = f"{_rn_s5(_pn_a) or _rnl_an(_pn_a)} {_reask_q_an(_q_a)}".strip(); instruction_used = "INPUT_REPEATED"
                 _tm["dup_notice"] = _dup_n
             elif _anomaly.kind == "repeat_any":
                 from diag_project.services.intro_messages import repeat_notice_line as _rnl_an2      # (P13-5) 앞 답과 같은 답도 같은 안내 + 방금 한 질문
-                _anomaly_override_text = f"{_rnl_an2(_pn_a)} {_reask_q_an(_q_a)}".strip(); instruction_used = "INPUT_DUPLICATE"
+                _anomaly_override_text = f"{_rn_s5(_pn_a) or _rnl_an2(_pn_a)} {_reask_q_an(_q_a)}".strip(); instruction_used = "INPUT_DUPLICATE"
             elif _anomaly.kind == "returned_q":
                 _anomaly_override_text = f"{_pl_an(_pn_a, 'question_returned')} {_q_a}"; instruction_used = "QUESTION_RETURNED"
             elif _anomaly.kind == "asked_back":
@@ -1201,6 +1208,11 @@ async def _submit_message_phase3a(
         from diag_project.services.turn_checks import tail_key as _tk_a
         _pn_a2 = (state.get("coach_persona") or {}).get("name")
         _raw_a = raw or _sfl(_da(_k, _pos))      # raw = 이미 고른 문안(재질문 조립)
+        if raw is None and _k and _cv2.s5_on() and _cv2.sonnet():
+            # (2026-12-14 P28-1) 5점 척도 — 첫 질문은 넓힌 문안(있는 하위역량만), 없으면 문안 1. 같은 하위역량을 다시 물을 때(alt)는 그다음 문안.
+            #   넓힌 문안이 있는 하위역량에서 문안 1·2 는 '없다'는 답 뒤의 대체 질문으로 쓴다(_reframe_question).
+            from diag_project.data.competencies import WIDE_ANCHOR_QUESTIONS_S5 as _wide_a
+            _raw_a = (_sfl(_da(_k, 0 if _k in _wide_a else 1)) if alt else (_wide_a.get(_k) or _sfl(_da(_k, 0))))
         _nv_a = _mtn_a if _pk_a(_pn_a2) == "Michael" else 3
         _base_a = _vv_total()
         _used_a: dict = {}
@@ -1208,10 +1220,7 @@ async def _submit_message_phase3a(
             _used_a[_key_a] = _used_a.get(_key_a, 0) + 1
         _cands_a = [_vq_a(_pn_a2, _raw_a, variant=_base_a + i) for i in range(_nv_a)]
         _tm["voiced"] = 1
-        if _cv2.s5_on() and _cv2.sonnet():
-            # (2026-12-11 P26-12 3) 5점 척도 — 여는 질문은 사전 문안 그대로 한 문장으로 나간다. 60자를 넘지 않는 끝맺음 변형을 먼저 고른다
-            #   (사전 문안은 어느 것이나 세 변형 가운데 60자 이하가 하나 이상 있다 — 없으면 종전 순서 그대로)
-            return min(enumerate(_cands_a), key=lambda x: (1 if _cv2.q_long(x[1]) else 0, _used_a.get(_tk_a(x[1]), 0), x[0]))[1]
+        # (2026-12-14 P28-1) 5점 척도에서 60자 이하 변형을 먼저 고르던 것(P26-12 3)은 없앴다 — 끝맺음은 두 경로 모두 종전 방식으로 고른다
         return min(enumerate(_cands_a), key=lambda x: (_used_a.get(_tk_a(x[1]), 0), x[0]))[1]
 
     def _reframe_question(sub: str | None) -> str:
@@ -1231,6 +1240,24 @@ async def _submit_message_phase3a(
         _ch_txt_rq2 = " ".join(_chapter_questions())
         _best_rq2 = min(_raws, key=lambda r: (_aov_rq2(_prev_coach_text or "", r), _aov_rq2(_ch_txt_rq2, r)))
         return _anchor_for_sub(sub, raw=_best_rq2)
+
+    def _s5_none_text(ep: dict | None, no_case: bool) -> str | None:
+        """(2026-12-14 P28-1) 5점 척도 — 여는 질문에 사례가 없다고 답했을 때 더 물을 문안(② 다른 장면의 대체 질문 · ③ 시기를 넓힌 질문). 더 묻지 않을 턴이면 None.
+        첫 질문 뒤 두 번까지 더 묻는다(coach_s5.NONE_MAX). 영역 끝의 '하나만 더'·같은 일을 다시 꺼낸 사례·같은 답 되풀이에는 쓰지 않는다."""
+        if not (ep and no_case and _cv2.s5_on() and _cv2.sonnet()) or state.get("bei_anomaly_repeat"):
+            return None
+        from diag_project.services import coach_s5 as _c5_n
+        _n = int(ep.get("none_n") or 0)
+        if (_n >= _c5_n.NONE_MAX or ep.get("final_ask") or ep.get("repeat_of") is not None or ep.get("retry") or _bei.filled_slots(ep)
+                or int(ep.get("leader_turns") or 0) > 1):
+            return None
+        from diag_project.data.competencies import NONE_SCENES_S5 as _scenes_n
+        _sub_n = ep.get("opener_sub")
+        _alt_n = _reframe_question(_sub_n) if _n == 0 else ""
+        _scene_n = _scenes_n.get((_fsk_b(chapter, _sub_n) if (chapter and _sub_n) else None) or "", "")
+        if (_n == 0 and not _alt_n) or (_n >= 1 and not _scene_n):
+            return None
+        return _c5_n.none_step_text(_n, (state.get("coach_persona") or {}).get("name"), alt_question=_alt_n, scene=_scene_n)
 
     def _chapter_questions() -> list[str]:
         """이번 영역에서 코치가 이미 한 질문 문장들."""
@@ -1260,6 +1287,11 @@ async def _submit_message_phase3a(
             out.append(("user", _bei_user_text))
         elif state.get("resume_pending"):
             out[-1] = ("user", _bei_user_text)
+            if (_cv2.s5_on() and _cv2.sonnet() and len(out) >= 3 and out[-2][0] == "model" and out[-3] == ("user", _bei_user_text)
+                    and not any(is_question_sentence(x) for x in split_sentences(out[-2][1] or "") if x.strip())):
+                # (2026-12-14 P28-1) 쉬어 갈지 안내한 턴 뒤 '계속' — 종전 전문은 [질문, 답, 쉬어 가기 안내, 같은 답]이라 모델이 같은 답을 두 번 보고
+                #   직전 코치 턴(안내)에는 질문이 없었다. 안내 턴과 겹친 답을 빼 [질문, 답]으로 넘긴다(12/12 실세션: 쉬어 간 뒤 같은 질문을 되풀이).
+                out = out[:-2]
         return out
 
     def _case_request_n(tr: list | None) -> int:
@@ -1866,6 +1898,18 @@ async def _submit_message_phase3a(
                     _then_result_fill(_ep)      # (P26-13 4)
                     await _close_and_map(_ep, "sweep_done" if _bei.filled_slots(_ep) else "no_case")
                     _next_after_close()
+                elif (_ns_txt := _s5_none_text(_ep, _no_case)):
+                    # (2026-12-14 P28-1) 5점 척도 — 사례가 없다는 답: 바로 닫지 않고 세 번까지 묻는다(① 첫 질문 → ② 다른 장면 → ③ 시기를 넓힘 → 그래도 없으면 닫는다).
+                    #   12/12 실세션 판정 "없다고 하면 대안이 없다". 이 추가 턴은 영역 예산 밖으로 센다 — 이 답의 리더 턴을 사례·영역 양쪽에서 되돌린다
+                    #   (다음 답이 다시 여는 답으로 다뤄진다). 더 물은 횟수는 사례 원장 none_n 에 남는다.
+                    _ep["none_n"] = int(_ep.get("none_n") or 0) + 1
+                    _ep["leader_turns"] = max(0, int(_ep.get("leader_turns") or 0) - 1)
+                    _store = _bei.update_episode(_store, chapter, _ep)
+                    _bt_ns = dict(_store.get("bei_turns") or {})
+                    _bt_ns[chapter] = max(0, int(_bt_ns.get(chapter, 0) or 0) - 1)
+                    _store["bei_turns"] = _bt_ns
+                    _bei_ep = _ep; instruction_used = "NO_CASE_REFRAME"; _tm["bei"] = f"none_step{int(_ep['none_n']) + 1}"
+                    _anomaly_override_text = _ns_txt; _tm["reframe_fixed"] = 1; _tm["none_step"] = int(_ep["none_n"]) + 1
                 elif _v2_on and _ep.get("wrap_asked"):
                     # (2026-11-23 P16-1) 마무리 턴의 답을 받았다 — 더 묻지 않고 닫는다(다음 턴은 넘김말 + 다음 질문)
                     if _ep.get("kind") == "sweep":
@@ -1943,7 +1987,8 @@ async def _submit_message_phase3a(
                 else:
                     _reason = _bei.episode_done_reason(_ep, _store, chapter, _all_subs_b)   # (P9-1) 미질문 예약 침범 시 'reserve'
                     if _no_case and not _bei.filled_slots(_ep):
-                        if int(_ep.get("retry") or 0) < _bei.EPISODE_RETRY_MAX and int(_ep.get("leader_turns") or 0) <= 2 and _reason is None:
+                        if (int(_ep.get("retry") or 0) < _bei.EPISODE_RETRY_MAX and int(_ep.get("leader_turns") or 0) <= 2 and _reason is None
+                                and not _ep.get("none_n")):      # (P28-1) 5점 척도에서 이미 세 번까지 물은 사례는 더 묻지 않는다(꺼져 있으면 none_n 이 없다)
                             # (P7-1) 더 작게·다른 각도로 1회(NO_CASE_REFRAME). 그래도 없으면 no_case 기록, 다음 하위역량 — 사례를 열지 않는다
                             _ep["retry"] = int(_ep.get("retry") or 0) + 1
                             _store = _bei.update_episode(_store, chapter, _ep)
