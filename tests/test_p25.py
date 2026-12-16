@@ -449,7 +449,7 @@ def test_p25_route_wires_spread_notes_into_judge_and_render():
     assert "_cv2.spread_candidates(_bei_user_text, _store.get(_cv2.SPREAD_NOTE_KEY), chapter)" in src
     assert "closed_cases=({**_cands_r, **_xc_r} or None)" in src                                  # 같은 판정 호출의 후보 — 추가 호출 없음
     assert '_ep["spread_ref"] = _ref_sp' in src and src.count('spread_heard=bool(') == 2          # 사례 안 턴(판정 뒤 호출 · 선행 호출) 둘 다
-    assert 'if _v2_prior["text"] is not None or _v2_spread_new["on"]:' in src                     # 판정 전에 시작한 호출은 버린다
+    assert 'if _v2_prior["text"] is not None or _v2_spread_new["on"]' in src                     # 판정 전에 시작한 호출은 버린다
     assert V.SPREAD_NOTE_KEY in B.LEDGER_KEYS                                                     # 턴이 실패해 되돌릴 때 함께 되돌린다
     store = {V.SPREAD_NOTE_KEY: [{"chapter": "a", "tag": "1"}]}
     snap = B.snapshot(store)

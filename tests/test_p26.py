@@ -469,7 +469,7 @@ def test_p26_2_gate_rules_level4_and_cap(monkeypatch):
     assert "'여러 사람'은 3명 이상 또는 팀 전체" in g and "두 사람 이상 또는 두 번 이상 적용했거나 팀에 기준으로 알린 것" in g
     assert "Lv.3 에 기준 수립을, Lv.4 에 팀 정착을 요구하지 않는다" in g
     assert "받아들여 쓰게 됐다는 내용이 발화에 있으면 충분하다" in L.S5_LEVEL_RULE
-    assert LG.S5_GATE_VERSION.endswith("gate-v5") and L.S5_DEEP_VERSION.endswith("deep-v5")      # (P26-6) 자기관리 영역의 강점·개선 문장 틀
+    assert LG.S5_GATE_VERSION.endswith("gate-v5") and L.S5_DEEP_VERSION.endswith("deep-v6")      # (P26-6) 자기관리 영역의 강점·개선 문장 틀
 
 
 def test_p26_2_team_cap_does_not_block_in_team_marks_or_own_scope_top(monkeypatch):

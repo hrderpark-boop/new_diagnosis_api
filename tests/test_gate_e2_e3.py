@@ -54,4 +54,4 @@ def test_pipeline_wiring_e3():
     src = inspect.getsource(L.GeminiService._run_level_gate)
     assert "split_generalized" in src and "deterministic_generalization_verdict" in src and "gate.update(await gate_verify_levels" in src
     src2 = inspect.getsource(L.GeminiService._reselect_dropped_evidence)
-    assert "_split_gen(new_ev)" in src2
+    assert "_split_gen(new_ev" in src2

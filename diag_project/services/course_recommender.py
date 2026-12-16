@@ -19,6 +19,7 @@ from diag_project.data.course_matrix import (
     get_track_course,
 )
 from diag_project.data.competencies import COMPETENCY_FRAMEWORK
+from diag_project.services.korean import get_josa, with_josa
 
 logger = logging.getLogger(__name__)
 
@@ -229,12 +230,14 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
     #   (자기관리의 가장 높은 수준은 본인의 계획·습관이 체계적으로 세워져 실천되는 것 — 사용자 결정). 중간 점수 경로에서만. 과정 자료(이름·부제)는 그대로.
     self_scope = is_strength and comp_key == "self_management" and (_half_on() or scale5)      # (P26-6) 5점 척도에서도 같다
     target_out = None
+    # (2026-12-16 P29-1 B-8) 조사는 받침에 맞춘다 — 5점 척도에서만(꺼진 경로의 문구는 글자까지 그대로)
+    name_eun = with_josa(sub_name, "은/는", quote=True) if scale5 else f"'{sub_name}'은(는)"
     if scale5 and is_strength and own_s5:
         # (P26-7) 자기관리 셋과 신뢰형성·동기부여·공감의 강점 — 목표는 '긍정적 영향'
         self_scope = True
         target_out = OWN_STRENGTH_TARGET_S5
         overview = (
-            f"'{sub_name}'은(는) 이미 리더님의 대표 강점입니다. 이 실천에서 비롯된 "
+            f"{name_eun} 이미 리더님의 대표 강점입니다. 이 실천에서 비롯된 "
             "변화가 팀이나 주변 여러 사람에게 이어지게 할 때입니다."
         )
         bullets = [
@@ -245,7 +248,7 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
         # (P26-7) 4.0·4.5 의 강점 — 이미 팀에 정착, 다음은 팀 밖으로 넓히기(목표 단계 5)
         target_out = 5
         overview = (
-            f"'{sub_name}'은(는) 이미 팀에 정착한 강점입니다. 이제 이 방식을 "
+            f"{name_eun} 이미 팀에 정착한 강점입니다. 이제 이 방식을 "
             "팀 밖(다른 팀·부서)에서도 쓰도록 넓힐 때입니다."
         )
         bullets = [
@@ -259,7 +262,7 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
         t_name = _stage_name_s5(sub_name, target)
         goal = (STAGE_GOAL_S5_OWN.get(target) if own_s5 else None) or STAGE_GOAL_S5.get(target, "")
         overview = (
-            f"현재 Lv.{item['level']} 수준에서 Lv.{target}({t_name})(으)로 한 단계 "
+            f"현재 Lv.{item['level']} 수준에서 Lv.{target}({t_name}){get_josa(t_name, '으로/로')} 한 단계 "
             f"도약하면, '{sub_name}'의 리더십 임팩트가 크게 확장됩니다."
         )
         bullets = [
@@ -268,7 +271,7 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
         ]
     elif self_scope:
         overview = (
-            f"'{sub_name}'은(는) 이미 리더님의 대표 강점입니다. 지금의 계획과 "
+            f"{name_eun} 이미 리더님의 대표 강점입니다. 지금의 계획과 "
             "습관을 지키면서, 점검하는 항목을 넓혀 갈 때입니다."
         )
         bullets = [
@@ -277,7 +280,7 @@ def _build_entry(item: dict, track: str, used_citations: set[str], *,
         ]
     elif is_strength:
         overview = (
-            f"'{sub_name}'은(는) 이미 리더님의 대표 강점입니다. 이제 학습을 "
+            f"{name_eun} 이미 리더님의 대표 강점입니다. 이제 학습을 "
             "넘어, 조직의 멘토이자 스폰서로서 이 강점을 후배 리더에게 전수할 "
             "때입니다."
         )

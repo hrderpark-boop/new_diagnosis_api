@@ -290,8 +290,8 @@ def test_p282_system_lines_and_examples(monkeypatch):
     for part in ("답에서 리더가 한 일 하나를 골라 코치의 말로 다시 말한다. 한 문장, 열 어절 안팎이다.", "요약이 아니라 한 대목을 받는 말이다",      # 5
                  "받는 말에서 한 말을 질문에서 다시 풀어 말하지 않는다", "'그때', '그 자리에서', '그 뒤로'처럼 가리키는 말로 잇고",      # 6
                  "한마디로만 받고 바로 묻는다. 앞에서 쓴 호응과 다른 말로 한다. '네,' 뒤에 답의 내용을 붙이면 그것은 나)다.",      # 7
-                 "일이 틀어졌거나, 반대나 불만을 마주했거나, 시간에 쫓겼거나, 하기 난처한 말을 해야 했던 답", "짐작하는 것은 리더 본인의 마음뿐이다",      # 8
-                 "리더가 무엇을 했을지를 짐작하는 말은 공감이 아니다", "평범한 답에는 붙이지 않는다. 바로 앞 턴에 가)를 썼으면 이번에는 쓰지 않는다.",
+                 "일이 크게 틀어졌거나, 사람 사이의 다툼이나 불만을 마주했거나, 압박이나 부당한 요구를 받았거나, 실패한 일", "짐작하는 것은 리더 본인의 마음뿐이다",      # 8
+                 "리더가 무엇을 했을지를 짐작하는 말은 공감이 아니다", "평범한 업무 판단에는 붙이지 않는다. 한 사례에서 한 번만 쓴다.",
                  "한 턴에 한 가지만 묻는다. 두 가지가 떠오르면 아래 순서에서 앞선 것 하나만 묻고", "한 문장 안에 물음 둘을 '-고', '-며'로 잇지 않는다.",      # 9
                  "열린 꼴로 묻는다", "예나 아니오로 답이 끝나는 꼴로 맺지 않는다.",      # 10
                  "풀이하거나 잘됐다고 값을 매기는 문장을 덧붙이지 않는다", "한 일이 있으면 그 일만 받고, 없으면 짧은 호응만 쓴다"):      # 12
@@ -315,7 +315,7 @@ def test_p282_system_lines_and_examples(monkeypatch):
             assert S.text_issues(recv, q, leader_texts=[said], case_qs=[], asked=set(), plan="none") in ([], ["example_copy"]), recv      # 보기 자체는 남긴 검사에 걸리지 않는다
     for rows in (S._BR_EX_FORMAL, S._BR_EX_POLITE):
         for _, _, closing, bridge in rows:
-            assert len(S.split_sentences(bridge)) == 1 and not V.has_question(bridge) and not V.has_question(closing)
+            assert len([x for x in S.split_sentences(bridge) if x.strip()]) == (1 if bridge else 0) and not V.has_question(bridge) and not V.has_question(closing)
     assert "리더가 한 일이 답에 있으면 그 일을 받는다" in S.BRIDGE_SYSTEM and "그 질문의 내용이나 주제를 미리 말하지 않는다" in S.BRIDGE_SYSTEM
     assert S.NONE_BRIDGE["formal"] not in S.bridge_system("Lucas") and S.NONE_BRIDGE["polite"] not in S.bridge_system("Ella")      # 고정 문장은 보기에 없다
 
@@ -324,7 +324,7 @@ def test_p282_system_lines_and_examples(monkeypatch):
 def _bridge(replies, case=CASE, said=None, persona="Lucas"):
     meta: dict = {}
     llm = _FakeLLM([json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else r for r in replies])
-    out = asyncio.run(C1.render_bridge(llm, case=case, next_q=NQ, persona_name=persona, coach_said=list(said or []), sub_names=["권한위임"], meta=meta, avoid_frames=[]))
+    out = asyncio.run(C1.render_bridge(llm, case=case, next_q=NQ, persona_name=persona, coach_said=list(said or []), sub_names=["권한위임"], meta=meta, prior_leads=["이번에"], avoid_frames=[]))
     return out[0], out[1], meta, llm
 
 
@@ -342,7 +342,7 @@ def test_p282_bridge_keeps_the_clean_piece_and_never_falls_to_the_fixed_line(mon
     assert text == f"{good_c} {good_b} {NQ}" and meta["closing_kept"] == "part"
     # 두 번 다 통째로 걸렸다 — 받는 말은 짧은 호응, 이음말은 정해진 이음말 가운데 가장 오래 쓰지 않은 것. 고정 문장은 쓰지 않는다
     text, how, meta, llm = _bridge([{"closing": bad_c, "bridge": bad_b}, {"closing": bad_c, "bridge": bad_b}], said=[f"네, 알겠습니다. {S.LINKS['formal'][0]} 질문입니까?"])
-    assert meta["closing_swap"] == "recv_self" and meta["bridge_swap"] == "sub_name" and S.LINKS["formal"][1] in text and text.endswith(NQ)
+    assert meta["closing_swap"] == "recv_self" and meta["bridge_swap"] == "sub_name" and meta["bridge"] == "" and text.endswith(NQ)      # (P29-1 C-10) 걸린 이음말은 뺀다
     assert V.recv_of(text)[0] in S.SHORT_ACKS["formal"] and S.NONE_BRIDGE["formal"] not in text
     # 한 일이 든 답 뒤의 넘어가는 턴은 어떤 길로도 고정 문장을 내지 않는다
     for replies in ([{"closing": good_c, "bridge": good_b}], [{"closing": bad_c, "bridge": bad_b}, {"closing": good_c, "bridge": bad_b}], ["JSON 아님", {"closing": "", "bridge": good_b}]):

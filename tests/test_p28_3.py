@@ -77,12 +77,12 @@ def test_p283_endings_are_mixed_in_examples_and_told_in_the_input(monkeypatch):
 
 def test_p283_lines_for_empathy_one_question_and_heard_things():
     s = _sys()
-    for part in ("기대에 크게 못 미친 숫자를 받아 든 답", "여는 질문에 대한 첫 답에 그런 상황이 있으면 거기서 바로 쓴다", "지나간 답의 어려움을 뒤늦게 꺼내지 않는다", "서너 번 안팎",      # 2
+    for part in ("지나간 답의 어려움을 뒤늦게 꺼내지 않는다", "한 사례에서 한 번만 쓴다",      # 2
                  "묻는 말(어떤, 어떻게, 무엇, 무슨)은 질문에 한 번만 나온다",      # 3
                  "그 답에 없는 것을 얹지 않는다", "그 앞의 답을 끌어와 받지 않는다",      # 5
                  "여는 답에 이미 상대의 반응이나 결과가 들어 있으면 그것은 들은 것이다", "말을 바꿔서도 다시 묻지 않는다"):      # 6
         assert part in s, part
-    for part in ("지나간 답의 어려움을 뒤늦게 꺼내지 않는다", "그 앞의 답을 끌어와 받지 않는다", "그 답에 없는 것을 얹지 않는다"):
+    for part in ("그렇게 적혀 있지 않은 답에는 붙이지 않는다", "그 앞의 답을 끌어와 받지 않는다", "그 답에 없는 것을 얹지 않는다"):
         assert part in S.BRIDGE_SYSTEM, part
     # p282 의 실제 문장·사용자가 든 예문은 지시문과 보기에 넣지 않았다
     whole = s + _sys("Ella") + S.bridge_system("Lucas") + S.bridge_system("Ella") + _sys(prior=True, single_tail=True, can_close=True)

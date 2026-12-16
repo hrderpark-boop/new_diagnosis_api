@@ -57,7 +57,7 @@ def _render(llm, **kw):
 def test_p281_system_has_three_ways_and_no_removed_lines(monkeypatch):
     _on(monkeypatch)
     sys_f = S.build_system("mid", "Lucas", sub_name="문제해결", can_close=True, single_tail=False, prior=False, then_asked=False)
-    for part in ("가) 되짚기 + 공감", "나) 되짚기", "다) 짧은 호응", "상황 → 리더가 직접 한 일(한 말) → 상대의 반응 → 결과 → 그 뒤", "가정으로 묻지 않는다",
+    for part in ("가) 공감", "나) 되짚기", "다) 짧은 호응", "상황 → 리더가 직접 한 일(한 말) → 상대의 반응 → 결과 → 그 뒤", "가정으로 묻지 않는다",
                  "짧게 줄이려 하지 않는다", "바로 앞 답만 받는다"):
         assert part in sys_f, part
     # 없앤 지시 줄 — 60자·한 문장·사실 하나만·'그 뒤'의 조건 꼴
@@ -171,7 +171,7 @@ def _bridge(replies, case=CASE, **kw):
     meta: dict = {}
     llm = _FakeLLM([json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else r for r in replies])
     out = asyncio.run(C1.render_bridge(llm, case=case, next_q="최근에 팀원에게 일을 맡겨 보신 적이 있습니까?", persona_name="Lucas", coach_said=[],
-                                       sub_names=["권한위임"], meta=meta, avoid_frames=[], **kw))
+                                       sub_names=["권한위임"], meta=meta, prior_leads=["이번에"], avoid_frames=[], **kw))
     return out[0], out[1], meta, llm
 
 
@@ -186,7 +186,7 @@ def test_p281_bridge_is_receive_plus_closing_words_plus_dictionary_question(monk
     text, how, meta, llm = _bridge([bad, good])
     assert how == "llm_retry" and "sub_name" in meta["rewrite"] and text.startswith(good["closing"])
     text, how, meta, llm = _bridge([bad, bad])
-    assert text == f"{good['closing']} {S.LINKS['formal'][0]} {nq}" and meta["bridge_swap"] == "sub_name" and S.NONE_BRIDGE["formal"] not in text
+    assert text == f"{good['closing']} {nq}" and meta["bridge_swap"] == "sub_name" and S.NONE_BRIDGE["formal"] not in text
     # 사례가 없다고만 한 이야기에서 넘어갈 때 — 모델을 부르지 않는다: 짧은 호응 + 넘어간다는 말 + 다음 질문
     none_case = [("model", "최근에 그런 일이 있으셨습니까?"), ("user", "그런 적은 없었어요."), ("model", "다른 장면은 있으셨습니까?"), ("user", "딱히 없습니다.")]
     #   (P28-2) 고정 문장은 세 번 물어 세 번 다 없다고 했을 때만. 그에 못 미치면 짧은 호응 + 정해진 이음말

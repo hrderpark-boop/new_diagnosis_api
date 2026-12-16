@@ -241,4 +241,4 @@ def test_self_management_note_follows_the_new_frame():
     assert "가장 높은 수준은 본인의 습관·계획이 체계적으로 세워져 실천되는 것이다" in L._SELF_TOP_NOTE            # 옛 문장은 그대로 남아 있다
     assert "Lv.4 는 본인의 습관·계획이 체계적으로 세워져 실천되는 것(체계적 실천)" in L._SELF_TOP_NOTE_S5
     assert "가장 높은 Lv.5 는" in L._SELF_TOP_NOTE_S5 and "(긍정적 영향)" in L._SELF_TOP_NOTE_S5
-    assert L.S5_DEEP_VERSION.endswith("s5-deep-v5")
+    assert L.S5_DEEP_VERSION.endswith("s5-deep-v6")

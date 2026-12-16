@@ -309,7 +309,19 @@ def _deep_cache_keys(competency_key: str, relevant_utterances: str,
     return [_ac.make_key(*base, f"s{i}") for i in range(_ANALYSIS_SAMPLES)]
 
 
-S5_DEEP_VERSION = "2026-12-10.s5-deep-v5"        # 5점 척도 판정기 지시문(루브릭 규칙)의 캐시 버전 — 기준 문장 버전과 함께 열쇠에 들어간다
+S5_DEEP_VERSION = "2026-12-16.s5-deep-v6"        # 5점 척도 판정기 지시문(루브릭 규칙)의 캐시 버전 — 기준 문장 버전과 함께 열쇠에 들어간다
+
+
+# (2026-12-16 P29-1 B-7) 5점 척도 — 없다고 한 답과 답하는 모습은 리포트의 서술에 적지 않는다(12/16 실세션 리포트의 조직관리 서술·피드백).
+#   서술 칸에만 거는 줄이다 — 측정 여부·수준·근거를 고르는 규칙은 그대로다(채점 기준 문장은 고치지 않는다).
+_NO_ANSWER_TALK_S5 = (
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+    "[서술에 적지 않는 것 — 문장으로 쓰는 모든 칸과 S·A·R 의 evidence 에 적용. sub_assessments 의 판정 규칙은 그대로]\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+    "  · 리더가 해당하는 일이 없다거나 떠오르지 않는다고 한 답을 옮기거나 인용하지 않는다.\n"
+    "  · 리더가 질문에 어떻게 답했는지(짧게 답함, 망설임, 질문이 바뀐 뒤에 답함)를 말하지 않는다. 대화가 어떻게 진행됐는지도 말하지 않는다.\n"
+    "  · 근거가 없어 measured=false 로 둔 하위역량은 이름도, 확인되지 않았다는 말도 적지 않는다 — 그 표시는 시스템이 따로 붙인다.\n"
+    "  · 서술은 리더가 실제로 한 일만으로 쓴다.\n\n")
 
 
 def _scale5_key_parts() -> tuple:
@@ -1733,6 +1745,7 @@ class GeminiService:
             "  · 주기와 기록이 드러나는 계획·습관이 이미 세워져 실천되고 있으면: 그 계획·습관을 지키면서 점검하는 항목을 넓히는 쪽으로 쓴다.\n"
             "  · 아직 그렇지 않으면: 계획·주기·기록을 세워 실천하는 쪽으로 쓴다.\n\n"
         ) if (competency_key == "self_management" and _marks_on()) else ""
+        _talk_block = _NO_ANSWER_TALK_S5 if _scale5_on() else ""      # (P29-1 B-7)
         _lvr = "1~5" if _scale5_on() else "1~4"      # (P26-1) 하위역량 수준의 범위 — 꺼져 있으면 지시문은 글자까지 종전과 같다
 
         prompt = f"""
@@ -1878,7 +1891,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
 - 반드시 포함: ① 그 행동/상황의 '비즈니스적 임팩트' ② 리더의 '내적
   딜레마와 극복 논리' — 전문 HR 컨설턴트의 밀도로 서술하되 단문 유지.
 
-{_rubric_block}{_role_block}{_focus_block}{_self_block}━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+{_rubric_block}{_role_block}{_focus_block}{_self_block}{_talk_block}━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 [분석 대상 발언 — {korean_name} 관련 (챕터 태그로 1차 분리)]
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 {relevant_utterances}
@@ -2269,7 +2282,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
             from diag_project.services.level_gate import deterministic_generalization_verdict, split_generalized
             _det_gate: Dict[str, Dict] = {}
             for _s, _c in list(candidates.items()):
-                _keep, _gen = split_generalized(_c["evidence"])
+                _keep, _gen = split_generalized(_c["evidence"], _eps_g if _scale5_on() else None)      # (P29-1 B-6) 5점 척도는 문장이 든 사례까지 본다
                 if _gen and not _keep:
                     _det_gate[_s] = deterministic_generalization_verdict(_gen)
                     candidates.pop(_s)
@@ -2321,7 +2334,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
             first = dict(gate[sub])
             new_ev = await reselect_evidence(_sel_llm, ckey, sub, old_ev, chapter_text, provider=self.provider())
             new_ev = [e for e in new_ev if e not in old_ev]
-            new_ev, _gen2 = _split_gen(new_ev)        # (E-3) 재선택 문장도 일반화면 버린다
+            new_ev, _gen2 = _split_gen(new_ev, (getattr(self, "_episode_index", None) or []) if _scale5_on() else None)        # (E-3) 재선택 문장도 일반화면 버린다
             if not new_ev:
                 gate[sub] = {**first, "reselected": True, "reselect_result": "no_action_sentence"}
                 logger.info("🔁 근거 재선택 [%s/%s] 행동 문장 없음 → 원 판정 유지(%s)", ckey, sub, first.get("category"))
@@ -2412,6 +2425,8 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
             _unc_n = int(v.get("unconfirmed_count") or 0)
             _unc_note = (f" | 사례 미확인 {_unc_n}건(1.0 으로 기록 — 약점·결핍으로 단정 금지, '확인되지 않음'으로만 언급)"
                          if _unc_n else "")
+            if _unc_n and _scale5_on():      # (P29-1 B-7) 확인되지 않은 하위역량은 표의 '사례 미확인' 표시로만 나타낸다
+                _unc_note = f" | 사례 미확인 {_unc_n}건(1.0 으로 기록 — 어느 칸에도 언급하지 않는다. 리더가 없다고 답했다거나 확인되지 않았다는 말도 쓰지 않는다)"
             return (f"- {name}: {v.get('score', 0)}점 | 강점: "
                     f"{v.get('strength_point', '-')} | 개선: "
                     f"{v.get('growth_point', '-')} | Gap: "

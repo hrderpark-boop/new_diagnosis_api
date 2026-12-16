@@ -69,7 +69,7 @@ def _stub_slots(transcript: list[tuple[str, str]], prev_slots: dict | None) -> d
     return {"slots": slots, "no_case": no_case, "switched_case": False, "incident": not no_case, "stub": True, "specific": True}
 
 
-async def judge_slots(llm, *, transcript: list[tuple[str, str]], prev_slots: dict | None, closed_cases: dict | None = None) -> dict:
+async def judge_slots(llm, *, transcript: list[tuple[str, str]], prev_slots: dict | None, closed_cases: dict | None = None, late: dict | None = None) -> dict:
     """반환: {"slots": {key: {status, quote}}, "no_case": bool, "switched_case": bool, "error": bool, "same_as": 표지|None}.
     transcript = [("model", 코치 문장), ("user", 리더 답), ...] 여는 앵커부터 이번 답까지.
     (2026-11-14 P12e-4) closed_cases = {표지: 그 이야기에서 리더가 한 말} — 이번 영역에서 이미 닫힌 이야기 가운데 이번 답과 낱말이 겹치는 후보.
@@ -88,6 +88,9 @@ async def judge_slots(llm, *, transcript: list[tuple[str, str]], prev_slots: dic
             "같은 프로젝트·같은 시기·같은 사람들이 나오더라도 마지막 답에 그 이야기에 없던 새로운 결정이나 행동이 있으면 다른 장면이다 — 그때는 빈 문자열. "
             "어느 쪽인지 애매하면 다른 장면으로 본다. '아까 말씀드린' 같은 말이 있어도 결정·행동이 다른 일이면 다른 장면이다.\n"
             "[앞에서 이미 들은 이야기]\n" + "\n".join(f"- ({k}) {v}" for k, v in _cc.items()) + "\n")
+    if late:
+        from diag_project.services.case_match import late_block      # (P29-1 B-4)
+        _same_block += late_block(late)
     prompt = (
         "아래는 리더십 진단 대화에서 코치가 리더의 '사례 하나'를 듣고 있는 구간입니다. 리더가 지금까지 말한 내용만으로 여섯 슬롯이 "
         "찼는지 판정하세요. 코치의 질문은 근거가 아닙니다. 리더가 말하지 않은 것을 추정하지 마세요.\n\n"
@@ -99,14 +102,14 @@ async def judge_slots(llm, *, transcript: list[tuple[str, str]], prev_slots: dic
         "incident: 리더의 답(지금까지 전체)에 시점·인물·리더가 한 구체 행동 중 하나라도 있으면 true. 하나도 없고 '없어요·글쎄요·특별히·그 정도·"
         "보통은·대체로' 류의 일반론·회피만이면 false.\n"
         "switched_case: 리더의 마지막 답이 지금 듣던 사례가 아니라 전혀 다른 사례로 넘어갔으면 true(같은 사례의 다른 장면은 false).\n"
-        + (_same_block if _cc else "") + "\n"
+        + (_same_block if (_cc or late) else "") + "\n"
         f"[직전 판정]\n{prev_lines}\n\n[대화]\n{_transcript_text(transcript)}\n\n"
         "JSON 으로만 답하세요: {\"slots\": {\"context\": {\"status\": \"filled|partial|empty\", \"quote\": \"\"}, ... 6개}, "
-        "\"no_case\": false, \"switched_case\": false, \"incident\": true" + (", \"same_as\": \"\"" if _cc else "") + "}"
+        "\"no_case\": false, \"switched_case\": false, \"incident\": true" + (", \"same_as\": \"\"" if _cc else "") + (", \"answers\": \"애매\"" if late else "") + "}"
     )
     try:
         raw = await llm._generate_with_retry(
-            prompt=prompt, max_tokens=700, json_mode=True, json_schema=slot_judge_schema(with_same=bool(_cc)),
+            prompt=prompt, max_tokens=700, json_mode=True, json_schema=slot_judge_schema(with_same=bool(_cc), **({"with_late": True} if late else {})),
             thinking_budget=0, call_type="slot_judge", temperature=0.0,
         )
     except Exception as e:  # noqa: BLE001
@@ -117,6 +120,7 @@ async def judge_slots(llm, *, transcript: list[tuple[str, str]], prev_slots: dic
     _inc = out.get("incident")
     _sa = re.sub(r"[()\s]", "", str(out.get("same_as") or ""))
     return {"same_as": (_sa if (_cc and _sa in _cc) else None),
+            **({"answers": str(out.get("answers") or "").strip()} if late else {}),
             "slots": {k: (slots.get(k) or {}) for k in SLOT_KEYS},
             "no_case": bool(out.get("no_case")), "switched_case": bool(out.get("switched_case")),
             "incident": (bool(_inc) if isinstance(_inc, bool) else None), "error": not bool(slots),

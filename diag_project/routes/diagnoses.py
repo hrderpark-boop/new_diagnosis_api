@@ -999,6 +999,7 @@ async def _submit_message_phase3a(
     _s1_text = None         # (2026-12-07 P24-3 A) 1차 샘플 방식이 쓴 이 턴의 코치 말(넘어가는 턴·영역 시작·영역 마무리) — 있으면 맨 끝에서 그대로 놓는다
     _v2_spread_new: dict = {"on": False}      # (P25 A-6) 이번 턴의 판정에서 '앞 영역에서 팀 밖 답을 들은 일과 같은 일'로 정해졌다 — 판정 전에 시작한 호출은 버린다
     _v2_prior: dict = {"text": None}      # (P18) 리더가 앞에서 말한 일을 다시 꺼냈을 때 — 그 사례에서 리더가 한 말(이번 턴의 꼬리 질문 호출에 넘긴다)
+    _v2_late: dict = {"on": False}      # (2026-12-16 P29-1 B-4) 방금 없다고 닫은 질문의 일을 늦게 떠올린 답 — 판정 전에 시작한 호출은 버리고, 받는 말은 정해 둔 한 문장
     _v2_spec: dict = {"task": None, "used": False}      # (P16-4) 슬롯 판정과 동시에 시작한 사례 중간 턴 호출(Sonnet) — 판정 결과 중간 턴이 아니면 버린다
     _call_drops: list = []  # (2026-11-18 P14d-4) 전용 호출(받는 말·첫 꼬리·구체화)에서 탈락한 문장 [[호출, 사유, 문장], …] — 턴 기록에 남긴다
     _reask_kind = None  # (2026-11-12 P11-A3·H) 'clarify'(되묻기) | 'contentless'(받을 내용 없는 답) — 사례 턴에서 원장·슬롯 판정 없이 직전 질문만 다시 쓴다
@@ -1292,6 +1293,8 @@ async def _submit_message_phase3a(
                 # (2026-12-14 P28-1) 쉬어 갈지 안내한 턴 뒤 '계속' — 종전 전문은 [질문, 답, 쉬어 가기 안내, 같은 답]이라 모델이 같은 답을 두 번 보고
                 #   직전 코치 턴(안내)에는 질문이 없었다. 안내 턴과 겹친 답을 빼 [질문, 답]으로 넘긴다(12/12 실세션: 쉬어 간 뒤 같은 질문을 되풀이).
                 out = out[:-2]
+        if ep.get("late_q") and out and out[0][0] == "model":
+            out[0] = ("model", ep["late_q"])      # (P29-1 B-4) 늦게 떠올린 일 — 이 사례를 연 질문은 앞에서 없다고 했던 그 질문이다
         return out
 
     def _case_request_n(tr: list | None) -> int:
@@ -1325,6 +1328,7 @@ async def _submit_message_phase3a(
                 llm, mode=mode_v2, chapter=chapter, sub_name=ep_v2.get("opener_sub"), case=_ep_transcript(ep_v2),
                 coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
                 persona_name=(state.get("coach_persona") or {}).get("name"), trace=_call_drops, meta=_meta_v2,
+                **({"late": True} if _v2_late["on"] else {}),
                 asked=_cv2.asked_of(ep_v2), can_close=can_close, single_tail=_single_v2, prior=_prior_v2,      # (P26-11 3) 5점 척도 — 이미 드러난 것도 차례에서 뺀다
                 # (2026-12-01 P19-2) 이 영역에서 팀 밖을 물은 마무리 질문 수 — 확산에서 리더가 한 일을 묻는 줄은 영역당 횟수 안에서만 넣는다
                 beyond_n=sum(1 for _e_v2 in _bei.episodes(session.self_assessment_data or {}, chapter) if _e_v2.get("wrap_beyond")),
@@ -1453,6 +1457,12 @@ async def _submit_message_phase3a(
                         _call_drops.append(["receive:probe", "no_recall", _pre_recv_text[:200]])
                         _pre_recv_text, _tm["pre_recv"] = None, "miss:no_recall"
             _tm["close_par_s"] = round(_time.perf_counter() - _t0_c, 2)
+            if _cv2.s5_on() and labels:
+                # (2026-12-16 P29-1 B-5) 분석이 일반화로 떨어뜨릴 문장이면 대화 쪽도 강한 근거로 보지 않는다 — 같은 함수로 본다
+                from diag_project.services.case_match import shared_strong as _shs_c
+                labels, _down_c = _shs_c(labels, [t for r, t in _ep_transcript(ep) if r == "user"])
+                if _down_c:
+                    _tm["map_down"] = _down_c
             if (ep.get("final_ask") and status == "sweep_done" and ep.get("opener_sub")
                     and not any(str((x or {}).get("sub") or "").strip() == ep.get("opener_sub") for x in (labels or []))):
                 # (2026-12-09 P24-4 2) '하나만 더'의 답은 그 하위역량의 근거로 적는다 — 매핑이 그 하위역량을 짚지 않았으면 답을 인용으로 약한 근거 한 줄을 더한다
@@ -1595,7 +1605,7 @@ async def _submit_message_phase3a(
             길을 열어 준다(_cv2.can_close) — 조건이 안 되면 지시문에 그 길이 없어 모델은 한 번 더 묻는다. 영역 예산·사례 최대 턴은 그대로다."""
             nonlocal _store, _v2_text
             _t0_m = _time.perf_counter()
-            if _v2_prior["text"] is not None or _v2_spread_new["on"]:
+            if _v2_prior["text"] is not None or _v2_spread_new["on"] or _v2_late["on"]:
                 # (P18) 같은 일을 다시 꺼낸 답 — 판정 전에 시작한 호출은 그것을 모르고 썼다. 버리고, 앞에서 들은 말을 넘겨 한 번 부른다(닫기 제안은 받지 않는다)
                 #   (P25 A-6) 앞 영역에서 팀 밖 답을 들은 일과 같은 일로 정해진 턴도 같다(여는 답의 턴이라 닫기 제안은 어차피 없다)
                 if _v2_spec["task"] is not None and not _v2_spec["used"]:
@@ -1697,7 +1707,30 @@ async def _submit_message_phase3a(
                     _v2_spec["task"] = _aio_sp.create_task(_v2_spec_mid(dict(_ep), list(_tr)))
                     _v2_spec["task"].add_done_callback(lambda _t_sp: _t_sp.cancelled() or _t_sp.exception())
                 _t0_r = _time.perf_counter()
-                _jd = await _judge_slots(llm, transcript=_tr, prev_slots=_ep.get("slots"), closed_cases=({**_cands_r, **_xc_r} or None))
+                # (2026-12-16 P29-1 B-4) 바로 앞 여는 질문이 '사례 없음'으로 닫힌 뒤의 첫 답 — 앞 질문의 일을 늦게 떠올린 것인지를 같은 판정 호출에 항목 하나로 묻는다
+                _late_prev, _late_in = None, None
+                if _v2_on and _cv2.s5_on() and _cv2.sonnet() and int(_ep.get("leader_turns") or 0) == 1 and not _ep.get("final_ask") and not _ep.get("none_n") and not _ep.get("late_from"):
+                    _late_prev = _bei.just_closed_none(_store, chapter, _ep)
+                if _late_prev:
+                    from diag_project.services.case_match import late_mark as _lmk_r
+                    _defs_l = {d["name"]: d.get("description") or "" for d in _sub_defs(chapter)}
+                    _pa_l, _pb_l = int(_late_prev.get("opened_at") or 0), int(_ep.get("opened_at") or 0)
+                    _prev_turn_l = next(((m.content or "") for m in _ch_msgs_b[_pa_l:_pb_l] if (m.role == MessageRole.MODEL or m.role == "model")), "")
+                    _last_q_l = lambda t: next((x.strip() for x in reversed(split_sentences((t or "").replace("\n", " "))) if x.strip() and is_question_sentence(x)), "")      # noqa: E731
+                    _prev_q_l = _last_q_l(_prev_turn_l)
+                    _late_in = {"prev_q": _prev_q_l, "prev_sub": _late_prev.get("opener_sub"), "prev_def": _defs_l.get(_late_prev.get("opener_sub"), ""),
+                                "now_q": _last_q_l(next((t for r, t in _tr if r == "model"), "")),
+                                "now_sub": _ep.get("opener_sub"), "now_def": _defs_l.get(_ep.get("opener_sub"), ""), "mark": _lmk_r(_bei_user_text)}
+                _jd = await _judge_slots(llm, transcript=_tr, prev_slots=_ep.get("slots"), closed_cases=({**_cands_r, **_xc_r} or None),
+                                         **({"late": _late_in} if _late_in else {}))
+                if _late_in:
+                    _tm["late_judge"] = {"prev": _late_in["prev_sub"], "mark": bool(_late_in["mark"]), "answers": _jd.get("answers")}
+                    if _jd.get("answers") == "앞 질문" and _jd.get("incident") is not False:
+                        _store, _ep = _bei.reopen_late(_store, chapter, _ep, _late_prev, prev_q=_late_in["prev_q"])
+                        _jd = {**_jd, "no_case": False}      # 지금 질문에는 해당하는 일이 없어도, 앞 질문의 일을 들려준 답이다
+                        _v2_late["on"] = True
+                        _tr = _ep_transcript(_ep)
+                        _tm["late_reopen"] = {"sub": _ep.get("opener_sub"), "skipped": _ep.get("late_from")}
                 _tm["judge_par_s"] = round(_time.perf_counter() - _t0_r, 2)
                 _tm["specific"] = _jd.get("specific")
                 # (2026-11-16 P14b-3) 구체화 질문 뒤 답의 구체 표지 — 이 턴에 사례가 닫히더라도 원장에 남게 판정 직후 사례에 적는다
@@ -1709,7 +1742,8 @@ async def _submit_message_phase3a(
                 _no_incident = (_jd.get("incident") is False) and _opening_turn and not _bei.filled_slots(_ep)
                 if _ep.get("final_ask"):
                     _no_incident = False      # (2026-12-09 P24-4 2) '하나만 더'의 답 — 앞의 일을 다시 말해 시점·인물이 없어도 그 하위역량의 근거로 적는다(없다는 답만 사례 없음)
-                _no_case = bool(_jd.get("no_case")) or _no_incident or _bei.is_no_case_text(_bei_user_text) or bool(state.get("bei_anomaly_repeat"))
+                _no_case = (bool(_jd.get("no_case")) or _no_incident or (_bei.is_no_case_text(_bei_user_text) and not _v2_late["on"])
+                            or bool(state.get("bei_anomaly_repeat")))
                 if _ep.get("final_ask"):
                     # (P24-4 2) '하나만 더'에 앞에서 한 답을 글자 그대로 다시 낸 것도 '앞의 일을 다시 말한 답'이다 — 없다는 답으로 치지 않는다
                     _no_case = bool(_jd.get("no_case")) or _bei.is_no_case_text(_bei_user_text)
@@ -2659,7 +2693,8 @@ async def _submit_message_phase3a(
                         prior_leads=[_cs1.bridge_lead(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")
                                      and getattr(m, "instruction_used", None) in ("EPISODE_OPEN", "SWEEP_ANCHOR")],
                         # (P26-10 6) 넘김말의 같은 틀은 영역당 한 번, 세션 두 번까지 — 이미 다 쓴 틀(꺼져 있으면 None)
-                        avoid_frames=_cs1.frames_to_avoid(session.self_assessment_data, chapter, _bei_ep))
+                        avoid_frames=_cs1.frames_to_avoid(session.self_assessment_data, chapter, _bei_ep),
+                        chapter=chapter)      # (P29-1 C-9) 공감의 영역 상한(5점 척도에서만 쓰인다)
                     _tm["s1"] = f"bridge:{_how_s1}"
                     if _s1_text and _meta_s1.get("question"):
                         # (P24-5 2) 이 턴의 질문 문장을 사례에 적어 둔다 — 같은 답 안내 턴이 잇는 말 없이 이 문장만 다시 붙인다

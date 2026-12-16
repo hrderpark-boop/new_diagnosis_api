@@ -748,9 +748,14 @@ def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sou
 
 
 # (2026-10-23 E-3) 일반화 결정론 전처리 — 시점 표지 없음 + 습관 표지 있는 근거 문장은 게이트 전에 '일반화'로 고정(4번 탐침과 같은 사전).
-def split_generalized(evidence: list) -> tuple:
-    """(남는 근거, 일반화로 걸러진 근거)."""
+def split_generalized(evidence: list, episodes: list | None = None) -> tuple:
+    """(남는 근거, 일반화로 걸러진 근거). episodes — (P29-1 B-6) 5점 척도에서 호출자가 넘기는 영역의 사례들(리스트). 넘기면 문장이 든 사례까지 보고 정한다
+    (is_generalized_in_case). 넘기지 않으면(None) 종전 그대로."""
     from diag_project.services.avoidance_detector import is_generalized_evidence   # (2026-11-02 핫픽스) 대화용 넓은 규칙 금지
+    if episodes is not None:
+        from diag_project.services.avoidance_detector import is_generalized_in_case
+        from diag_project.services.episode_context import find_episode_for_quote
+        is_generalized_evidence = lambda e: is_generalized_in_case(e, (find_episode_for_quote(e, episodes) or {}).get("text"))      # noqa: E731
     keep, gen = [], []
     for e in evidence or []:
         (gen if is_generalized_evidence(e) else keep).append(e)

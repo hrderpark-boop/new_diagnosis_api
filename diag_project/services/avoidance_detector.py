@@ -168,6 +168,23 @@ def is_generalized_evidence(text: str | None) -> bool:
     return bool(_HABIT_MARK_RE.search(t)) and not _TIME_MARK_RE.search(t)
 
 
+# (2026-12-16 P29-1 B-6) 지난 일을 말한 풀이말 — 받침이 ㅆ 인 글자 뒤에 맺거나 잇는 어미('맡겼고' · '나눴습니다' · '했을'). '있-'·'겠-'은 지난 일이 아니다
+_PAST_TOLD_RE = re.compile(r"([가-힣])(?:습니다|어요|다|고|는데|지만|으며|으나|으니|더니|던|을|죠|지요|네요|거든요|잖아요|어서|기)")
+
+
+def tells_past(text: str | None) -> bool:
+    """지난 일을 말한 풀이말이 하나라도 있는가."""
+    return any((ord(m.group(1)) - 0xAC00) % 28 == 20 and m.group(1) not in "있겠" for m in _PAST_TOLD_RE.finditer(text or ""))
+
+
+def is_generalized_in_case(sentence: str | None, case_text: str | None = None) -> bool:
+    """(2026-12-16 P29-1 B-6) 5점 척도 — 근거 문장이 일반화인가를 낱말 하나로 정하지 않는다. 종전 규칙(습관 표지 있음 · 시점 표지 없음)에 걸린 문장이라도
+    그 문장이나 그 문장이 든 사례에 지난 일을 말한 풀이말이 있으면 일반화로 보지 않는다 — 게이트가 사례 전체를 보고 정한다.
+    12/16 실세션: 한 번 있었던 일을 말한 문장이 '평소'라는 낱말 때문에 게이트에 가지 못하고 떨어져, 사례가 있는 하위역량이 '사례 미확인'이 됐다.
+    분석(level_gate.split_generalized)과 대화(사례를 닫을 때의 매핑)가 이 함수 하나를 함께 쓴다."""
+    return is_generalized_evidence(sentence) and not tells_past(sentence) and not tells_past(case_text)
+
+
 # 부재 진술(absence statement) 표지 — "그런 경험은 없다 / 만들어두지 못했다 /
 # (위임 등을) 하지 않고 직접 챙긴다". 회피 키워드('모르겠')는 없지만
 # 채점 가능한 '구체 행동 사건'이 아니다. 곧바로 measured 로 통과시키면 안 되고,

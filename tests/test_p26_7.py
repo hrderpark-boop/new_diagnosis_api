@@ -24,6 +24,9 @@ _D = {
 }
 
 
+from diag_project.services.korean import with_josa  # noqa: E402
+
+
 def _rec(monkeypatch, scale5=True, details=None):
     from diag_project.services.course_recommender import build_course_recommendation
     _off(monkeypatch)
@@ -36,11 +39,11 @@ def test_growth_card_target_is_current_plus_one_with_stage_sentence(monkeypatch)
     g = {c["sub_competency"]: c for c in rec["growth"]}
     c = g["전략적 사고"]                                                              # 3.5 → Lv.3, B 트랙, 목표 Lv.4 팀 정착
     assert c["track"] == "B" and c["level"] == 3 and c["target_level"] == 4
-    assert c["reason_overview"] == "현재 Lv.3 수준에서 Lv.4(팀 정착)(으)로 한 단계 도약하면, '전략적 사고'의 리더십 임팩트가 크게 확장됩니다."
+    assert c["reason_overview"] == "현재 Lv.3 수준에서 Lv.4(팀 정착)으로 한 단계 도약하면, '전략적 사고'의 리더십 임팩트가 크게 확장됩니다."
     assert c["reason_bullets"][0] == "도달 목표(Lv.4 팀 정착): 직접 만든 기준·방식을 팀이 받아들여 쓰게 함"
     assert c["subtitle"] and c["subtitle"] not in c["reason_bullets"][0]               # 과정 부제는 '수료 후 기대 행동' 줄(subtitle 칸)에만
     c = g["비전 제시 및 공유"]                                                         # 1.5 → Lv.1, A 트랙, 목표 Lv.2 수행
-    assert c["target_level"] == 2 and "Lv.1 수준에서 Lv.2(수행)(으)로" in c["reason_overview"]
+    assert c["target_level"] == 2 and "Lv.1 수준에서 Lv.2(수행)으로" in c["reason_overview"]
     assert c["reason_bullets"][0] == "도달 목표(Lv.2 수행): 기본 행동을 스스로 수행함"
     c = g["문제해결"]                                                                 # 2.0 → Lv.2, B 트랙, 목표 Lv.3 기준 수립
     assert c["target_level"] == 3 and c["reason_bullets"][0] == "도달 목표(Lv.3 기준 수립): 기준이나 방식을 직접 만들어 적용함"
@@ -50,7 +53,7 @@ def test_growth_card_target_is_current_plus_one_with_stage_sentence(monkeypatch)
 def test_growth_card_own_type_uses_own_label(monkeypatch):
     rec = _rec(monkeypatch)
     c = {x["sub_competency"]: x for x in rec["growth"]}["신뢰형성"]                    # 3.0 → 목표 Lv.4 체계적 실천
-    assert "Lv.4(체계적 실천)(으)로" in c["reason_overview"]
+    assert "Lv.4(체계적 실천)으로" in c["reason_overview"]
     assert c["reason_bullets"][0].startswith("도달 목표(Lv.4 체계적 실천): ") and "팀이 받아들여" not in c["reason_bullets"][0]
 
 
@@ -60,7 +63,7 @@ def test_strength_cards_by_band(monkeypatch):
     assert list(s) == ["업무분장", "갈등관리", "실행력"]                                # 높은 순 최대 셋(동기부여 4.0 은 넷째라 빠짐)
     c = s["갈등관리"]                                                                 # 4.5 → C, 팀 밖으로 넓히기, 목표 5
     assert c["track"] == "C" and c["target_level"] == 5
-    assert c["reason_overview"] == "'갈등관리'은(는) 이미 팀에 정착한 강점입니다. 이제 이 방식을 팀 밖(다른 팀·부서)에서도 쓰도록 넓힐 때입니다."
+    assert c["reason_overview"] == "'갈등관리'는 이미 팀에 정착한 강점입니다. 이제 이 방식을 팀 밖(다른 팀·부서)에서도 쓰도록 넓힐 때입니다."
     assert c["reason_bullets"][0] == f"넓히기 과제: {c['subtitle']}" and "멘토" not in c["reason_overview"]
     c = s["업무분장"]                                                                 # 5.0 → D, 종전 문구(멘토·스폰서, 전수)
     assert c["track"] == "D" and c["target_level"] == "전수·확산"
@@ -76,7 +79,7 @@ def test_strength_card_own_types_aim_at_positive_influence(monkeypatch):
     assert set(s) == {"신뢰형성", "동기부여", "자기인식"}
     for name, c in s.items():
         assert c["target_level"] == "긍정적 영향"
-        assert c["reason_overview"] == f"'{name}'은(는) 이미 리더님의 대표 강점입니다. 이 실천에서 비롯된 변화가 팀이나 주변 여러 사람에게 이어지게 할 때입니다."
+        assert c["reason_overview"] == f"{with_josa(name, '은/는', quote=True)} 이미 리더님의 대표 강점입니다. 이 실천에서 비롯된 변화가 팀이나 주변 여러 사람에게 이어지게 할 때입니다."
         assert "멘토" not in " ".join([c["reason_overview"]] + c["reason_bullets"]) and "팀 밖" not in c["reason_overview"]
 
 

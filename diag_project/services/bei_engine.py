@@ -484,7 +484,54 @@ def close_episode(store: dict, chapter: str, ep: dict, status: str, labels: list
             wk[w["sub"]].append(tag)
     weak_all[chapter] = wk
     store["weak"] = weak_all
+    from diag_project.services.scoring import scale5_on
+    if scale5_on():
+        for s in strong:      # (2026-12-16 P29-1 B-4) 5점 척도 — 없다고 닫은 하위역량의 강한 근거가 같은 영역의 다른 사례에서 나왔다: '사례 없음'을 푼다
+            store = release_none(store, chapter, s["sub"])
     return store
+
+
+def _drop_from_list(store: dict, key: str, chapter: str, value: str | None) -> dict:
+    m = dict(store.get(key) or {})
+    if value in (m.get(chapter) or []):
+        m[chapter] = [x for x in m[chapter] if x != value]
+        store[key] = m
+    return store
+
+
+def release_none(store: dict, chapter: str, sub: str | None) -> dict:
+    """(P29-1 B-4) 이 하위역량의 '사례 없음·미확인' 표시를 푼다. 없다고 답한 기록(said_none)은 none_released 로 바꿔 남긴다."""
+    for key in ("no_case_subs", "unconfirmed"):
+        store = _drop_from_list(store, key, chapter, sub)
+    for e in episodes(store, chapter):
+        if e.get("opener_sub") == sub and e.get("said_none"):
+            e = {k: v for k, v in e.items() if k != "said_none"}
+            e["none_released"] = 1
+            store = update_episode(store, chapter, e)
+    return store
+
+
+def just_closed_none(store: dict | None, chapter: str | None, ep: dict | None) -> dict | None:
+    """(P29-1 B-4) 이 사례 바로 앞에서 '사례 없음'으로 닫힌 여는 질문 — 리더가 없다고 답해 닫힌 것만. 없으면 None."""
+    eps = episodes(store, chapter)
+    i = next((k for k, e in enumerate(eps) if ep and e.get("idx") == ep.get("idx") and e.get("kind", "episode") == ep.get("kind", "episode")), 0)
+    prev = eps[i - 1] if i >= 1 else None
+    ok = prev and prev.get("status") == "no_case" and prev.get("said_none") and prev.get("opener_sub") and not prev.get("final_ask")
+    return prev if (ok and prev.get("opener_sub") != (ep or {}).get("opener_sub")) else None
+
+
+def reopen_late(store: dict, chapter: str, ep: dict, prev: dict, *, prev_q: str) -> tuple[dict, dict]:
+    """(P29-1 B-4) 리더가 없다고 닫은 질문의 일을 다음 여는 질문에서 떠올려 말했다 — 이 사례를 그 하위역량의 사례로 바꾼다.
+    건너뛴 하위역량은 자기 질문 원장에서 빼 이 사례가 끝난 뒤 다시 묻게 한다(다른 사례에서 강한 근거를 받은 기록은 그대로 둔다)."""
+    skipped = ep.get("opener_sub")
+    store = release_none(store, chapter, prev.get("opener_sub"))
+    store = _drop_from_list(store, "anchored_subs", chapter, skipped)
+    store = _drop_from_list(store, "sweep_asked", chapter, skipped)
+    if skipped not in covered_set(store, chapter):
+        store = _drop_from_list(store, "asked_subs", chapter, skipped)
+    ep = {k: v for k, v in ep.items() if k != "other_than"}
+    ep.update({"opener_sub": prev.get("opener_sub"), "opener_key": prev.get("opener_key"), "late_from": skipped, "late_q": prev_q})
+    return update_episode(store, chapter, ep), ep
 
 
 def mark_repeat(store: dict, chapter: str, sub: str | None) -> dict:

@@ -315,7 +315,7 @@ def _bridge_user_base(case, next_q, prior_opens, prior_recv, note, leads, avoid_
 async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, persona_name: str | None, coach_said: list[str] | None = None,
                         prior_opens: list[str] | None = None, sub_names: list[str] | None = None, trace: list | None = None,
                         meta: dict | None = None, prior_leads: list[str] | None = None, q_lead: str | None = None,
-                        avoid_frames: list[str] | None = None) -> tuple[str | None, str]:
+                        avoid_frames: list[str] | None = None, chapter: str | None = None) -> tuple[str | None, str]:
     """(넘어가는 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'stub' | 'miss:<사유>').
     avoid_frames — (P26-10 6) 5점 척도에서 호출자가 넘기는 '이미 다 쓴 넘김말 틀'(frames_to_avoid — 꺼져 있으면 None). None 이 아니면 5점 척도의 검사
       (기준 낱말 · 점검 상태를 드러낸 말 · 깨진 끝맺음 · 다 쓴 틀)도 건다.
@@ -330,7 +330,7 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
         # (2026-12-14 P28-1) 5점 척도 — 넘어가는 턴은 [마지막 답을 받는 말] + [방금 이야기를 맺고 건너가는 말] + 사전 질문(coach_s5). 아래의 5점 척도 갈래는 더 지나지 않는다.
         from diag_project.services import coach_s5 as _c5
         return await _c5.render_bridge(llm, case=case, next_q=next_q, persona_name=persona_name, coach_said=coach_said, sub_names=sub_names,
-                                       trace=trace, meta=meta, q_lead=q_lead)
+                                       trace=trace, meta=meta, q_lead=q_lead, chapter=chapter, n_bridge=len(prior_leads or []))
     leader_texts = [t for r, t in case if r == "user"]
     leader_last = leader_texts[-1] if leader_texts else ""
     prior_recv = C.prior_recvs(coach_said)
