@@ -4,6 +4,7 @@ import uuid
 import json
 import logging
 from diag_project.services.participant_auth import Caller, get_caller, assert_can_access_participant, assert_can_access_session  # (2026-10-29 보안) 참여자 API 소유자 확인
+from diag_project.services.case_match import late_owner_note
 from diag_project.services.episode_context import build_episode_index   # (2026-11-06 P6) 사례 단위 게이트 입력
 from datetime import datetime
 from typing import List, Dict, Any, Optional
@@ -72,7 +73,7 @@ def resolve_completion_status(completed_count: int) -> str:
 
 
 def _build_chapter_transcripts(
-    messages: list, events: list
+    messages: list, events: list, episodes: list | None = None
 ) -> Dict[str, str]:
     """역량(챕터)별로 대화·사건을 결정론적으로 분리 (Map-Reduce 의 Map 입력).
 
@@ -110,6 +111,7 @@ def _build_chapter_transcripts(
         body = "\n".join(lines)
         if ev_lines:
             body += "\n\n[수집된 핵심 사건]\n" + "\n".join(ev_lines)
+        body += late_owner_note(episodes, key)      # (P29-2 A-3) 늦게 떠올린 답으로 연 사례가 있을 때만 한 덩어리 붙는다
         transcripts[key] = body.strip() or "이 영역에 대한 대화 기록이 없습니다."
     return transcripts
 
@@ -128,6 +130,7 @@ async def load_analysis_inputs(db: AsyncSession, session) -> Dict[str, Any]:
         select(Event).where(Event.session_id == sid)
         .order_by(Event.sequence_num.asc()))).scalars().all()
     store = session.self_assessment_data or {}
+    episodes = build_episode_index(messages, events, store)
     return {
         # chapter: A-2 — 대역량별 '전체 로그'를 그 챕터 끝까지로 자르는 데 쓴다.
         #   instruction: G — 챕터 앵커 전달 판정(COMPETENCY_ALIGN 포함).
@@ -137,7 +140,7 @@ async def load_analysis_inputs(db: AsyncSession, session) -> Dict[str, Any]:
                     for m in messages],
         # Map-Reduce: 역량별로 대화·사건을 결정론적으로 분리해 주입.
         #  - 통짜 컨텍스트 주입(절단/날조) 방지, 라포 사담(chapter=None) 제외.
-        "chapter_transcripts": _build_chapter_transcripts(messages, events),
+        "chapter_transcripts": _build_chapter_transcripts(messages, events, episodes),
         # 🔒 T1/T2: asked 원장을 영속 store(대화 제어와 동일 소스)에서 읽는다.
         "asked_subs": _build_asked_subcompetencies(store),
         # 2026-09-17: 온보딩 담당 업무 맥락(참고 플래그용, 점수 무관)
@@ -147,7 +150,7 @@ async def load_analysis_inputs(db: AsyncSession, session) -> Dict[str, Any]:
         #   coverage[챕터] = bei_engine.coverage_summary(covered·sweep_asked·unconfirmed·not_explored·사례 수·리더 턴·예산)
         "store_meta": _build_store_meta(store),
         # (2026-11-06 P6) 사례 색인 — Event 1건 = 사례 1건, 그 구간의 리더 발화(event_id 태깅). 게이트가 인용 대신 사례 전체를 본다.
-        "episodes": build_episode_index(messages, events, store),
+        "episodes": episodes,
     }
 
 

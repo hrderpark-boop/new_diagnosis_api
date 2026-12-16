@@ -141,10 +141,21 @@ class Leader:
             # (2026-12-14 P28-1) 프로필 no_case_first {하위역량: n} — 그 하위역량의 여는 질문부터 n번은 없다고 답하고, 그다음 물음에 사례를 꺼낸다
             #   (사례가 없다는 답에 코치가 세 번까지 묻는지 확인용. 없는 프로필의 답은 바뀌지 않는다)
             self._nf_sub = None
+            # (2026-12-16 P29-2 D) 프로필 late_recall [하위역량] — no_case_first 로 세 번 없다고 한 뒤, 바로 다음 여는 질문에 "아 맞다."로 앞 질문의 사례를 말한다(없는 프로필의 답은 바뀌지 않는다)
+            _lr = getattr(self, "_late_sub", None)
+            self._late_sub = None
+            if _lr and _lr != target_sub:
+                _ep_l = self.pick_episode(chapter or "", _lr)
+                if _ep_l is not None and _lr in _ep_l.get("subs", []) and _ep_l.get("opening"):
+                    self.start_episode(_ep_l)
+                    self._no_case_open = False
+                    return f"아 맞다. {_ep_l['opening']}"
             _nf = self.p.get("no_case_first") or {}
             if target_sub and target_sub in _nf and target_sub not in getattr(self, "_nf_done", set()):
                 self._nf_done = getattr(self, "_nf_done", set()) | {target_sub}
                 self._nf_sub, self._nf_left, self._nf_chapter = target_sub, int(_nf[target_sub]) - 1, (chapter or "")
+                if target_sub in (self.p.get("late_recall") or []):
+                    self._late_sub = target_sub
                 self.start_episode(None)
                 self._no_case_open = True
                 return self._no_case_reply()

@@ -149,7 +149,7 @@ def test_p291_strong_label_releases_no_case_in_the_same_area(monkeypatch):
     assert _store()["no_case_subs"][ch] == [subs[0]]      # 꺼진 경로는 종전 그대로
 
 
-def _late_route(client, monkeypatch, answers):
+def _late_route(client, monkeypatch, answers, first="아 맞다, ", now_said=""):
     """첫 여는 질문에 세 번 없다고 답한 뒤, 다음 여는 질문에 '아 맞다 …'로 답한다 — (그 턴의 코치 말, 판정 입력들, 사례 원장, 영역, 앞 하위역량, 건너뛴 하위역량)."""
     for k, v in dict(FM_LLM_STUB="1", FM_PREWARM="0", FM_COACH_V2="1", FM_COACH_MODEL="sonnet", FM_SCALE5="1").items():
         monkeypatch.setenv(k, v)
@@ -167,7 +167,7 @@ def _late_route(client, monkeypatch, answers):
         out = await real(llm, **kw)
         if late:
             lates.append(late)
-            out = {**out, "answers": answers, "no_case": answers == "앞 질문"}      # 지금 질문에는 해당하는 일이 없다고 본 판정이어도
+            out = {**out, "answers": answers, "now_said": now_said, "no_case": answers == "앞 질문"}      # 지금 질문에는 해당하는 일이 없다고 본 판정이어도
         return out
 
     async def _render(llm, **kw):
@@ -194,7 +194,7 @@ def _late_route(client, monkeypatch, answers):
             u = "그런 적은 없었어요." if instr == "COMPETENCY_ALIGN" else "딱히 그런 일은 없었던 것 같아요."
         elif prev and instr in ("EPISODE_OPEN", "SWEEP_ANCHOR"):
             skipped = meta.get("target")
-            u = "아 맞다, 작년 봄에 매장이 어떤 곳이 되면 좋을지 그림으로 그려서 직원들에게 하나씩 설명했습니다."
+            u = first + "작년 봄에 매장이 어떤 곳이 되면 좋을지 그림으로 그려서 직원들에게 하나씩 설명했습니다."
         else:
             u = "네, 그렇습니다. 저는 매장 직원 여섯 명을 맡고 있습니다."
         body = client.post("/api/v1/diagnoses/submit_message", json={"session_id": sid, "diagnosis_id": sid, "content": u}, headers=hdr).json()
@@ -207,7 +207,7 @@ def _late_route(client, monkeypatch, answers):
 def test_p291_route_late_answer_reopens_the_closed_sub(client, seed_data, monkeypatch):
     text, lates, renders, store, ch, prev, skipped = _late_route(client, monkeypatch, "앞 질문")
     assert skipped and skipped != prev and len(lates) == 1 and lates[0]["mark"] is True and lates[0]["prev_sub"] == prev and lates[0]["now_sub"] == skipped
-    assert lates[0]["prev_q"].endswith("?")
+    assert lates[0]["prev_q"].endswith("?") and len(lates[0]["prev_qs"]) == 3 and len(set(lates[0]["prev_qs"])) == 3      # (P29-2) 세 단계에서 물은 문안이 모두 판별 입력에 든다
     ep = B.episodes(store, ch)[-1]
     assert ep["opener_sub"] == prev and ep["late_from"] == skipped and ep["status"] == "open", ep
     assert prev not in (store.get("no_case_subs") or {}).get(ch, []) and not any(e.get("said_none") for e in B.episodes(store, ch))
@@ -220,9 +220,16 @@ def test_p291_route_late_answer_reopens_the_closed_sub(client, seed_data, monkey
     assert text.startswith("아, 앞에서 여쭌 일이 떠오르셨군요.")
 
 
-@pytest.mark.parametrize("answers", ["지금 질문", "애매"])
-def test_p291_route_unclear_answer_stays_with_the_current_question(client, seed_data, monkeypatch, answers):
-    _, lates, renders, store, ch, prev, skipped = _late_route(client, monkeypatch, answers)
+def test_p292_route_marked_unclear_answer_goes_to_the_previous_question(client, seed_data, monkeypatch):
+    _, lates, _, store, ch, prev, skipped = _late_route(client, monkeypatch, "애매")
+    ep = B.episodes(store, ch)[-1]
+    assert lates[0]["mark"] is True and ep["opener_sub"] == prev and ep["late_from"] == skipped
+
+
+@pytest.mark.parametrize("answers,first,now_said", [("지금 질문", "", ""), ("애매", "", ""), ("지금 질문", "아 맞다, ", "작년 봄에")])
+def test_p291_route_unclear_answer_stays_with_the_current_question(client, seed_data, monkeypatch, answers, first, now_said):
+    """(P29-2 A-2) 떠올림 표지가 없는 답은 모델이 고른 대로, 표지가 있는 답은 지금 질문의 조건을 채운 말이 답에 있을 때만 지금 질문의 답이다."""
+    _, lates, renders, store, ch, prev, skipped = _late_route(client, monkeypatch, answers, first, now_said)
     ep = B.episodes(store, ch)[-1]
     assert len(lates) == 1 and ep["opener_sub"] == skipped and "late_from" not in ep
     assert prev in store["no_case_subs"][ch] and not any(k.get("late") for k in renders)

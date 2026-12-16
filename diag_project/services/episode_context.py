@@ -117,6 +117,7 @@ def build_episode_index(messages: Iterable[Any], events: Iterable[Any], store: d
         out.append({"id": eid, "chapter": chapter, "kind": kind, "label": f"{_chapter_name(chapter)} {head}".strip(),
                     "leader_texts": leader_texts, "text": text, "mapped": mapped, "opener_sub": _opener(chapter, eid),
                     # (2026-12-02 P22 B-4) 사례 원장의 이름표와 '앞에서 말한 일을 다시 꺼낸 사례'의 원래 사례 이름표(대화 중 판정 — 없으면 None)
+                    **({"late": True} if (_le and _le.get("late_from")) else {}),      # (P29-2 A-3) 앞 질문을 늦게 떠올려 들려준 사례 — opener_sub 가 주인이다
                     "tag": _tag(_le), "repeat_of": (str(_le["repeat_of"]) if (_le and _le.get("repeat_of") is not None) else None)})
     return out
 

@@ -1712,20 +1712,20 @@ async def _submit_message_phase3a(
                 if _v2_on and _cv2.s5_on() and _cv2.sonnet() and int(_ep.get("leader_turns") or 0) == 1 and not _ep.get("final_ask") and not _ep.get("none_n") and not _ep.get("late_from"):
                     _late_prev = _bei.just_closed_none(_store, chapter, _ep)
                 if _late_prev:
-                    from diag_project.services.case_match import late_mark as _lmk_r
+                    from diag_project.services.case_match import late_is_prev as _lip_r, late_mark as _lmk_r
                     _defs_l = {d["name"]: d.get("description") or "" for d in _sub_defs(chapter)}
                     _pa_l, _pb_l = int(_late_prev.get("opened_at") or 0), int(_ep.get("opened_at") or 0)
-                    _prev_turn_l = next(((m.content or "") for m in _ch_msgs_b[_pa_l:_pb_l] if (m.role == MessageRole.MODEL or m.role == "model")), "")
+                    _prev_turns_l = [(m.content or "") for m in _ch_msgs_b[_pa_l:_pb_l] if (m.role == MessageRole.MODEL or m.role == "model")]
                     _last_q_l = lambda t: next((x.strip() for x in reversed(split_sentences((t or "").replace("\n", " "))) if x.strip() and is_question_sentence(x)), "")      # noqa: E731
-                    _prev_q_l = _last_q_l(_prev_turn_l)
-                    _late_in = {"prev_q": _prev_q_l, "prev_sub": _late_prev.get("opener_sub"), "prev_def": _defs_l.get(_late_prev.get("opener_sub"), ""),
+                    _prev_qs_l = [q for q in (_last_q_l(t) for t in _prev_turns_l) if q]      # (P29-2 A-2) 세 단계에서 물은 문안 모두
+                    _late_in = {"prev_q": (_prev_qs_l or [""])[0], "prev_qs": _prev_qs_l, "prev_sub": _late_prev.get("opener_sub"), "prev_def": _defs_l.get(_late_prev.get("opener_sub"), ""),
                                 "now_q": _last_q_l(next((t for r, t in _tr if r == "model"), "")),
-                                "now_sub": _ep.get("opener_sub"), "now_def": _defs_l.get(_ep.get("opener_sub"), ""), "mark": _lmk_r(_bei_user_text)}
+                                "now_sub": _ep.get("opener_sub"), "now_def": _defs_l.get(_ep.get("opener_sub"), ""), "mark": _lmk_r(_bei_user_text), "answer": _bei_user_text}
                 _jd = await _judge_slots(llm, transcript=_tr, prev_slots=_ep.get("slots"), closed_cases=({**_cands_r, **_xc_r} or None),
                                          **({"late": _late_in} if _late_in else {}))
                 if _late_in:
                     _tm["late_judge"] = {"prev": _late_in["prev_sub"], "mark": bool(_late_in["mark"]), "answers": _jd.get("answers")}
-                    if _jd.get("answers") == "앞 질문" and _jd.get("incident") is not False:
+                    if _lip_r(_late_in, _jd):
                         _store, _ep = _bei.reopen_late(_store, chapter, _ep, _late_prev, prev_q=_late_in["prev_q"])
                         _jd = {**_jd, "no_case": False}      # 지금 질문에는 해당하는 일이 없어도, 앞 질문의 일을 들려준 답이다
                         _v2_late["on"] = True
@@ -5120,7 +5120,9 @@ async def _write_episode_event(
 
     labels = ep.get("labels") or []
     strong = [x["sub"] for x in labels if x.get("strength") == "strong"]
-    weak = [x["sub"] for x in labels if x.get("strength") != "strong"]
+    if ep.get("late_from") and ep.get("opener_sub") and ep["opener_sub"] not in strong:
+        strong = [ep["opener_sub"]] + strong      # (P29-2 A-3) 늦게 떠올린 답으로 연 사례 — 매핑이 다른 하위역량을 짚었어도 앞 질문의 하위역량이 주인이다
+    weak = [x["sub"] for x in labels if x.get("strength") != "strong" and x["sub"] not in strong]
     existing = [e for e in (events_all or []) if e.chapter == chapter]
     ev = await create_event(db=db, session_id=session_id, chapter=chapter, sequence_num=len(existing) + 1, commit=False)
     await update_event_star(db=db, event_id=ev.id, situation=_q("context"), action=_q("action"), result=_q("result"), commit=False)

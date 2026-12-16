@@ -2265,6 +2265,11 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                         _p["evidence_cross_dropped"] = len(_cross)
                         logger.info("🧭 교차 챕터 근거 제외 [%s/%s] %d건(자기 챕터 근거 있음)", ckey, _s, len(_cross))
             _eps_g = getattr(self, "_episode_index", None) or []
+            if any(e.get("late") for e in _eps_g):      # (P29-2 A-3) 늦게 떠올린 답으로 연 사례의 주인 하위역량 — 판정기가 근거를 고르지 않았으면 그 사례로 게이트에 올린다
+                from diag_project.services.case_match import fill_owner_evidence
+                _own_f = fill_owner_evidence(parsed, _eps_g, ckey, result.get("_eval_subs"))
+                if _own_f:
+                    logger.info("🧭 늦게 떠올린 사례의 주인 하위역량을 근거 후보로 [%s] %s", ckey, _own_f)
             candidates = {
                 s: {"evidence": p.get("evidence") or [],
                     "claimed_level": (p.get("level") or 1),

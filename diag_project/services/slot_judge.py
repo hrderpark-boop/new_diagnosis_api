@@ -105,11 +105,11 @@ async def judge_slots(llm, *, transcript: list[tuple[str, str]], prev_slots: dic
         + (_same_block if (_cc or late) else "") + "\n"
         f"[직전 판정]\n{prev_lines}\n\n[대화]\n{_transcript_text(transcript)}\n\n"
         "JSON 으로만 답하세요: {\"slots\": {\"context\": {\"status\": \"filled|partial|empty\", \"quote\": \"\"}, ... 6개}, "
-        "\"no_case\": false, \"switched_case\": false, \"incident\": true" + (", \"same_as\": \"\"" if _cc else "") + (", \"answers\": \"애매\"" if late else "") + "}"
+        "\"no_case\": false, \"switched_case\": false, \"incident\": true" + (", \"same_as\": \"\"" if _cc else "") + ((", \"now_only\": \"\", \"now_said\": \"\"" if late.get("mark") else "") + ", \"answers\": \"애매\"" if late else "") + "}"
     )
     try:
         raw = await llm._generate_with_retry(
-            prompt=prompt, max_tokens=700, json_mode=True, json_schema=slot_judge_schema(with_same=bool(_cc), **({"with_late": True} if late else {})),
+            prompt=prompt, max_tokens=700, json_mode=True, json_schema=slot_judge_schema(with_same=bool(_cc), **({"with_late": True, "late_marked": bool(late.get("mark"))} if late else {})),
             thinking_budget=0, call_type="slot_judge", temperature=0.0,
         )
     except Exception as e:  # noqa: BLE001
@@ -120,7 +120,7 @@ async def judge_slots(llm, *, transcript: list[tuple[str, str]], prev_slots: dic
     _inc = out.get("incident")
     _sa = re.sub(r"[()\s]", "", str(out.get("same_as") or ""))
     return {"same_as": (_sa if (_cc and _sa in _cc) else None),
-            **({"answers": str(out.get("answers") or "").strip()} if late else {}),
+            **({"answers": str(out.get("answers") or "").strip(), "now_said": str(out.get("now_said") or "").strip()} if late else {}),
             "slots": {k: (slots.get(k) or {}) for k in SLOT_KEYS},
             "no_case": bool(out.get("no_case")), "switched_case": bool(out.get("switched_case")),
             "incident": (bool(_inc) if isinstance(_inc, bool) else None), "error": not bool(slots),
