@@ -34,40 +34,48 @@ def _sys(persona="Lucas", **kw):
 def test_p283_receive_melted_into_the_question_counts_as_received(monkeypatch):
     _on(monkeypatch)
     kw = dict(case_qs=[], asked=set(), plan="none")
-    assert S.recv_in_question(Q_MELT, A) and S.way_of(Q_MELT) == "나" and S.recv_end(Q_MELT) == "녹임"
+    assert S.recv_in_question(Q_MELT, A) and S.way_of(Q_MELT) == "라" and S.recv_end(Q_MELT) == "바로"
     assert "no_recv" not in S.text_issues("", Q_MELT, leader_texts=[A], **kw)
     assert S.recv_in_question("직접 찾아가셨다니, 그 자리에서 무슨 말부터 꺼내셨습니까?", "그날 바로 직접 찾아갔습니다.")
     # 앞 절이 방금 답을 받지 않은 것 · 가리키는 말뿐인 질문 · 없다는 답 — 받는 말이 없는 턴이다
-    for q, a in ((Q, A), (Q_MELT, "지난주 회식은 취소했습니다."), (Q_MELT, "없습니다."), ("그런 일이 또 생긴다면 어떻게 하시겠습니까?", A)):
+    #   (P29-4 2) 가리키는 말이나 답의 낱말로 이어지는 질문은 받는 말이 없어도 된다
+    assert not S.recv_in_question(Q, A) and "no_recv" not in S.text_issues("", Q, leader_texts=[A], **kw)
+    for q, a in ((Q_MELT, "지난주 회식은 취소했습니다."), (Q_MELT, "없습니다."), ("리더님은 무엇부터 하셨습니까?", A)):
         assert not S.recv_in_question(q, a) and "no_recv" in S.text_issues("", q, leader_texts=[a], **kw), q
     # 만드는 길 — receive 가 비어도 다시 쓰지 않고 그대로 나간다
     llm, meta = _FakeLLM([json.dumps({"ask": "반응", "way": "나", "pick": 0, "receive": "", "question": Q_MELT}, ensure_ascii=False)]), {}
     out = asyncio.run(S.render(llm, mode="mid", chapter="people_management", sub_name="갈등관리", case=CASE, persona_name="Lucas", coach_said=[], trace=[], meta=meta,
                                asked=set(), can_close=False, single_tail=False, prior=None))
-    assert out == (Q_MELT, "llm") and meta["recv"] == 1 and meta["way_seen"] == "나" and len(llm.calls) == 1
+    assert out == (Q_MELT, "llm") and meta["recv"] == 1 and meta["way_seen"] == "라" and len(llm.calls) == 1
     # 회귀 점검의 '받는 말 없는 턴'도 같은 정의를 쓴다
     sys.path.insert(0, str(ROOT / "tools"))
     import regression_check as RC
     m = lambda t, text: {"t": t, "role": "model", "chapter": "people_management", "instr": "EPISODE_PROBE", "content": text, "guard": {"v2": "mid", "total": 1.0}}      # noqa: E731
     u = lambda text: {"role": "user", "chapter": "people_management", "content": text}      # noqa: E731
     c = RC.s5_conditions({"status": "completed", "rows": [u(A), m(1, Q_MELT), u("지난주 회식은 취소했습니다."), m(2, Q_MELT), u(A), m(3, Q)]})
-    assert c["no_recv_n"] == 2 and [x.split()[0] for x in c["no_recv_list"]] == ["t2", "t3"]
+    assert c["no_recv_n"] == 1 and [x.split()[0] for x in c["no_recv_list"]] == ["t2"]
 
 
 def test_p283_endings_are_mixed_in_examples_and_told_in_the_input(monkeypatch):
     _on(monkeypatch)
     for rows in (S._EX_FORMAL, S._EX_POLITE):
         ends = [S.recv_end(f"{r} {q}".strip()) for _, _, r, q in rows]
-        assert ends.count("군요") == 1 and {"네요", "거네요", "셨겠", "녹임"} <= set(ends), ends
+        assert {"군요", "네요", "거네요", "셨겠", "바로"} <= set(ends), ends
+        ways = [S.way_of(f"{r} {q}".strip()) for _, _, r, q in rows]      # (P29-4 2) 되짚기는 여덟 가운데 둘이고 맺는 꼴이 다르다
+        assert ways.count("나") == 2 and ways.count("다") == 2 and ways.count("라") == 2 and len({S.recv_end(f"{r} {q}") for _, w, r, q in rows if w == "나"}) == 2
     for rows in (S._BR_EX_FORMAL, S._BR_EX_POLITE):
-        assert not any(r[2].endswith("군요.") for r in rows)
+        assert sum(r[2].endswith("군요.") for r in rows) <= 1
     assert "맺는 꼴을 섞는다" in _sys() and "맺는 꼴을 섞는다" in S.BRIDGE_SYSTEM
     na = [f"{x} {Q}" for x in ("민원이 잦은 업무부터 앞 창구로 옮기셨군요.", "줄 앞에 안내할 직원을 따로 한 명 세우셨네요.", "번호표 순서를 그날 바로 바꿔 붙이셨군요.")]
     blk = S.ways_block(na)
-    assert "나(~군요), 나(~네요), 나(~군요)" in blk and "나)가 세 번 이어졌다. 이번에는 나) 말고 다른 방식으로 받는다." in blk and "이번에는 다른 꼴로 맺는다." in blk
+    assert "나(~군요), 나(~네요), 나(~군요)" in blk and "이번에는 나)를 쓰지 않고 다)나 라)로 받는다." in blk and blk.count("\n- 번호표 순서를") == 1
     blk = S.ways_block(na[:2])
-    assert "세 번 이어졌다" not in blk and "다른 꼴로 맺는다" not in blk
-    assert "나)가 세 번 이어졌다" in S.bridge_user(CASE, "최근에 일을 맡겨 보신 적이 있습니까?", na, None)      # 넘어가는 턴도 같은 입력
+    assert "세 번 이어졌다" not in blk
+    ack = "네, 그러셨군요. " + Q
+    blk = S.ways_block([na[0], ack, Q])      # 되짚은 뒤 두 턴이 지났다 — 써도 되는 자리, 앞의 꼴과 다르게
+    assert "나)를 써도 되는 자리다. 앞의 되짚기가 '~군요'로 끝났으니 다른 꼴로 맺는다." in blk and "쓰지 않고" not in blk
+    assert "다)가 세 번 이어졌다" in S.ways_block([ack] * 3)
+    assert "이번에는 나)를 쓰지 않고 다)로 받는다." in S.bridge_user(CASE, "최근에 일을 맡겨 보신 적이 있습니까?", na, None)      # 넘어가는 턴도 같은 입력
     # 받는 말의 맺는 꼴로 허용한 '-신 거네요' — 걸리지 않는다. 종전에 걸던 꼴은 그대로 건다
     for x in ("아, 그래서 순서를 바꾸신 거네요.", "창구부터 옮기신 거군요."):
         assert not V.broken_end(x), x

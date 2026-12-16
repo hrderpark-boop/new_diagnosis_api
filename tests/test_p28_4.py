@@ -60,7 +60,7 @@ def test_p284_receive_never_measures_what_the_leader_did(monkeypatch):
     for rows in (S._EX_FORMAL, S._EX_POLITE, S._BR_EX_FORMAL, S._BR_EX_POLITE):
         assert not [x for row in rows for x in S.split_sentences(row[2]) if x.strip() and S.recv_size(x)]
     for rows in (*S.SHORT_ACKS.values(), *S.LACK_ACKS.values()):
-        assert not [a for a in rows if S.recv_size(a)] and all(S._BARE_ACK_RE.match(a) or a.startswith("그럴 수") for a in rows), rows
+        assert not [a for a in rows if S.recv_size(a)] and all(S._BARE_ACK_RE.match(a) or a.startswith("그럴 수") or a == "네." for a in rows), rows
     assert "그 일의 크기를 재지 않는다" in S.RECV_LINES and "그 일의 크기를 재지 않는다" in S.BRIDGE_SYSTEM and "이름씨로 받기" not in S.RECV_LINES + S.BRIDGE_SYSTEM
 
 
@@ -111,10 +111,10 @@ def test_p284_after_then_only_a_named_thing_may_be_asked(monkeypatch):
 def test_p284_hard_answer_is_told_in_the_input_but_not_twice_in_a_row(monkeypatch):
     _on(monkeypatch)
     for a in ("팀원 두 사람이 교재 수정을 누가 해야 하느냐로 부딪힌 일이 있습니다.", "고칠 곳만 표시해서 주니 다 틀렸다는 뜻으로 읽힌다는 말을 들은 적이 있습니다.",
-              "신청자가 모자라 폐강된 일이 있습니다."):
+              "신청자가 모자라 폐강된 일이 있습니다.", "일을 잘하던 팀원이 눈에 띄게 처져 있던 때가 있습니다."):      # (P29-4 4) 처진 팀원을 마주한 일은 다시 넣었다
         assert S.hard_answer(a), a
-    # (P29-1 C-9) 기준을 좁혔다 — 사람·시간이 모자란 것, 일정이 빠듯한 것, 처진 팀원은 표시하지 않는다
-    for a in ("대형 과정 하나를 준비하는데 사람과 장소가 모자랐던 일이 있습니다.", "일을 잘하던 팀원이 눈에 띄게 처져 있던 때가 있습니다.", "일정이 빠듯했습니다.", "회사가 고객 접점 강화를 방침으로 발표했습니다.", "사람과 장소가 모자라서 차질이 생긴 것은 없었습니다.", "담당을 정하고 표를 만들었습니다.", "없습니다."):
+    # (P29-1 C-9) 기준을 좁혔다 — 사람·시간이 모자란 것, 일정이 빠듯한 것은 표시하지 않는다
+    for a in ("대형 과정 하나를 준비하는데 사람과 장소가 모자랐던 일이 있습니다.", "일정이 빠듯했습니다.", "회사가 고객 접점 강화를 방침으로 발표했습니다.", "사람과 장소가 모자라서 차질이 생긴 것은 없었습니다.", "담당을 정하고 표를 만들었습니다.", "없습니다."):
         assert not S.hard_answer(a), a
     hard, emp = "거래처가 납기를 못 지켜서 크게 항의를 받았습니다.", "거래처 앞에서 꽤 난처하셨겠습니다. 그때 무엇부터 하셨습니까?"
     llm = _FakeLLM([_j(way="가", receive="거래처의 항의 앞에서 꽤 난처하셨겠습니다.")])

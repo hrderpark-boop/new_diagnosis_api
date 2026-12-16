@@ -819,9 +819,9 @@ _S5_HYPO_RE = re.compile(r"(?:ㄴ다면|는다면|한다면|된다면|생긴다�
 def s5_conditions(data: dict) -> dict:
     """5점 척도 대화의 조건 값 — 영역 안의 사례 턴(사례 안 턴 · 넘어가는 턴 · 사례 없음 단계)을 글과 기록으로 센다. 모델을 부르지 않는다.
       · 받는 말 없는 턴: 첫 질문 앞에 리더의 답을 받은 문장이 없는 턴(건너가는 말만 있는 턴 포함).
-         (P28-3) 받는 말을 질문의 앞 절에 녹인 턴은 받은 것으로 친다 — 앞 절에 바로 앞 답의 내용 낱말이 있을 때만(coach_s5.recv_in_question). 영역 끝의 '하나만 더' 턴(여러 줄)은 대상이 아니다
+         (P29-4) 받는 말 없이 바로 물은 턴은 방금 답에서 이어지면(가리키는 말 · 답의 낱말) 받은 것으로 친다(coach_s5.carries_on). 영역 끝의 '하나만 더' 턴(여러 줄)은 대상이 아니다
       · 같은 질문 되풀이: 한 이야기(여는 질문 ~ 다음 여는 질문 앞) 안에서 앞서 한 질문과 거의 같은 질문(coach_v2.same_question)
-      · 받는 방식: 나간 글로 본 것(coach_s5.way_of — 공감 문장이 있으면 가, 한 문장 다섯 어절 이하면 다, 그 밖은 나). 영역마다 이어진 최대 횟수
+      · 받는 방식: 나간 글로 본 것(coach_s5.way_of — 공감 문장이 있으면 가, 짧은 호응 한마디면 다, 받는 말 없이 질문이면 라, 그 밖은 나). 영역마다 이어진 최대 횟수
       · 사례 안 다시 쓰기: 사례 안 턴(v2 mid·wrap) 가운데 한 번 다시 쓴 턴의 비율
       · p95: 영역 안 코치 턴 전체(영역 시작·마무리 포함)의 서버 처리 시간(total). 사례 안 턴·넘어가는 턴의 p50·p95 는 참고로 따로 적는다"""
     import regression_table as rt
@@ -839,7 +839,7 @@ def s5_conditions(data: dict) -> dict:
     tag = lambda r: f"t{r.get('t')} [{r.get('instr')}] {(r.get('content') or '')[:110]}"      # noqa: E731
     _prev_u = lambda r: next((x.get("content") or "" for x in reversed(rows[:next(i for i, y in enumerate(rows) if y is r)]) if x.get("role") == "user"), "")      # noqa: E731
     no_recv = [tag(r) for r in scope if not S5.receive_sents(r.get("content"))
-               and not (not V.recv_of(r.get("content")) and S5.recv_in_question((qs_of(r.get("content")) or [""])[0], _prev_u(r)))]
+               and not (not V.recv_of(r.get("content")) and S5.carries_on((qs_of(r.get("content")) or [""])[0], _prev_u(r)))]
     # (P28-4) 가정 질문은 모델이 쓴 사례 안 질문만 본다 — 사전에 정해 둔 여는 질문('…적이 있었다면 어떤 일이었어요?')은 대상이 아니다
     hypo = [tag(r) for r in inner if any(_S5_HYPO_RE.search(q) for q in qs_of(r.get("content")))]
     state = [tag(r) for r in scope if S5._state_talk(r.get("content"))]
@@ -872,7 +872,7 @@ def s5_conditions(data: dict) -> dict:
             n = n + 1 if (i and seq[i - 1][1] == w) else 1
             if n > run_max:
                 run_max, run_at = n, f"{ch} t{t} '{w}' {n}번째"
-    cnt = {k: sum(1 for seq in ways.values() for _, w in seq if w == k) for k in ("가", "나", "다")}
+    cnt = {k: sum(1 for seq in ways.values() for _, w in seq if w == k) for k in ("가", "나", "다", "라")}
     rew = [r for r in inner if (g(r).get("v2_meta") or {}).get("rewrite")]
     br_rew = [r for r in bridge if any(str(d[0]) == "coach_s1_bridge" and str(d[1]).startswith("rewrite") for d in (g(r).get("call_drops") or []) if isinstance(d, (list, tuple)) and len(d) > 1)
               or (g(r).get("s1_meta") or {}).get("rewrite")]
@@ -910,7 +910,7 @@ def s5_report(tag: str, coaches: list[str], files: list[Path], coach_cost: float
     row("참고: 사례 안 턴 수 / 다시 쓴 턴", lambda v: f"{v['inner_n']} / {v['rewrite_n']}")
     row("참고: 넘어가는 턴 수 / 다시 쓴 턴", lambda v: f"{v['bridge_n']} / {v['bridge_rewrite_n']}")
     row("참고: 고정 문장으로 나간 넘어가는 턴(세 번 없다 뒤가 아닌 것)", lambda v: v["fixed_n"])
-    row("참고: 받는 방식 가 · 나 · 다(나간 글 기준)", lambda v: " · ".join(str(v["way_cnt"][k]) for k in ("가", "나", "다")))
+    row("참고: 받는 방식 가 공감 · 나 되짚기 · 다 짧은 호응 · 라 바로 질문(나간 글 기준)", lambda v: " · ".join(str(v["way_cnt"][k]) for k in ("가", "나", "다", "라")))
     row("참고: 한 꼴이 가장 길게 이어진 곳", lambda v: v["way_run_at"] or "-")
     row("참고: 응답 p50 / p95 — 영역 안 전체", lambda v: f"{v['p50_all']} / {v['p95_all']} ({v['area_n']}턴)")
     row("참고: 응답 p50 / p95 — 사례 안 턴", lambda v: f"{v['p50_inner']} / {v['p95_inner']}")

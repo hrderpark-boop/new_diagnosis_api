@@ -3486,8 +3486,9 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
                    coach_said: list[str] | None = None, trace: list | None = None, meta: dict | None = None,
                    asked: tuple[str, ...] | list[str] | set[str] = (), can_close: bool = False, single_tail: bool = False,
                    prior: str | None = None, beyond_n: int | None = None, spread_heard: bool = False,
-                   then_qs: list[str] | None = None, then_area: list[str] | None = None, late: bool = False) -> tuple[str | None, str]:
-    """late — (P29-1 B-4) 리더가 앞에서 없다고 한 질문의 일을 늦게 떠올려 말한 답을 받는 턴(5점 척도에서만 쓴다).
+                   then_qs: list[str] | None = None, then_area: list[str] | None = None, late: bool = False, tail_last: bool = False) -> tuple[str | None, str]:
+    """tail_last — (P29-4 6) 짧은 사례의 두 번째(마지막) 꼬리 질문. 5점 척도에서만 쓴다.
+    late — (P29-1 B-4) 리더가 앞에서 없다고 한 질문의 일을 늦게 떠올려 말한 답을 받는 턴(5점 척도에서만 쓴다).
     then_area — (P26-11 2) 이 영역의 앞선 사례들에서 쓴 '그 뒤' 질문 — '지금' 뼈대를 영역당 두 번까지만 쓰게 한다. 5점 척도에서만 쓴다.
     then_qs — (P26-10) 이 세션의 앞선 사례들에서 쓴 '그 뒤' 열린 질문(호출자가 원장에서 읽어 넘긴다) — 같은 틀을 되풀이하지 않게 한다. 5점 척도에서만 쓴다.
     spread_heard — (P25 A-6) 같은 일에 대해 이 세션의 앞선 대화에서 팀 밖을 이미 묻고 답을 들었다(호출자가 판별해 넘긴다) — 이 턴에서는 묻지 않는다.
@@ -3508,7 +3509,7 @@ async def render_s(llm, *, mode: str, chapter: str, sub_name: str | None, case: 
         from diag_project.services import coach_s5 as _c5
         return await _c5.render(llm, mode=mode, chapter=chapter, sub_name=sub_name, case=case, persona_name=persona_name, coach_said=coach_said,
                                 trace=trace, meta=meta, asked=set(asked or ()), can_close=can_close, single_tail=single_tail, prior=prior,
-                                spread_heard=spread_heard, late=late)
+                                spread_heard=spread_heard, late=late, tail_last=tail_last)
     asked = set(asked or ())
     can_close = bool(can_close) and mode == "mid"
     leader_texts = [t for r, t in case if r == "user"]

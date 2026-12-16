@@ -1242,6 +1242,28 @@ async def _submit_message_phase3a(
         _best_rq2 = min(_raws, key=lambda r: (_aov_rq2(_prev_coach_text or "", r), _aov_rq2(_ch_txt_rq2, r)))
         return _anchor_for_sub(sub, raw=_best_rq2)
 
+    def _tail_again(ep: dict, tr: list) -> bool:
+        """(2026-12-16 P29-4 6) 짧은 사례의 꼬리 질문을 한 번 더 할 것인가 — 5점 척도 · Sonnet 경로에서 리더가 한 일이 아직 나오지 않았을 때만. 영역 턴 예산은 그대로."""
+        if not (_v2_on and _cv2.s5_on() and _cv2.sonnet()) or ep.get("tail2") or int(ep.get("leader_turns") or 0) != 2 or ep.get("repeat_of") is not None:
+            return False
+        if _bei.slots_complete(ep) or _bei.remaining(_store, chapter) - _bei.reserve_turns(_store, chapter, _all_subs_b) < 1:
+            return False      # 첫 꼬리 질문과 같은 여유 조건('하나만 더'는 영역 예산 밖의 한 턴이다)
+        from diag_project.services import coach_s5 as _c5_t
+        return _c5_t.tail_again(ep.get("slots"), [t for r, t in (tr or []) if r == "user"])
+
+    def _final_anchor(sub: str | None) -> str:
+        """(2026-12-16 P29-4 7) '하나만 더'의 질문 — 그 하위역량의 여는 질문 문안(넓힌 문안 · 사전 문안 둘) 가운데 이 영역에서 쓰지 않은 것. 모두 지난 일을 묻는 문안이다."""
+        from diag_project.data.competencies import WIDE_ANCHOR_QUESTIONS_S5 as _wide_f, get_anchor_questions as _gaq_f
+        from diag_project.services.output_guard import anchor_overlap as _aov_f, strip_frame_lead as _sfl_f
+        _k_f = _fsk_b(chapter, sub) if (chapter and sub) else None
+        _rows_f = [x for x in dict.fromkeys(_sfl_f(q) for q in ([_wide_f[_k_f]] if _k_f in _wide_f else []) + (_gaq_f(_k_f) if _k_f else [])) if x]
+        if not _rows_f:
+            return ""
+        _used_f = _chapter_questions()
+        # 이미 낸 문안과 겹친 정도 — 낸 질문 하나와 겹친 낱말 수 / 문안이 스스로와 겹치는 수(1 이면 같은 문안)
+        _near_f = lambda r: max((_aov_f(q, r) for q in _used_f), default=0) / max(1, _aov_f(r, r))      # noqa: E731
+        return _anchor_for_sub(sub, raw=min(_rows_f, key=lambda r: (round(_near_f(r), 2), _rows_f.index(r))))
+
     def _s5_none_text(ep: dict | None, no_case: bool) -> str | None:
         """(2026-12-14 P28-1) 5점 척도 — 여는 질문에 사례가 없다고 답했을 때 더 물을 문안(② 다른 장면의 대체 질문 · ③ 시기를 넓힌 질문). 더 묻지 않을 턴이면 None.
         첫 질문 뒤 두 번까지 더 묻는다(coach_s5.NONE_MAX). 영역 끝의 '하나만 더'·같은 일을 다시 꺼낸 사례·같은 답 되풀이에는 쓰지 않는다."""
@@ -1329,6 +1351,7 @@ async def _submit_message_phase3a(
                 coach_said=[(m.content or "") for m in _ch_msgs_b if (m.role == MessageRole.MODEL or m.role == "model")],
                 persona_name=(state.get("coach_persona") or {}).get("name"), trace=_call_drops, meta=_meta_v2,
                 **({"late": True} if _v2_late["on"] else {}),
+                **({"tail_last": True} if (_single_v2 and ep_v2.get("tail2")) else {}),      # (P29-4 6)
                 asked=_cv2.asked_of(ep_v2), can_close=can_close, single_tail=_single_v2, prior=_prior_v2,      # (P26-11 3) 5점 척도 — 이미 드러난 것도 차례에서 뺀다
                 # (2026-12-01 P19-2) 이 영역에서 팀 밖을 물은 마무리 질문 수 — 확산에서 리더가 한 일을 묻는 줄은 영역당 횟수 안에서만 넣는다
                 beyond_n=sum(1 for _e_v2 in _bei.episodes(session.self_assessment_data or {}, chapter) if _e_v2.get("wrap_beyond")),
@@ -1956,6 +1979,8 @@ async def _submit_message_phase3a(
                     #   12/12 실세션 판정 "없다고 하면 대안이 없다". 이 추가 턴은 영역 예산 밖으로 센다 — 이 답의 리더 턴을 사례·영역 양쪽에서 되돌린다
                     #   (다음 답이 다시 여는 답으로 다뤄진다). 더 물은 횟수는 사례 원장 none_n 에 남는다.
                     _ep["none_n"] = int(_ep.get("none_n") or 0) + 1
+                    #   (2026-12-16 P29-4 1) 없다는 답은 진전 없는 턴으로도 세지 않는다 — p293l: 앞의 두 "없다"가 쌓여 세 번째 질문에 나온 사례가 '사례 없음'으로 닫혔다
+                    _ep["stall"] = 0
                     _ep["leader_turns"] = max(0, int(_ep.get("leader_turns") or 0) - 1)
                     _store = _bei.update_episode(_store, chapter, _ep)
                     _bt_ns = dict(_store.get("bei_turns") or {})
@@ -1989,6 +2014,11 @@ async def _submit_message_phase3a(
                         #   (p17: 여유 턴을 앞쪽 짧은 사례가 먼저 써서 영역의 뒤쪽 하위역량만 얕았다). 일반 사례로 올리지 않는다.
                         if int(_ep.get("leader_turns") or 0) == 1 and _bei.sweep_followup_allowed(_store, chapter, _all_subs_b, _ep):
                             _bei_ep = _ep; instruction_used = "SWEEP_FOLLOWUP"; _tm["bei"] = "short_tail"
+                        elif _tail_again(_ep, _tr):
+                            # (2026-12-16 P29-4 6) 5점 척도 — 꼬리 질문의 답에도 리더가 한 일이 없다: 한 번만 더 묻는다(사례당 둘까지, 예약 밖의 턴이 남았을 때만)
+                            _ep["tail2"] = 1
+                            _store = _bei.update_episode(_store, chapter, _ep)
+                            _bei_ep = _ep; instruction_used = "SWEEP_FOLLOWUP"; _tm["bei"] = "short_tail2"
                         else:
                             _ep["promote_end"] = "short"
                             _then_result_fill(_ep)      # (P26-13 4)
@@ -2669,6 +2699,7 @@ async def _submit_message_phase3a(
                     _s1_text, _how_s1 = await _cs1.render_final_ask(
                         llm, chapter=chapter, sub_name=current_target_sub, convo=_conv_s1, fallback_q=str(_bei_anchor_text), asked_qs=_asked_s1,
                         sub_names=list(state.get("all_subcompetencies") or []), persona_name=_pn_s1, trace=_call_drops, meta=_meta_s1, heard=_heard_s1,
+                        fixed_q=(_final_anchor(current_target_sub) or None) if _cv2.s5_on() else None,      # (P29-4 7)
                         last=not _get_next_chapter(chapter),      # (P25 A-4) 마지막 영역에는 '넘어가기 전에' 문구를 쓰지 않는다
                         # (P26-14 4) 이 영역에서 들은 일의 수 — 적으면 요약 없이 잘 들었다는 말만(5점 척도에서만 쓰인다)
                         n_heard=sum(1 for e in _bei.episodes(session.self_assessment_data or {}, chapter)
@@ -2694,12 +2725,18 @@ async def _submit_message_phase3a(
                                      and getattr(m, "instruction_used", None) in ("EPISODE_OPEN", "SWEEP_ANCHOR")],
                         # (P26-10 6) 넘김말의 같은 틀은 영역당 한 번, 세션 두 번까지 — 이미 다 쓴 틀(꺼져 있으면 None)
                         avoid_frames=_cs1.frames_to_avoid(session.self_assessment_data, chapter, _bei_ep),
+                        # (P29-4 3) 이음말은 영역에 두 번까지 · 잇달아 쓰지 않는다 — 쓴 것은 사례 원장의 link 에 남는다
+                        n_link=sum(1 for e in _bei.episodes(session.self_assessment_data or {}, chapter) if e.get("link")),
+                        prev_link=bool(next((e.get("link") for e in reversed(_bei.episodes(session.self_assessment_data or {}, chapter))
+                                             if _cv2.case_tag(e) != _cv2.case_tag(_bei_ep)), None)),
                         chapter=chapter)      # (P29-1 C-9) 공감의 영역 상한(5점 척도에서만 쓰인다)
                     _tm["s1"] = f"bridge:{_how_s1}"
                     if _s1_text and _meta_s1.get("question"):
                         # (P24-5 2) 이 턴의 질문 문장을 사례에 적어 둔다 — 같은 답 안내 턴이 잇는 말 없이 이 문장만 다시 붙인다
                         from sqlalchemy.orm.attributes import flag_modified as _fm_oq
                         _bei_ep["open_q"] = str(_meta_s1["question"])
+                        if _meta_s1.get("p28") and _meta_s1.get("link"):
+                            _bei_ep["link"] = 1      # (P29-4 3)
                         if _meta_s1.get("frames"):
                             _bei_ep["bridge_frame"] = list(_meta_s1["frames"])      # (P26-10 6) 이 넘김말이 쓴 틀
                         session.self_assessment_data = _bei.update_episode(dict(session.self_assessment_data or {}), chapter, _bei_ep)

@@ -315,8 +315,10 @@ def _bridge_user_base(case, next_q, prior_opens, prior_recv, note, leads, avoid_
 async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, persona_name: str | None, coach_said: list[str] | None = None,
                         prior_opens: list[str] | None = None, sub_names: list[str] | None = None, trace: list | None = None,
                         meta: dict | None = None, prior_leads: list[str] | None = None, q_lead: str | None = None,
-                        avoid_frames: list[str] | None = None, chapter: str | None = None) -> tuple[str | None, str]:
-    """(넘어가는 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'stub' | 'miss:<사유>').
+                        avoid_frames: list[str] | None = None, chapter: str | None = None, n_link: int = 0,
+                        prev_link: bool = False) -> tuple[str | None, str]:
+    """n_link · prev_link — (P29-4 3) 이 영역에서 이미 쓴 이음말의 수 · 바로 앞 넘어가는 턴에 썼는가(5점 척도에서만 쓴다).
+    (넘어가는 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'stub' | 'miss:<사유>').
     avoid_frames — (P26-10 6) 5점 척도에서 호출자가 넘기는 '이미 다 쓴 넘김말 틀'(frames_to_avoid — 꺼져 있으면 None). None 이 아니면 5점 척도의 검사
       (기준 낱말 · 점검 상태를 드러낸 말 · 깨진 끝맺음 · 다 쓴 틀)도 건다.
     q_lead — (P26-9) 여는 질문 앞에 코드가 붙이는 고정 절(다른 일을 청하는 한 절 — Q_LEADS). 모델은 쓰지 않고, 검사에도 넣지 않는다. 없으면 종전과 같다."""
@@ -330,7 +332,7 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
         # (2026-12-14 P28-1) 5점 척도 — 넘어가는 턴은 [마지막 답을 받는 말] + [방금 이야기를 맺고 건너가는 말] + 사전 질문(coach_s5). 아래의 5점 척도 갈래는 더 지나지 않는다.
         from diag_project.services import coach_s5 as _c5
         return await _c5.render_bridge(llm, case=case, next_q=next_q, persona_name=persona_name, coach_said=coach_said, sub_names=sub_names,
-                                       trace=trace, meta=meta, q_lead=q_lead, chapter=chapter, n_bridge=len(prior_leads or []))
+                                       trace=trace, meta=meta, q_lead=q_lead, chapter=chapter, n_link=n_link, prev_link=prev_link)
     leader_texts = [t for r, t in case if r == "user"]
     leader_last = leader_texts[-1] if leader_texts else ""
     prior_recv = C.prior_recvs(coach_said)
@@ -1097,14 +1099,18 @@ def _head_ack(persona_name: str | None, coach_said: list[str] | None, last_answe
 
 async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tuple[str, str]], fallback_q: str, asked_qs: list[str] | None,
                            sub_names: list[str], persona_name: str | None, trace: list | None = None, meta: dict | None = None,
-                           heard: list[tuple[str, str]] | None = None, last: bool = False, n_heard: int | None = None) -> tuple[str, str]:
-    """(영역 마무리 턴, 기록). [잘 들었다는 말] + [공통된 방향 한 문장] + [고정 문구 + 질문]. 떨어진 토막은 고정 문장·사전 질문으로 바꾼다(방향 문장은 뺀다).
+                           heard: list[tuple[str, str]] | None = None, last: bool = False, n_heard: int | None = None,
+                           fixed_q: str | None = None) -> tuple[str, str]:
+    """fixed_q — (P29-4 7) 5점 척도: 질문은 코드가 고른 여는 질문 문안 그대로 쓰고 모델은 방향 문장만 쓴다(p293l: 평소 방식을 물었다).
+    (영역 마무리 턴, 기록). [잘 들었다는 말] + [공통된 방향 한 문장] + [고정 문구 + 질문]. 떨어진 토막은 고정 문장·사전 질문으로 바꾼다(방향 문장은 뺀다).
     (P24-4 2) 질문은 그 하위역량 기준에서 아직 드러나지 않은 행동을 묻는다 — 앞에서 이미 물어 답을 들은 것, 앞 이야기의 같은 대목을 되묻는 꼴은 쓰지 않는다.
     heard = 이 하위역량으로 이미 묻고 답을 들은 대화(있을 때만 입력에 넣는다)."""
     meta = meta if meta is not None else {}
     # (P25 A-4) 첫 문장은 영역 순서로 정해 둔 문장, '하나만 더' 문구는 네 가지를 돌려 쓴다 — 모델은 방향 문장과 질문만 쓴다
-    thanks, direction, q, how = final_thanks(chapter, persona_name), "", (fallback_q or "").strip(), "fallback"
+    thanks, direction, q, how = final_thanks(chapter, persona_name), "", (fixed_q or fallback_q or "").strip(), "fallback"
     skip = _usable(llm)
+    if fixed_q:
+        meta["question"] = "anchor"
     leader_texts = [t for r, t in (convo or []) if r == "user"]
     if not skip and convo:
         system = _system(persona_name)
@@ -1129,6 +1135,11 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
                 + (f"[다시 쓰기] {note}\n\n" if note else "")
                 + '출력: {"direction": "…", "question": "…"}'
             )
+            if fixed_q:
+                user = (f"[이 영역에서 지금까지의 대화]\n{_convo(convo)}\n\n[이번 턴] 영역을 마무리하는 턴. 들은 이야기를 한 문장으로 묶는다.\n"
+                        + _direction_line(n_heard) + "\n"
+                        "(앞에는 이 영역의 이야기를 잘 들었다는 정해진 말이, 뒤에는 정해진 질문이 붙는다 — 둘 다 쓰지 않는다.)\n\n"
+                        + (f"[다시 쓰기] {note}\n\n" if note else "") + '출력: {"direction": "…"}')
             try:
                 o = await _call(llm, system, user, "coach_s1_final")
             except Exception as e:  # noqa: BLE001
@@ -1141,13 +1152,13 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
                 d = ""      # (P26-14 4) 들은 일이 적다 — 요약 없이
             bad = {
                 "direction": _direction_why(d, persona_name, leader_texts) or ("direction_empty" if (not d and C.s5_on() and (n_heard or 0) >= AREA_HEARD_MIN) else None),
-                "question": final_question_why(qq, persona_name, leader_texts, sub_names),
+                "question": None if fixed_q else final_question_why(qq, persona_name, leader_texts, sub_names),
             }
             if not bad["direction"]:
                 direction, meta["direction"] = d, ("llm" if d else "none")
             elif d or bad["direction"] == "direction_empty":
                 tries.append(d)
-            if not bad["question"]:
+            if not bad["question"] and not fixed_q:
                 q, meta["question"] = qq, "llm"
             if not any(bad.values()):
                 how = "llm_retry" if attempt else "llm"

@@ -72,7 +72,7 @@ def test_p282_way_record_matches_the_real_turns():
     # p281 의 실제 턴에는 공감(가)이 한 번도 없었다 — '알겠습니다'·'여쭙겠습니다'·'넘어가겠습니다'·사실을 넘겨짚은 '…모였겠습니다'는 공감이 아니다
     for t in REAL:
         assert S.way_of(t) != "가" and not S.empathy_sents(S.receive_sents(t)), t
-    assert [S.way_of(t) for t in REAL] == [None, None, "나", "다", "다", "나", "나", "다", "다", "다", None]
+    assert [S.way_of(t) for t in REAL] == [None, None, "나", "나", "다", "나", "나", "다", "다", "다", None]      # (P29-4) R_SHORT 는 짧아도 한 일을 다시 말했다 — 되짚기
     # 받는 말로 세는 문장 — 건너가는 말('…잘 들었습니다', '…여쭙겠습니다', '…넘어가겠습니다')은 빠진다
     assert S.receive_sents(R_ACK_BRIDGE) == ["네, 알겠습니다."] and S.receive_sents(R_FIXED) == ["알겠습니다."]
     assert S.receive_sents(R_GUESS_BRIDGE) == ["그 뒤로 두 번 더 부딪혔을 때도 두 분 사이를 직접 듣고 풀어 오셨군요.", "그만큼 일이 리더님께 모였겠습니다."]
@@ -80,7 +80,7 @@ def test_p282_way_record_matches_the_real_turns():
     # 입력 — 공감이 없던 기록에는 '이미 쓴 공감 표현' 칸이 없고, 방식의 차례는 글로 본 실제 기록 그대로다
     blk = S.ways_block(list(REAL))
     assert "공감 표현" not in blk and "가" not in blk.splitlines()[0].split("]", 1)[1].replace("~셨겠", "")
-    assert blk.startswith("[이 영역에서 앞서 쓴 받는 방식 — 오래된 것부터, 맨 끝이 바로 앞 턴] 나, 나(~셨겠), 다, 다, 다\n- 다)가 세 번 이어졌다.")      # 받는 말이 있는 최근 다섯 턴
+    assert blk.startswith("[이 영역에서 앞서 쓴 받는 방식 — 오래된 것부터, 맨 끝이 바로 앞 턴] 나, 나(~셨겠), 다, 다, 다\n") and "- 다)가 세 번 이어졌다." in blk      # 받는 말이 있는 최근 다섯 턴
     assert S.ways_block([R_OPEN, R_ALIGN]) == "" and S.ways_block([]) == "" and S.ways_block(None) == ""
 
 
@@ -98,7 +98,7 @@ def test_p282_only_a_guess_at_the_leaders_feeling_counts_as_empathy():
     b1 = S.ways_block([R_SUM, EMP])
     assert b1.splitlines()[0].endswith("] 나(~군요), 가(~셨겠)") and "[이 영역에서 이미 쓴 공감 표현 — 다시 쓰지 않는다]\n- 하루 만에 자리를 다시 구해야 해서 꽤 다급하셨겠습니다.\n" in b1
     b2 = S.ways_block([EMP, R_SHORT, R_ACK_BRIDGE])
-    assert b2.splitlines()[0].endswith("] 가(~셨겠), 다(~군요), 다") and b2.count("\n- ") == 1 and "여쭙겠습니다" not in b2 and "알겠습니다" not in b2
+    assert b2.splitlines()[0].endswith("] 가(~셨겠), 나(~군요), 다") and "이번에는 나)를 쓰지 않고" in b2 and "여쭙겠습니다" not in b2 and "알겠습니다" not in b2 and "[이 영역에서 이미 되짚은 말 — 같은 내용을 다시 되짚지 않는다]\n- 네, 91%로 목표를 넘기셨군요.\n" in b2
     # 사례 안 턴·넘어가는 턴의 입력에 같은 기록이 들어간다
     u = S.build_user("mid", chapter="people_management", sub_name="갈등관리", case=CASE, coach_said=[R_SUM, EMP])
     assert b1 in u and u.endswith("이제 JSON 으로 씁니다.")
@@ -126,7 +126,7 @@ def test_p282_done_records_the_way_seen_in_the_text(monkeypatch):
 def test_p282_example_copy_targets_only_receive_and_question_sentences():
     # p281 에서 걸렸던 건너가는 말의 흔한 틀 — 걸리지 않는다
     for x in ("이어서 다른 장면을 하나 여쭙겠습니다.", "이어서 또 다른 장면을 여쭙겠습니다.", "이어서 결이 조금 다른 장면을 여쭙겠습니다.", "이어서 다른 이야기를 하나 여쭙겠습니다.",
-              "이번에는 결이 조금 다른 장면을 여쭙고 싶습니다.", "이어서 다른 쪽의 일을 하나 여쭙겠습니다.", "이어서 다른 쪽의 일을 하나 여쭤볼게요.") + S.LINKS["formal"] + S.LINKS["polite"]:
+              "이번에는 결이 조금 다른 장면을 여쭙고 싶습니다.", "이어서 다른 쪽의 일을 하나 여쭙겠습니다.", "이어서 다른 쪽의 일을 하나 여쭤볼게요."):
         assert not S.example_copy(x), x
     # 보기의 받는 말·질문 문장을 그대로 옮긴 것 — 걸린다(사례 안 보기 다섯 · 넘어가는 턴 보기의 받는 말)
     for row in S._EX_FORMAL + S._EX_POLITE:
@@ -134,12 +134,12 @@ def test_p282_example_copy_targets_only_receive_and_question_sentences():
             for sent in S.split_sentences(part):
                 if len(S._squash(sent)) >= S.EXAMPLE_COPY_RUN:
                     assert S.example_copy(sent), sent
-    assert S.example_copy("이제는 교대 때마다 장부부터 펴고 시작하시네요.") and S.example_copy("두 곳의 요구가 한 주에 몰려 마음이 편치 않으셨겠어요.")
+    assert S.example_copy("배차는 벽에 붙인 한 장만 보면 되게 하신 거네요.") and S.example_copy("두 곳의 요구가 한 주에 몰려 마음이 편치 않으셨겠어요.")
     exs = S.example_sentences()
-    assert not any("여쭙" in e or "여쭤" in e for e in exs) and "이제는 교대 때마다 장부부터 펴고 시작하시네요." in exs
+    assert not any("여쭙" in e or "여쭤" in e for e in exs) and "배차는 벽에 붙인 한 장만 보면 되게 하신 거네요." in exs
     # 넘어가는 턴의 토막 검사 — 이음말(bridge)에서는 보기 베낌을 보지 않고 받는 말(closing)에서만 본다
     kw = dict(leader_texts=[t for r, t in CASE if r == "user"], next_q=NQ, sub_names=["권한위임"], persona="Lucas")
-    c_iss, b_iss = S.bridge_piece_issues(S._BR_EX_FORMAL[0][2], S._BR_EX_FORMAL[0][3], **kw)
+    c_iss, b_iss = S.bridge_piece_issues(S._BR_EX_FORMAL[2][2], "이어서 다른 쪽의 일을 하나 여쭙겠습니다.", **kw)
     assert c_iss == ["example_copy"] and b_iss == []
 
 
@@ -287,10 +287,10 @@ def test_p282_route_only_that_reply_still_accepts_the_earlier_story(client, seed
 def test_p282_system_lines_and_examples(monkeypatch):
     _on(monkeypatch)
     sys_f = S.build_system("mid", "Lucas", sub_name="문제해결", can_close=True, single_tail=False, prior=False, then_asked=False)
-    for part in ("답에서 리더가 한 일 하나를 골라 코치의 말로 다시 말한다. 한 문장, 열 어절 안팎이다.", "요약이 아니라 한 대목을 받는 말이다",      # 5
+    for part in ("방금 답에서 처음 나온 것 하나만 골라 코치의 말로 다시 말한다. 한 문장, 열 어절 안팎이다.", "들은 사람이 제 말로 짧게 확인하는 말이다",      # 5
                  "받는 말에서 한 말을 질문에서 다시 풀어 말하지 않는다", "'그때', '그 자리에서', '그 뒤로'처럼 가리키는 말로 잇고",      # 6
-                 "한마디로만 받고 바로 묻는다. 앞에서 쓴 호응과 다른 말로 한다. '네,' 뒤에 답의 내용을 붙이면 그것은 나)다.",      # 7
-                 "일이 크게 틀어졌거나, 사람 사이의 다툼이나 불만을 마주했거나, 압박이나 부당한 요구를 받았거나, 실패한 일", "짐작하는 것은 리더 본인의 마음뿐이다",      # 8
+                 "한두 어절로만 받고 바로 묻는다. 답의 내용은 옮기지 않는다. 앞에서 쓴 호응과 다른 말로 한다. '네,' 뒤에 답의 내용을 붙이면 그것은 나)다.",      # 7
+                 "일이 크게 틀어졌거나, 사람 사이의 다툼이나 불만을 마주했거나, 팀원이 눈에 띄게 처지거나 힘들어하는 것을 마주했거나, 압박이나 부당한 요구를 받았거나, 실패한 일", "짐작하는 것은 리더 본인의 마음뿐이다",      # 8
                  "리더가 무엇을 했을지를 짐작하는 말은 공감이 아니다", "평범한 업무 판단에는 붙이지 않는다. 한 사례에서 한 번만 쓴다.",
                  "한 턴에 한 가지만 묻는다. 두 가지가 떠오르면 아래 순서에서 앞선 것 하나만 묻고", "한 문장 안에 물음 둘을 '-고', '-며'로 잇지 않는다.",      # 9
                  "열린 꼴로 묻는다", "예나 아니오로 답이 끝나는 꼴로 맺지 않는다.",      # 10
@@ -311,12 +311,12 @@ def test_p282_system_lines_and_examples(monkeypatch):
             assert S.way_of(f"{recv} {q}".strip()) == way, (way, recv)
             assert len(sents) in ((1, 2) if way == "가" else (1,) if recv else (0,)) and all(len(x.split()) <= 12 for x in sents), recv
             assert q.count("?") == 1, q
-            assert any(w in q for w in ("어떤", "어떻게", "무엇", "무슨")), q
+            assert any(w in q for w in ("어떤", "어떻게", "무엇", "무슨", "뭐라고")), q
             assert S.text_issues(recv, q, leader_texts=[said], case_qs=[], asked=set(), plan="none") in ([], ["example_copy"]), recv      # 보기 자체는 남긴 검사에 걸리지 않는다
     for rows in (S._BR_EX_FORMAL, S._BR_EX_POLITE):
         for _, _, closing, bridge in rows:
             assert len([x for x in S.split_sentences(bridge) if x.strip()]) == (1 if bridge else 0) and not V.has_question(bridge) and not V.has_question(closing)
-    assert "리더가 한 일이 답에 있으면 그 일을 받는다" in S.BRIDGE_SYSTEM and "그 질문의 내용이나 주제를 미리 말하지 않는다" in S.BRIDGE_SYSTEM
+    assert "그보다 앞의 답으로 돌아가지 않는다" in S.BRIDGE_SYSTEM and "그 질문의 내용이나 주제를 미리 말하지 않는다" in S.BRIDGE_SYSTEM
     assert S.NONE_BRIDGE["formal"] not in S.bridge_system("Lucas") and S.NONE_BRIDGE["polite"] not in S.bridge_system("Ella")      # 고정 문장은 보기에 없다
 
 
@@ -341,7 +341,7 @@ def test_p282_bridge_keeps_the_clean_piece_and_never_falls_to_the_fixed_line(mon
     text, how, meta, llm = _bridge([{"closing": two, "bridge": good_b}, {"closing": two, "bridge": good_b}])
     assert text == f"{good_c} {good_b} {NQ}" and meta["closing_kept"] == "part"
     # 두 번 다 통째로 걸렸다 — 받는 말은 짧은 호응, 이음말은 정해진 이음말 가운데 가장 오래 쓰지 않은 것. 고정 문장은 쓰지 않는다
-    text, how, meta, llm = _bridge([{"closing": bad_c, "bridge": bad_b}, {"closing": bad_c, "bridge": bad_b}], said=[f"네, 알겠습니다. {S.LINKS['formal'][0]} 질문입니까?"])
+    text, how, meta, llm = _bridge([{"closing": bad_c, "bridge": bad_b}, {"closing": bad_c, "bridge": bad_b}], said=["네, 알겠습니다. 질문입니까?"])
     assert meta["closing_swap"] == "recv_self" and meta["bridge_swap"] == "sub_name" and meta["bridge"] == "" and text.endswith(NQ)      # (P29-1 C-10) 걸린 이음말은 뺀다
     assert V.recv_of(text)[0] in S.SHORT_ACKS["formal"] and S.NONE_BRIDGE["formal"] not in text
     # 한 일이 든 답 뒤의 넘어가는 턴은 어떤 길로도 고정 문장을 내지 않는다
@@ -358,14 +358,11 @@ def test_p282_bridge_keeps_the_clean_piece_and_never_falls_to_the_fixed_line(mon
     assert hp == "fixed:none" and S.NONE_BRIDGE["polite"] in tp and "넘어가겠습니다" not in tp
 
 
-def test_p282_fixed_links_pass_the_bridge_checks_and_rotate():
+def test_p282_fixed_line_passes_the_bridge_checks():
     kw = dict(leader_texts=["x"], next_q=NQ, sub_names=["권한위임"])
     for reg, persona in (("formal", "Lucas"), ("polite", "Ella")):
-        for a in S.LINKS[reg] + (S.NONE_BRIDGE[reg],):
-            assert S._piece_issues(a, "bridge", persona=V.formal_alias(persona), **kw) == [], a
-        assert S.pick_link(reg, []) == S.LINKS[reg][0]
-        assert S.pick_link(reg, [f"네. {S.LINKS[reg][0]} 질문?"]) == S.LINKS[reg][1]
-        assert S.pick_link(reg, [f"네. {S.LINKS[reg][0]} 질문?", f"네. {S.LINKS[reg][1]} 질문?", f"네. {S.LINKS[reg][2]} 질문?"]) == S.LINKS[reg][0]
+        assert S._piece_issues(S.NONE_BRIDGE[reg], "bridge", persona=V.formal_alias(persona), **kw) == []
+    assert not hasattr(S, "LINKS") and not hasattr(S, "pick_link")      # (P29-4 3) 정해 둔 이음말 셋은 없앴다
 
 
 # ── 회귀 점검 조건(5점 척도 실행) — 새 방향에 맞춘 표 ────────────────────────────────────────────────────────────────
@@ -393,7 +390,7 @@ def test_p282_regression_conditions_for_scale5_runs():
             m(5, "EPISODE_PROBE", "지금은 창구 직원들이 주마다 돌아가며 정하고 있군요. 그 자리에서 직원들은 어떤 말을 했습니까?", total=4.0, **mid()), u("답4"),      # 같은 질문 · 나 네 번째
             m(6, "EPISODE_OPEN", "직원들이 돌아가며 순서를 정하는 데까지 이어졌군요. 그러면 다음 이야기로 넘어가겠습니다. 팀원에게 일을 맡겨 보신 일, 최근에 있으셨습니까?",
               total=9.5, s1="bridge:llm_retry", s1_meta={"p28": 1, "rewrite": "ahead"}), u("답5"),      # 나 다섯 번째 · 고정 문장으로 나간 넘어가는 턴
-            m(7, "EPISODE_PROBE", "그런 일이 또 생긴다면 어떻게 하시겠습니까?", total=3.0, **mid()), u("없어요"),      # 받는 말 없음 · 가정 질문
+            m(7, "EPISODE_PROBE", "비슷한 일이 또 생긴다면 어떻게 하시겠습니까?", total=3.0, **mid()), u("없어요"),      # 받는 말 없음 · 가정 질문
             m(8, "NO_CASE_REFRAME", R_NONE3, total=1.0), u("없습니다."),
             m(9, "SWEEP_ANCHOR", "네, 알겠습니다. 그러면 다음 이야기로 넘어가겠습니다. 팀원의 마음을 살펴 먼저 움직이신 일, 최근에 있으셨습니까?",
               total=5.0, s1="bridge:fixed:none", s1_meta={"p28": 1, "no_case_fixed": 1}), u("답6"),
@@ -403,7 +400,7 @@ def test_p282_regression_conditions_for_scale5_runs():
     assert c["completed"] == 1 and c["inner_n"] == 6 and c["rewrite_n"] == 1 and c["rewrite_pct"] == 16.7
     assert c["no_recv_n"] == 1 and c["no_recv_list"][0].startswith("t7 ") and c["hypo_n"] == 1 and c["same_q_n"] == 1 and c["same_q_list"][0].startswith("t5 ")
     assert c["state_n"] == 1 and c["state_list"][0].startswith("t10 ") and c["mark_n"] == 0 and c["broken_n"] == 0
-    assert c["way_run_max"] == 5 and c["way_cnt"] == {"가": 0, "나": 6, "다": 2} and c["way_run_at"].endswith("t6 '나' 5번째")
+    assert c["way_run_max"] == 5 and c["way_cnt"] == {"가": 0, "나": 6, "다": 2, "라": 1} and c["way_run_at"].endswith("t6 '나' 5번째")
     assert c["bridge_n"] == 2 and c["bridge_rewrite_n"] == 1 and c["fixed_n"] == 1 and c["fixed_list"][0].startswith("t6 ")      # 세 번 없다 뒤의 고정 문장(t9)은 세지 않는다
     assert c["area_n"] == 11 and c["p95_all"] == 9.5 and c["p95_inner"] == 4.0 and c["p95_bridge"] == 9.5
     text, ok = RC.s5_report("x", [], [], 0.0, 0.0, False)

@@ -86,8 +86,8 @@ def test_p281_examples_do_not_touch_the_sim_profile_or_the_sample(monkeypatch):
     assert not S.example_copy(" ".join(said)) and S.example_copy(S._EX_FORMAL[1][2]) and not S.example_copy("그럴 수 있습니다.")
     assert not S.example_copy("창구 순서를 바꾸신 이야기는 잘 들었습니다. 이어서 팀원들과 있었던 일을 하나 여쭙겠습니다.")      # 흔한 틀 몇 낱말이 겹치는 것은 세지 않는다
     assert not S.example_copy("이번에는 결이 조금 다른 장면을 여쭙고 싶습니다.")      # (P28-2) 건너가는 말(이음말)은 대상이 아니다 — 보기의 이음말 그대로여도 걸지 않는다
-    assert S.example_copy(S._BR_EX_FORMAL[0][2])      # 넘어가는 턴 보기의 받는 말은 대상
-    assert len({a for a, _, _, _ in S._EX_FORMAL}) == 7 and {w for _, w, _, _ in S._EX_FORMAL} == {"가", "나", "다"}
+    assert S.example_copy(S._BR_EX_FORMAL[2][2])      # 넘어가는 턴 보기의 받는 말은 대상
+    assert len({a for a, _, _, _ in S._EX_FORMAL}) == 8 and {w for _, w, _, _ in S._EX_FORMAL} == {"가", "나", "다", "라"}
 
 
 # ── 사례 안 턴 ───────────────────────────────────────────────────────────────────────────────────────────
@@ -136,7 +136,10 @@ def test_p281_rewrite_once_then_swap_the_receive_not_drop_it(monkeypatch):
     text, how, meta = _render(llm, mode="mid")
     assert V.recv_of(text) and V.recv_of(text)[0] in S.SHORT_ACKS["formal"] and text.endswith(q) and meta["recv_swap"] == "recv_self" and meta["way"] == "다"
     # 받는 말이 비어 왔다 — 한 번 다시 쓰고, 그래도 비면 짧은 호응
-    llm = _FakeLLM([_j("결과", "다", "", q), _j("결과", "다", "", q)])
+    #   (P29-4) 방금 답에서 이어지는 질문이면 받는 말이 없어도 된다 — 이어지지 않는 질문만 다시 쓴다
+    assert _render(_FakeLLM([_j("결과", "라", "", q)]), mode="mid")[:2] == (q, "llm")
+    q = "리더님은 어떤 말을 하셨습니까?"
+    llm = _FakeLLM([_j("결과", "라", "", q), _j("결과", "라", "", q)])
     text, how, meta = _render(llm, mode="mid")
     assert meta["rewrite"] == "no_recv" and V.recv_of(text)[0] in S.SHORT_ACKS["formal"] and text.endswith(q)
     # JSON 이 아닌 답 — 한 번 다시 쓴다
@@ -157,7 +160,7 @@ def test_p281_kept_checks(monkeypatch):
     assert "recv_eval" in S.text_issues("정말 훌륭하게 대처하셨습니다.", ok_q, **kw)
     assert "again" in S.text_issues(ok_r, "다른 부서에서도 그 순서를 쓰고 있습니까?", **kw)
     assert "mark" in S.text_issues(ok_r, ok_q + " [그 뒤]", **kw)
-    assert "example_copy" in S.text_issues("아, 그래서 봉투를 하나하나 만져 보신 거네요.", ok_q, **kw)
+    assert "example_copy" in S.text_issues("마감 일과에 확인하는 순서를 넣으신 거네요.", ok_q, **kw)
     # 없앤 검사 — 긴 질문 · 리더 말과 겹치는 받는 말 · 여러 문장의 받는 말 · 예·아니오 끝맺음은 걸리지 않는다
     long_q = "민원이 잦은 업무를 앞 창구로 옮기기로 하셨을 때 창구 직원들과는 어떤 이야기를 나누셨는지 조금 더 자세히 들려주시겠습니까?"
     two = "민원이 잦은 업무를 앞 창구로 옮기셨군요. 안내 직원도 한 명 세우셨네요."
@@ -189,9 +192,9 @@ def test_p281_bridge_is_receive_plus_closing_words_plus_dictionary_question(monk
     assert text == f"{good['closing']} {nq}" and meta["bridge_swap"] == "sub_name" and S.NONE_BRIDGE["formal"] not in text
     # 사례가 없다고만 한 이야기에서 넘어갈 때 — 모델을 부르지 않는다: 짧은 호응 + 넘어간다는 말 + 다음 질문
     none_case = [("model", "최근에 그런 일이 있으셨습니까?"), ("user", "그런 적은 없었어요."), ("model", "다른 장면은 있으셨습니까?"), ("user", "딱히 없습니다.")]
-    #   (P28-2) 고정 문장은 세 번 물어 세 번 다 없다고 했을 때만. 그에 못 미치면 짧은 호응 + 정해진 이음말
+    #   (P28-2) 고정 문장은 세 번 물어 세 번 다 없다고 했을 때만. 그에 못 미치면 짧은 호응 뒤에 바로 질문(P29-4)
     text, how, meta, llm = _bridge([], case=none_case)
-    assert how == "fixed:none_short" and llm.calls == [] and text == f"네, 알겠습니다. {S.LINKS['formal'][0]} {nq}"
+    assert how == "fixed:none_short" and llm.calls == [] and text == f"네, 알겠습니다. {nq}"
     none3 = none_case + [("model", "예전 일 가운데에서라도 떠오르시면 들려주시겠습니까?"), ("user", "없습니다.")]
     text, how, meta, llm = _bridge([], case=none3)
     assert how == "fixed:none" and llm.calls == [] and text == f"네, 알겠습니다. 그러면 다음 이야기로 넘어가겠습니다. {nq}"
@@ -307,7 +310,7 @@ def test_p281_route_story_after_two_nones_opens_the_case(client, seed_data, monk
     said, ep, turns, after, store, chapter, target = _run_route(client, monkeypatch, 2)
     assert len(said) == 3 and after == "NO_CASE_REFRAME" and "최근 일이 아니어도 좋습니다" in said[2]
     # 세 번째 물음에 사례를 꺼냈다 — 그 답이 여는 답으로 다뤄진다(사례는 열린 채, 리더 턴 1)
-    assert ep.get("none_n") == 2 and ep.get("status") != "no_case" and int(ep.get("leader_turns") or 0) == 1 and turns == 1, ep
+    assert ep.get("none_n") == 2 and ep.get("status") != "no_case" and int(ep.get("leader_turns") or 0) == 1 and turns == 1 and int(ep.get("stall") or 0) <= 1, ep
 
 
 def test_p281_off_does_not_ask_again(client, seed_data, monkeypatch):

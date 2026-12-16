@@ -306,26 +306,28 @@ def test_p291_empathy_only_for_real_trouble_and_within_the_limit(monkeypatch):
         assert len(emp) == 2 and not any("으니" in x for x in emp) and len(V.split_sentences(emp[0])) != len(V.split_sentences(emp[1]))
 
 
-def test_p291_every_other_crossing_goes_without_a_link(monkeypatch):
+def test_p291_crossing_link_only_where_allowed(monkeypatch):
+    """(P29-4 3) 이음말은 써도 되는 자리(영역에 두 번까지 · 잇달아 쓰지 않음 · 질문 앞 절이 없음)에서만, 쓸지는 모델이 정한다."""
     _on(monkeypatch)
     nq = "최근에 일을 맡겨 보신 적이 있습니까?"
-    rep = json.dumps({"closing": "안내 직원을 따로 세우셨네요.", "bridge": "그 안내 이야기에 이어 하나 더 여쭙겠습니다."}, ensure_ascii=False)
+    link = "사람 이야기는 이쯤 듣고 자리를 옮겨 보겠습니다."
 
-    def _b(n, q_lead=None, case=None):
-        llm, meta = _FakeLLM([rep]), {}
+    def _b(q_lead=None, case=None, bridge=link, **kw):
+        llm, meta = _FakeLLM([json.dumps({"closing": "그러셨군요.", "bridge": bridge}, ensure_ascii=False)]), {}
         out = asyncio.run(C1.render_bridge(llm, case=case or [("model", "질문입니까?"), ("user", "안내 직원을 한 명 세웠습니다.")], next_q=nq, persona_name="Lucas", coach_said=[],
-                                           sub_names=["권한위임"], meta=meta, prior_leads=["x"] * n, avoid_frames=[], q_lead=q_lead, chapter="people_management"))
+                                           sub_names=["권한위임"], meta=meta, prior_leads=["x"], avoid_frames=[], q_lead=q_lead, chapter="people_management", **kw))
         return out[0], llm, meta
-    got = [_b(n) for n in range(6)]
-    assert [m["link"] for _, _, m in got] == [0, 1, 0, 1, 0, 1]
-    assert got[0][0] == f"안내 직원을 따로 세우셨네요. {nq}" and S.NO_LINK_BLOCK in got[0][1].calls[0]["prompt"]
-    assert got[1][0] == f"안내 직원을 따로 세우셨네요. 그 안내 이야기에 이어 하나 더 여쭙겠습니다. {nq}" and S.NO_LINK_BLOCK not in got[1][1].calls[0]["prompt"]
-    assert "여쭙겠습니다" not in _b(1, q_lead=C1.Q_LEADS[0])[0]      # 질문 앞에 절이 붙는 턴에는 쓰지 않는다
+    t, llm, m = _b()
+    assert t == f"그러셨군요. {link} {nq}" and m["link"] == 1 and S.LINK_BLOCK in llm.calls[0]["prompt"]
+    t, llm, m = _b(bridge="")
+    assert t == f"그러셨군요. {nq}" and m["link"] == 0 and m["link_ok"] == 1
+    for kw in ({"n_link": S.LINK_MAX}, {"n_link": 1, "prev_link": True}, {"q_lead": C1.Q_LEADS[0]}):
+        t, llm, m = _b(**kw)
+        assert link not in t and m["link"] == 0 and m["link_ok"] == 0 and S.NO_LINK_BLOCK in llm.calls[0]["prompt"], kw
     none = [("model", "질문입니까?"), ("user", "그런 적은 없었습니다.")]
-    assert _b(0, case=none)[0] == f"네, 알겠습니다. {nq}" and S.LINKS["formal"][0] in _b(1, case=none)[0]
-    for p in ("Lucas", "Ella"):
-        ex = S.bridge_system(p).split("[보기")[1]
-        assert "다른 장면" not in ex and "조금 다른" not in ex
+    assert _b(case=none)[0] == f"네, 알겠습니다. {nq}"
+    for rows in (S._BR_EX_FORMAL, S._BR_EX_POLITE):
+        assert not any(r[3] for r in rows)      # 보기에 이음말을 넣지 않는다 — 틀이 그대로 나왔다
 
 
 def test_p291_second_ask_after_or_is_cut():
