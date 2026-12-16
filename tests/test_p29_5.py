@@ -150,7 +150,7 @@ def test_p295_second_tail_when_the_leader_did_nothing_yet():
     # 낱말이 한 일로 잡아도 칸 판정이 비워 두었으면 한 번 더 묻고, 칸 판정이 한 일을 잡았으면 묻지 않는다
     did = "노선을 낮 시간으로 바꿔 줬습니다."
     assert S.tail_again({"action": {"status": "empty", "quote": ""}}, [HEARD, did]) and not S.tail_again({"action": {"status": "filled", "quote": did}}, [HEARD, "힘들다고 했습니다."])
-    assert "달리 해 본 것이 있었는지를 지난 일로 묻는다" in S.TAIL_LAST_LINE
+    assert "달리 해 본 것이 무엇이었는지를 지난 일로 묻는다" in S.TAIL_LAST_LINE
 
 
 # ── 5. 깨진 꼴 ──────────────────────────────────────────────────────────────────────────────────────────────

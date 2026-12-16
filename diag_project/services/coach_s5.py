@@ -51,7 +51,9 @@
   · '그럴 수 있습니다'는 사례가 없다거나 기억나지 않는다는 답에만(none_or_forgot). 한 일 없이 없다·못했다만 있는 답은 되짚지 않고 짧은 호응으로 받는다(no_deed_answer).
   · 넘어가는 턴에서 방금 답이 한 일을 담은 긴 답이면 짧은 호응 대신 한 줄로 되짚는다. 이 영역에서 쓴 짧은 호응과 횟수를 입력에 준다(acks_block).
   · 두 번째 꼬리 질문: 주어 없이 이어진 상태를 말한 절('같은 과정을 계속 맡았습니다')은 리더가 한 일로 세지 않고, 낱말로 모르면 칸 판정을 본다. 하지 못했다는 답에도 한 번 더 묻는다.
-  · 받는 말에 물음꼴이 섞인 것은 깨진 꼴이다. 물음을 하나로 줄일 때는 지난 일을 묻는 꼴로 맺는다. 보기의 질문은 그 장면의 낱말 없이는 설 수 없게 고쳤다."""
+  · 받는 말에 물음꼴이 섞인 것은 깨진 꼴이다. 물음을 하나로 줄일 때는 지난 일을 묻는 꼴로 맺는다. 보기의 질문은 그 장면의 낱말 없이는 설 수 없게 고쳤다.
+
+(2026-12-16 P29-6) 물음 둘을 하나로 줄일 때 리더가 한 일을 묻는 쪽을 남긴다(asks_deed). 꼬리 질문은 있었는지를 묻지 않고 무엇을·어떻게로 묻는다(_TAIL_OPEN)."""
 from __future__ import annotations
 
 import json
@@ -131,11 +133,13 @@ MORE_LINE = ("- ask 를 '더'로 하는 것은 리더의 답에 이름만 나오
 MID_CLOSE_LINE = "- 상황, 한 일, 반응, 결과, 그 뒤를 모두 들었으면 ask 를 '닫음'으로 하고 receive 와 question 을 비운다.\n"
 # (P29-4 6) 리더가 한 일이 묻기·듣기·알아차리기까지뿐이면 아직 한 일을 듣지 못한 것이다 — 상대의 반응이 아니라 그래서 무엇을 했는지를 묻는다
 _TAIL_HEARD = ("리더가 한 일이 묻고, 듣고, 알아차린 데까지뿐이면 아직 한 일을 듣지 못한 것이다 — 상대의 반응이 아니라 그래서 리더가 무엇을 했는지를 묻는다.")
-TAIL_LINE = ("- 이 일에서는 질문을 한 번만 할 수 있다. 여는 답에 리더가 직접 한 일(한 말)이 없으면 그것을 묻고, 있으면 '그 뒤'를 묻는다. " + _TAIL_HEARD + "\n")
-TAIL_EXEC_LINE = ("- 이 일에서는 질문을 한 번만 할 수 있다. 여는 답에 리더가 직접 한 일(한 말)이 없으면 그것을 묻고, 있으면 그 일이 끝내 어떻게 마무리됐는지를 묻는다. " + _TAIL_HEARD + "\n")
+# (P29-6 2) p295l t24: "그 팀원의 일에서 바꾸신 것이 있었습니까?" — 못 했다는 한마디로 닫혔다
+_TAIL_OPEN = " 무엇을, 어떻게로 묻는 열린 꼴로 맺는다 — 한 것이 있었는지 없었는지를 묻지 않는다."
+TAIL_LINE = ("- 이 일에서는 질문을 한 번만 할 수 있다. 여는 답에 리더가 직접 한 일(한 말)이 없으면 그것을 묻고, 있으면 '그 뒤'를 묻는다. " + _TAIL_HEARD + _TAIL_OPEN + "\n")
+TAIL_EXEC_LINE = ("- 이 일에서는 질문을 한 번만 할 수 있다. 여는 답에 리더가 직접 한 일(한 말)이 없으면 그것을 묻고, 있으면 그 일이 끝내 어떻게 마무리됐는지를 묻는다. " + _TAIL_HEARD + _TAIL_OPEN + "\n")
 TAIL_LAST_LINE = ("- 이 일의 마지막 질문이다. 지금까지의 답에 리더가 직접 한 일이 아직 나오지 않았다. 그 상황을 듣거나 알아차린 다음 리더가 무엇을 했는지(무슨 말을 했는지) 하나만 묻는다. "
                   "앞 질문을 되풀이하지 않고, 방금 답에 나온 사람이나 일에서 이어 묻는다. "
-                  "방금 답이 하지 못했다, 따로 한 것은 없다는 말이면 그것을 다시 묻지 않고, 그 뒤에 그 사람이나 그 일을 두고 달리 해 본 것이 있었는지를 지난 일로 묻는다 — 이때는 '있으셨습니까'로 맺어도 된다.\n")
+                  "방금 답이 하지 못했다, 따로 한 것은 없다는 말이면 그것을 다시 묻지 않고, 그 뒤에 그 사람이나 그 일을 두고 달리 해 본 것이 무엇이었는지를 지난 일로 묻는다." + _TAIL_OPEN + "\n")
 WRAP_LINE = ("- 이 일의 마지막 질문이다. '그 뒤'를 아직 묻지 않았으니 그것을 묻는다. "
              "리더의 답에 이미 '그 뒤'가 들어 있으면 ask 를 '닫음'으로 하고 receive 와 question 을 비운다.\n")
 # (P28-4 2) '그 뒤'를 물은 다음 — 닫는 것이 먼저다. 리더가 이름만 말한 구체적인 것이 있을 때만 그것 하나를 묻는다(named — 코드가 리더의 말인지 확인한다)
@@ -146,7 +150,7 @@ THEN_DONE_LINE = ("- '그 뒤'는 이 일에서 이미 물었다. 이제 이 일
 PRIOR_LINE = ("- 리더가 앞에서 들려준 일을 다시 꺼냈거나, 그 일이 전부라고 했다. 그대로 받아들이고, [앞에서 이미 들은 같은 일]에 나온 그 일에서 아직 듣지 못한 것 하나를 묻는다. "
               "거기서 답한 것은 다시 묻지 않는다. 리더가 말하지 않은 사람이나 부서, 일을 있었다면 하고 조건으로 달아 묻지 않는다.\n")
 PRIOR_CLOSE_LINE = "- 그 일에서 더 들을 것이 없으면 억지로 묻지 않는다 — ask 를 '닫음'으로 하고 receive 와 question 을 비운다.\n"
-TAIL_ONE_LINE = "- 이 일에서는 질문을 한 번만 할 수 있다.\n"      # 앞의 일을 다시 꺼낸 자리 — 무엇을 물을지는 PRIOR_LINE 이 정한다
+TAIL_ONE_LINE = "- 이 일에서는 질문을 한 번만 할 수 있다." + _TAIL_OPEN + "\n"      # 앞의 일을 다시 꺼낸 자리 — 무엇을 물을지는 PRIOR_LINE 이 정한다
 # (P28-3 7) 팀원을 높이는 말('두 분이 해내셨군요')은 허용한다 — 종전 줄(C.S5_HON_LINE)은 팀원에게도 붙이지 말라고 했다
 HON_LINE = ("- 리더가 한 일은 높여 말한다('-시-'). 팀원이나 상대가 한 일은 높여도 되고 높이지 않아도 된다. 방식이나 기준, 표 같은 사물이 주어인 말에는 붙이지 않는다.\n")
 
@@ -154,7 +158,7 @@ OUT_LINES = (
     "\n[출력] JSON 하나만 쓴다. 다른 말을 붙이지 않는다.\n"
     '{"ask": "상황 | 행동 | 반응 | 결과 | 그 뒤 | 더 | 닫음 가운데 이번에 묻는 것", "way": "가 | 나 | 다 | 라", "named": "ask 가 더일 때만 — 리더의 말에서 옮긴 대목", "receive": "받는 말", "question": "질문"}\n'
     "- receive 와 question 은 리더에게 그대로 나가는 말이다. 기호나 번호, 괄호를 넣지 않는다. 물음표는 question 에 하나만 쓴다. receive 는 라)일 때만 빈 문자열로 둔다.\n"
-    "- 다 쓴 다음 question 을 한 번 더 읽는다. 리더가 답할 것이 하나여야 한다. 물음 둘이 이어져 있으면 앞의 것 하나만 남긴다.\n"
+    "- 다 쓴 다음 question 을 한 번 더 읽는다. 리더가 답할 것이 하나여야 한다. 물음 둘이 이어져 있으면 리더가 한 일을 묻는 것만 남기고, 둘 다 아니면 앞의 것만 남긴다.\n"
 )
 
 # 보기 — 본보기 대화(교육 운영)·시뮬 프로필·실제 발화와 겹치지 않는 분야로 지었다(CLAUDE.md: 보기는 그대로 베낀다). 여덟 가지 서로 다른 상황.
@@ -732,8 +736,8 @@ def named_ok(named: str | None, leader_texts: list[str] | None) -> bool:
     return False
 
 
-# ── (P28-4 4) 한 문장에 두 물음 — 뒤의 것을 뗀다 ─────────────────────────────────────────────────────────────────
-_WH_RE = re.compile(r"어떤|어떻게|무엇|무슨|누가|누구|언제|어디|얼마|어느|왜|몇\s")
+# ── (P28-4 4 · P29-6 1) 한 문장에 두 물음 — 리더가 한 일을 묻는 쪽만, 둘 다 아니면 앞의 것만 남긴다 ─────────────────────────────────────────────────────────────────
+_WH_RE = re.compile(r"어떤|어떻게|무엇|(?<![가-힣])뭐|무슨|누가|누구|언제|어디|얼마|어느|왜|몇\s")
 
 
 def _stem_to_question(w: str, formal: bool, now: bool = False) -> str:
@@ -753,13 +757,52 @@ def _stem_to_question(w: str, formal: bool, now: bool = False) -> str:
 _OR_Q_RE = re.compile(r"^(.{6,}?(?:니까|어요|아요|예요|세요|까요|나요|가요|지요|죠))\s*[?,，]\s*아니면\s+\S.*\?$")
 
 
+# (P29-6 1) 물음 하나가 리더가 한 일을 묻는 것인가 — 앞에 깔린 때('…물으셨을 때,')를 떼고 마지막 절의 주어와 풀이말로 본다
+_CLAUSE_LEAD_RE = re.compile(r"(?:때(?:에|에는|는)?|뒤(?:에|에는|로)?|후(?:에|에는)?|다음(?:에|에는)?|동안(?:에)?)[,，]?\s+|[,，]\s*")
+_ASK_END_RE = re.compile(r"\s*(?:들려|말씀해|얘기해|이야기해|알려|설명해)\s*주[가-힣]*[.?\s]*$")      # '…하셨는지 들려주시겠습니까'의 청하는 말
+_Q_LEADER_RE = re.compile(r"리더님(?:은|이|께서|께서는|도)(?=\s)")
+_Q_OTHER_RE = re.compile(r"(?:팀원|직원|구성원|동료|본인|고객|담당자|강사|상대|사람|임원|상사|부서장|조장|반장|친구|분)(?:들|님)?(?:은|는|이|가|도|께서|께서는)(?=\s)")
+_Q_DEED_RE = re.compile(r"셨|십니까|세요|[가-힣]신\s*(?:말|일|것|게|건|행동)|한\s*(?:말|일)(?:은|이)\s")
+_Q_NOT_DEED_RE = re.compile(r"(?:들으|느끼|아|되|(?<!고\s)계|있으|없으|떠오르|어떠|마음이|기분이|생각이|심정이)(?:셨|십|세)[가-힣]*[.?\s]*$")
+_Q_INNER_RE = re.compile(r"(?:이|가)\s(?:\S+\s+){0,4}?\S*[은는던할본한]\s*(?:일|것|말|이야기|얘기|내용|부분|안)(?:은|는|을|를)(?=\s)")      # '팀원들이 해 본 일은 어떻게 파악하셨' — 안긴 절의 주어
+# 앞 물음 없이는 설 수 없는 뒤 물음 — 앞이 무슨 일이었는지를 물었거나, 뒤가 '있다면'으로 앞에 기댄다
+_WHICH_RE = re.compile(r"(?:어떤|무슨)\s*(?:일|건|경우|상황)이(?:었|셨|고)")
+_IF_BACK_RE = re.compile(r"^\S{0,6}다면(?=[\s,，])")
+_TOPIC_RE = re.compile(r"^(.+[은는])\s+(?:무엇|뭐)(?:이었|였)고[,，]?$")
+
+
+def asks_deed(part: str | None) -> bool:
+    t = _ASK_END_RE.sub("", (part or "").strip())
+    last = [x for x in _CLAUSE_LEAD_RE.split(t) if x.strip()][-1:] or [""]
+    x = last[0].strip()
+    ours = max((m.start() for m in _Q_LEADER_RE.finditer(x)), default=-1)
+    theirs = max((m.start() for m in _Q_OTHER_RE.finditer(x)), default=-1)
+    if theirs > ours and not _Q_INNER_RE.search(x[theirs:]):
+        return False
+    return bool(_Q_DEED_RE.search(x)) and not _Q_NOT_DEED_RE.search(x)
+
+
+def _keep_back(front: str, back: str) -> bool:
+    """뒤 물음을 남길 것인가 — 뒤만 리더가 한 일을 묻고, 앞 물음 없이도 설 수 있을 때."""
+    return asks_deed(back) and not asks_deed(front) and not _WHICH_RE.search(front) and not _IF_BACK_RE.search(back.strip())
+
+
+def _back_alone(front: str, back: str) -> str:
+    """뒤 물음만 남길 때 — 무엇을 두고 묻는지가 앞에만 있으면('…보신 부분은 무엇이었고 어떻게 골라 두셨습니까') 그것을 잇고, 두 어절뿐이면('어떻게 하셨습니까?') 주어를 붙인다."""
+    m = _TOPIC_RE.match(front)
+    if m and not re.search(r"[은는을를](?=\s)", back):
+        return f"{m.group(1)} {back}"
+    return back if (len(back.split()) >= 3 or "리더님" in back) else f"그래서 리더님은 {back}"
+
+
 def trim_second(question: str | None, formal: bool) -> str:
-    """질문에 물음이 둘이면 앞의 것 하나만 남긴다 — 남길 수 없으면(뜻이 깨지면) 그대로 둔다."""
+    """질문에 물음이 둘이면 하나만 남긴다 — 리더가 한 일을 묻는 쪽, 둘 다 그렇거나 둘 다 아니면 앞의 것(P29-6 1). 남길 수 없으면(뜻이 깨지면) 그대로 둔다."""
     q = (question or "").strip()
     qs = [x.strip() for x in split_sentences(q) if x.strip()]
     marks = [i for i, x in enumerate(qs) if C.is_question(x)]
     if len(marks) > 1:
-        q = " ".join(qs[: marks[0] + 1])
+        k = next((i for i in marks[1:] if _keep_back(qs[marks[0]], qs[i])), marks[0])
+        q = " ".join(qs[: marks[0]] + [qs[k]])
     m_or = _OR_Q_RE.match(q)
     if m_or:      # (P29-1 C-11) 물음을 맺고 '아니면'으로 다른 물음이나 청을 이은 꼴
         return m_or.group(1).rstrip(" ?,，") + "?"
@@ -771,12 +814,16 @@ def trim_second(question: str | None, formal: bool) -> str:
         aux = toks[i + 1].startswith(("싶", "있", "계", "나서", "나면", "난"))      # '확인하고 있습니까' — 보조 용언 앞의 '-고'는 물음을 잇는 말이 아니다
         if not aux and _WH_RE.search(front) and (_WH_RE.search(back) or tok.endswith((",", "，"))):
             new = _stem_to_question(w, formal, now=bool(re.search(r"지금|요즘|현재", q)))
+            if new and _keep_back(" ".join(toks[:i] + [new]), back):
+                return _keep(_back_alone(front, back), q)
             if new and i >= 1:
                 return _keep(" ".join(toks[:i] + [new]), q)
         # '…있었는지, …하셨는지 들려주시겠습니까' — 안긴 물음 둘을 쉼표로 이은 꼴
         if tok.endswith(("는지,", "은지,", "을지,", "인지,")) and i >= 2:
             j = next((k for k in range(len(toks) - 1, i, -1) if toks[k].rstrip(",，").endswith(("는지", "은지", "을지", "인지"))), None)
             if j is not None and j < len(toks) - 1:
+                if _keep_back(" ".join(toks[: i + 1]).rstrip(",，"), " ".join(toks[i + 1: j + 1])):
+                    return _keep(back, q)
                 return _keep(" ".join(toks[:i] + [w] + toks[j + 1:]), q)
     return q
 

@@ -823,6 +823,7 @@ def s5_conditions(data: dict) -> dict:
       · 같은 질문 되풀이: 한 이야기(여는 질문 ~ 다음 여는 질문 앞) 안에서 앞서 한 질문과 거의 같은 질문(coach_v2.same_question)
          + (P29-5) 같은 영역에서 이미 나간 여는 질문 문안이 다시 나간 턴 — 끝맺음이 달라도 같은 문안이면 잡는다. 영역 끝의 '하나만 더'도 본다(coach_s5.opener_used)
       · 받는 방식: 나간 글로 본 것(coach_s5.way_of — 공감 문장이 있으면 가, 짧은 호응 한마디면 다, 받는 말 없이 질문이면 라, 그 밖은 나). 영역마다 이어진 최대 횟수
+         (P29-6) 없다·기억나지 않는다는 답에 붙은 짧은 호응은 이어진 횟수에서 뺀다(끊지도 세지도 않는다). 꼴별 수에는 그대로 센다
       · 사례 안 다시 쓰기: 사례 안 턴(v2 mid·wrap) 가운데 한 번 다시 쓴 턴의 비율
       · p95: 영역 안 코치 턴 전체(영역 시작·마무리 포함)의 서버 처리 시간(total). 사례 안 턴·넘어가는 턴의 p50·p95 는 참고로 따로 적는다"""
     import regression_table as rt
@@ -873,12 +874,15 @@ def s5_conditions(data: dict) -> dict:
             _seen += _hit
     # 받는 방식의 차례 — 영역마다
     ways: dict[str, list[tuple[int, str]]] = {}
+    run_ways: dict = {}
     for r in scope:
         w = S5.way_of(r.get("content"))
         if w:
             ways.setdefault(r.get("chapter"), []).append((r.get("t"), w))
+            if not (w == "다" and S5.none_or_forgot(_prev_u(r))):      # (P29-6 3) 없다·기억나지 않는다는 답에는 짧은 호응만 쓰게 했다 — 이어진 횟수에 세지 않는다
+                run_ways.setdefault(r.get("chapter"), []).append((r.get("t"), w))
     run_max, run_at = 0, ""
-    for ch, seq in ways.items():
+    for ch, seq in run_ways.items():
         n = 0
         for i, (t, w) in enumerate(seq):
             n = n + 1 if (i and seq[i - 1][1] == w) else 1

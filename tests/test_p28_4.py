@@ -136,7 +136,7 @@ def test_p284_second_question_is_cut_without_a_rewrite(monkeypatch):
     _on(monkeypatch)
     for q, want, formal in (
             ("그 질문에 리더님은 어떻게 답하셨고, 그 뒤 회의는 어떻게 이어졌습니까?", "그 질문에 리더님은 어떻게 답하셨습니까?", True),
-            ("특히 맡아야 한다고 보신 부분은 무엇이었고 어떻게 골라 두셨습니까?", "특히 맡아야 한다고 보신 부분은 무엇이었습니까?", True),
+            ("특히 맡아야 한다고 보신 부분은 무엇이었고 어떻게 골라 두셨습니까?", "특히 맡아야 한다고 보신 부분은 어떻게 골라 두셨습니까?", True),
             ("그 방식은 언제부터 해 오셨고, 따로 남겨 두는 것이 있습니까?", "그 방식은 언제부터 해 오셨습니까?", True),
             ("팀에서 지금은 어떻게 보고 계시고, 그 방식을 얼마나 이어 오셨습니까?", "팀에서 지금은 어떻게 보고 계십니까?", True),
             ("해 본 일은 어떻게 파악하셨고, 그것을 보고 담당을 어떻게 정하셨어요?", "해 본 일은 어떻게 파악하셨어요?", False),
@@ -150,7 +150,7 @@ def test_p284_second_question_is_cut_without_a_rewrite(monkeypatch):
     llm = _FakeLLM([_j(question="그 말에 리더님은 어떻게 답하셨고, 직원들은 어떻게 했습니까?")])
     text, how, meta = _run(llm)
     assert text.endswith("그 말에 리더님은 어떻게 답하셨습니까?") and how == "llm" and len(llm.calls) == 1 and "q_trim" in meta and "rewrite" not in meta
-    assert S.OUT_LINES.rstrip().endswith("앞의 것 하나만 남긴다.")
+    assert S.OUT_LINES.rstrip().endswith("둘 다 아니면 앞의 것만 남긴다.")
 
 
 def test_p284_then_questions_and_short_acks_do_not_repeat(monkeypatch):
