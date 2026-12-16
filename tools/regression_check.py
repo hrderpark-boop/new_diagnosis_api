@@ -839,7 +839,8 @@ def s5_conditions(data: dict) -> dict:
     _prev_u = lambda r: next((x.get("content") or "" for x in reversed(rows[:next(i for i, y in enumerate(rows) if y is r)]) if x.get("role") == "user"), "")      # noqa: E731
     no_recv = [tag(r) for r in scope if not S5.receive_sents(r.get("content"))
                and not (not V.recv_of(r.get("content")) and S5.recv_in_question((qs_of(r.get("content")) or [""])[0], _prev_u(r)))]
-    hypo = [tag(r) for r in scope if any(_S5_HYPO_RE.search(q) for q in qs_of(r.get("content")))]
+    # (P28-4) 가정 질문은 모델이 쓴 사례 안 질문만 본다 — 사전에 정해 둔 여는 질문('…적이 있었다면 어떤 일이었어요?')은 대상이 아니다
+    hypo = [tag(r) for r in inner if any(_S5_HYPO_RE.search(q) for q in qs_of(r.get("content")))]
     state = [tag(r) for r in scope if S5._state_talk(r.get("content"))]
     mark = [tag(r) for r in area if V.mark_leak(r.get("content"), leader_all) or find_instruction_leak(r.get("content"))]
     broken = [tag(r) for r in scope if V.broken_end(r.get("content"))]

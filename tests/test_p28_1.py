@@ -72,10 +72,9 @@ def test_p281_system_has_three_ways_and_no_removed_lines(monkeypatch):
     # 해요체 코치 — 지시문의 꼴도 해요체
     sys_p = S.build_system("mid", "Ella", sub_name="문제해결", can_close=False, single_tail=False, prior=False, then_asked=False)
     assert "'~셨겠어요'" in sys_p and "'~셨겠습니다'" not in sys_p and "난처하셨겠어요" in sys_p
-    # '그 뒤'를 이미 물은 일 — 다시 묻지 않고, 더 물을 것은 차례에서
-    more = S.build_system("mid", "Lucas", sub_name="문제해결", can_close=False, single_tail=False, prior=False, then_asked=True,
-                          items=V.s5_items("문제해결", "none", {"then"}))
-    assert S.THEN_DONE_LINE in more and S.MORE_HEAD in more
+    # '그 뒤'를 이미 물은 일 — 다시 묻지 않고, 닫는 것이 먼저다(P28-4: 차례에서 고르게 하던 줄은 없앴다)
+    more = S.build_system("mid", "Lucas", sub_name="문제해결", can_close=False, single_tail=False, prior=False, then_asked=True)
+    assert S.THEN_DONE_LINE in more and "닫는 것이 먼저" in more
 
 
 def test_p281_examples_do_not_touch_the_sim_profile_or_the_sample(monkeypatch):
@@ -135,11 +134,11 @@ def test_p281_rewrite_once_then_swap_the_receive_not_drop_it(monkeypatch):
     # 다시 써도 받는 말에 남았다 — 떼지 않고 짧은 호응으로 바꾼다(질문만 나가는 턴을 만들지 않는다)
     llm = _FakeLLM([_j("결과", "나", bad, q), _j("결과", "나", bad, q)])
     text, how, meta = _render(llm, mode="mid")
-    assert V.recv_of(text) and V.is_ack(V.recv_of(text)[0]) and text.endswith(q) and meta["recv_swap"] == "recv_self" and meta["way"] == "다"
+    assert V.recv_of(text) and V.recv_of(text)[0] in S.SHORT_ACKS["formal"] and text.endswith(q) and meta["recv_swap"] == "recv_self" and meta["way"] == "다"
     # 받는 말이 비어 왔다 — 한 번 다시 쓰고, 그래도 비면 짧은 호응
     llm = _FakeLLM([_j("결과", "다", "", q), _j("결과", "다", "", q)])
     text, how, meta = _render(llm, mode="mid")
-    assert meta["rewrite"] == "no_recv" and V.is_ack(V.recv_of(text)[0]) and text.endswith(q)
+    assert meta["rewrite"] == "no_recv" and V.recv_of(text)[0] in S.SHORT_ACKS["formal"] and text.endswith(q)
     # JSON 이 아닌 답 — 한 번 다시 쓴다
     llm = _FakeLLM(["그렇군요. 어떻게 됐습니까?", _j("결과", "나", good, q)])
     text, how, meta = _render(llm, mode="mid")

@@ -114,10 +114,10 @@ def test_p2611_ladder_turn_reads_the_aim_from_a_separate_field(monkeypatch):
     assert V.parse_ladder('```json\n' + _j([1], 2, "받는 말.", "질문?") + '\n```', 3) == {"shown": [1], "aim": 2, "receive": "받는 말.", "question": "질문?"}
     assert V.parse_ladder(_j([1, 9, "2"], 7, "", "질문?"), 3) == {"shown": [1, 2], "aim": None, "receive": "", "question": "질문?"}
     assert V.parse_ladder("받는 말. 질문?", 3) is None and V.parse_ladder('{"a": 1}', 3) is None and V.parse_ladder(None, 3) is None
-    # 고른 것·드러난 것은 기록과 원장에만 — 리더에게는 받는 말과 질문만
+    # (2026-12-16 P28-4 2) 차례에서 골라 묻던 길은 없앴다 — '그 뒤'를 물은 다음에는 리더가 이름만 말한 것(named)을 가리키지 못하면 묻지 않고 닫는다
     llm = _FakeLLM([_j([1], 2, "분기마다 고쳐 오게 하고 계시군요.", "그 차례표를 그 회의 말고는 어디에서 또 쓰셨습니까?")])
     text, how, meta = _render(llm, mode="mid", case=THREE_O, asked=["then"], can_close=True)
-    assert how == "llm" and text == "분기마다 고쳐 오게 하고 계시군요. 그 차례표를 그 회의 말고는 어디에서 또 쓰셨습니까?"
+    assert text is None and how == "close" and meta["close_reason"] == "shown:no_named"
     # (2026-12-14 P28-1) 이 아래는 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 대목이라 뺐다 — 새 동작은 tests/test_p28_1.py
 
 

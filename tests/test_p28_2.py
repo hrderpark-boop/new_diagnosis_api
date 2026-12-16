@@ -287,14 +287,14 @@ def test_p282_route_only_that_reply_still_accepts_the_earlier_story(client, seed
 def test_p282_system_lines_and_examples(monkeypatch):
     _on(monkeypatch)
     sys_f = S.build_system("mid", "Lucas", sub_name="문제해결", can_close=True, single_tail=False, prior=False, then_asked=False)
-    for part in ("답에서 한 가지만 골라 코치의 말로 짧게 받는다. 한 문장, 열 어절 안팎이다.", "요약이 아니라 한 대목을 받는 말이다",      # 5
+    for part in ("답에서 리더가 한 일 하나를 골라 코치의 말로 다시 말한다. 한 문장, 열 어절 안팎이다.", "요약이 아니라 한 대목을 받는 말이다",      # 5
                  "받는 말에서 한 말을 질문에서 다시 풀어 말하지 않는다", "'그때', '그 자리에서', '그 뒤로'처럼 가리키는 말로 잇고",      # 6
-                 "한마디로만 받고 바로 묻는다('네, 그러셨군요.' 길이). '네,' 뒤에 답의 내용을 붙이면 그것은 나)다.",      # 7
+                 "한마디로만 받고 바로 묻는다. 앞에서 쓴 호응과 다른 말로 한다. '네,' 뒤에 답의 내용을 붙이면 그것은 나)다.",      # 7
                  "일이 틀어졌거나, 반대나 불만을 마주했거나, 시간에 쫓겼거나, 하기 난처한 말을 해야 했던 답", "짐작하는 것은 리더의 마음이다",      # 8
                  "사실을 넘겨짚는 말은 공감이 아니다", "평범한 답에는 붙이지 않는다. 바로 앞 턴에 가)를 썼으면 이번에는 쓰지 않는다.",
                  "한 턴에 한 가지만 묻는다. 두 가지가 떠오르면 아래 순서에서 앞선 것 하나만 묻고", "한 문장 안에 물음 둘을 '-고', '-며'로 잇지 않는다.",      # 9
                  "열린 꼴로 묻는다", "예나 아니오로 답이 끝나는 꼴로 맺지 않는다.",      # 10
-                 "풀이하거나 잘됐다고 값을 매기는 문장을 덧붙이지 않는다", "한 일만 받는다"):      # 12
+                 "풀이하거나 잘됐다고 값을 매기는 문장을 덧붙이지 않는다", "한 일이 있으면 그 일만 받고, 없으면 짧은 호응만 쓴다"):      # 12
         assert part in sys_f, part
     # p281 의 실제 문장(사용자가 든 금지 예)은 지시문·보기에 넣지 않았다 — 금지 예도 베낀다(CLAUDE.md)
     whole = sys_f + S.bridge_system("Lucas") + S.build_system("mid", "Ella", sub_name="문제해결", can_close=True, single_tail=False, prior=False, then_asked=False) + S.bridge_system("Ella")
@@ -343,7 +343,7 @@ def test_p282_bridge_keeps_the_clean_piece_and_never_falls_to_the_fixed_line(mon
     # 두 번 다 통째로 걸렸다 — 받는 말은 짧은 호응, 이음말은 정해진 이음말 가운데 가장 오래 쓰지 않은 것. 고정 문장은 쓰지 않는다
     text, how, meta, llm = _bridge([{"closing": bad_c, "bridge": bad_b}, {"closing": bad_c, "bridge": bad_b}], said=[f"네, 알겠습니다. {S.LINKS['formal'][0]} 질문입니까?"])
     assert meta["closing_swap"] == "recv_self" and meta["bridge_swap"] == "sub_name" and S.LINKS["formal"][1] in text and text.endswith(NQ)
-    assert V.is_ack(V.recv_of(text)[0]) and S.NONE_BRIDGE["formal"] not in text
+    assert V.recv_of(text)[0] in S.SHORT_ACKS["formal"] and S.NONE_BRIDGE["formal"] not in text
     # 한 일이 든 답 뒤의 넘어가는 턴은 어떤 길로도 고정 문장을 내지 않는다
     for replies in ([{"closing": good_c, "bridge": good_b}], [{"closing": bad_c, "bridge": bad_b}, {"closing": good_c, "bridge": bad_b}], ["JSON 아님", {"closing": "", "bridge": good_b}]):
         text, how, meta, llm = _bridge(replies)
