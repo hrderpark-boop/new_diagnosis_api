@@ -98,7 +98,7 @@ def test_p282_only_a_guess_at_the_leaders_feeling_counts_as_empathy():
     b1 = S.ways_block([R_SUM, EMP])
     assert b1.splitlines()[0].endswith("] 나(~군요), 가(~셨겠)") and "[이 영역에서 이미 쓴 공감 표현 — 다시 쓰지 않는다]\n- 하루 만에 자리를 다시 구해야 해서 꽤 다급하셨겠습니다.\n" in b1
     b2 = S.ways_block([EMP, R_SHORT, R_ACK_BRIDGE])
-    assert b2.splitlines()[0].endswith("] 가(~셨겠), 나(~군요), 다") and "이번에는 나)를 쓰지 않고" in b2 and "여쭙겠습니다" not in b2 and "알겠습니다" not in b2 and "[이 영역에서 이미 되짚은 말 — 같은 내용을 다시 되짚지 않는다]\n- 네, 91%로 목표를 넘기셨군요.\n" in b2
+    assert b2.splitlines()[0].endswith("] 가(~셨겠), 나(~군요), 다") and "이번에는 나)를 쓰지 않고" in b2 and "여쭙겠습니다" not in b2 and "[이 영역에서 이미 쓴 짧은 호응] 알겠습니다(1번)\n" in b2 and "[이 영역에서 이미 되짚은 말 — 같은 내용을 다시 되짚지 않는다]\n- 네, 91%로 목표를 넘기셨군요.\n" in b2
     # 사례 안 턴·넘어가는 턴의 입력에 같은 기록이 들어간다
     u = S.build_user("mid", chapter="people_management", sub_name="갈등관리", case=CASE, coach_said=[R_SUM, EMP])
     assert b1 in u and u.endswith("이제 JSON 으로 씁니다.")
@@ -289,7 +289,7 @@ def test_p282_system_lines_and_examples(monkeypatch):
     sys_f = S.build_system("mid", "Lucas", sub_name="문제해결", can_close=True, single_tail=False, prior=False, then_asked=False)
     for part in ("방금 답에서 처음 나온 것 하나만 골라 코치의 말로 다시 말한다. 한 문장, 열 어절 안팎이다.", "들은 사람이 제 말로 짧게 확인하는 말이다",      # 5
                  "받는 말에서 한 말을 질문에서 다시 풀어 말하지 않는다", "'그때', '그 자리에서', '그 뒤로'처럼 가리키는 말로 잇고",      # 6
-                 "한두 어절로만 받고 바로 묻는다. 답의 내용은 옮기지 않는다. 앞에서 쓴 호응과 다른 말로 한다. '네,' 뒤에 답의 내용을 붙이면 그것은 나)다.",      # 7
+                 "한두 어절로만 받고 바로 묻는다. 답의 내용은 옮기지 않는다. 앞에서 쓴 호응과 다른 말로 한다 — 같은 호응은 한 영역에서 세 번을 넘기지 않는다. '네,' 뒤에 답의 내용을 붙이면 그것은 나)다.",      # 7
                  "일이 크게 틀어졌거나, 사람 사이의 다툼이나 불만을 마주했거나, 팀원이 눈에 띄게 처지거나 힘들어하는 것을 마주했거나, 압박이나 부당한 요구를 받았거나, 실패한 일", "짐작하는 것은 리더 본인의 마음뿐이다",      # 8
                  "리더가 무엇을 했을지를 짐작하는 말은 공감이 아니다", "평범한 업무 판단에는 붙이지 않는다. 한 사례에서 한 번만 쓴다.",
                  "한 턴에 한 가지만 묻는다. 두 가지가 떠오르면 아래 순서에서 앞선 것 하나만 묻고", "한 문장 안에 물음 둘을 '-고', '-며'로 잇지 않는다.",      # 9
@@ -311,7 +311,7 @@ def test_p282_system_lines_and_examples(monkeypatch):
             assert S.way_of(f"{recv} {q}".strip()) == way, (way, recv)
             assert len(sents) in ((1, 2) if way == "가" else (1,) if recv else (0,)) and all(len(x.split()) <= 12 for x in sents), recv
             assert q.count("?") == 1, q
-            assert any(w in q for w in ("어떤", "어떻게", "무엇", "무슨", "뭐라고")), q
+            assert any(w in q for w in ("어떤", "어떻게", "무엇", "무슨", "뭐라고", "누구")), q
             assert S.text_issues(recv, q, leader_texts=[said], case_qs=[], asked=set(), plan="none") in ([], ["example_copy"]), recv      # 보기 자체는 남긴 검사에 걸리지 않는다
     for rows in (S._BR_EX_FORMAL, S._BR_EX_POLITE):
         for _, _, closing, bridge in rows:

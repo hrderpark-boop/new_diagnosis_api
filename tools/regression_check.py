@@ -821,6 +821,7 @@ def s5_conditions(data: dict) -> dict:
       · 받는 말 없는 턴: 첫 질문 앞에 리더의 답을 받은 문장이 없는 턴(건너가는 말만 있는 턴 포함).
          (P29-4) 받는 말 없이 바로 물은 턴은 방금 답에서 이어지면(가리키는 말 · 답의 낱말) 받은 것으로 친다(coach_s5.carries_on). 영역 끝의 '하나만 더' 턴(여러 줄)은 대상이 아니다
       · 같은 질문 되풀이: 한 이야기(여는 질문 ~ 다음 여는 질문 앞) 안에서 앞서 한 질문과 거의 같은 질문(coach_v2.same_question)
+         + (P29-5) 같은 영역에서 이미 나간 여는 질문 문안이 다시 나간 턴 — 끝맺음이 달라도 같은 문안이면 잡는다. 영역 끝의 '하나만 더'도 본다(coach_s5.opener_used)
       · 받는 방식: 나간 글로 본 것(coach_s5.way_of — 공감 문장이 있으면 가, 짧은 호응 한마디면 다, 받는 말 없이 질문이면 라, 그 밖은 나). 영역마다 이어진 최대 횟수
       · 사례 안 다시 쓰기: 사례 안 턴(v2 mid·wrap) 가운데 한 번 다시 쓴 턴의 비율
       · p95: 영역 안 코치 턴 전체(영역 시작·마무리 포함)의 서버 처리 시간(total). 사례 안 턴·넘어가는 턴의 p50·p95 는 참고로 따로 적는다"""
@@ -859,6 +860,17 @@ def s5_conditions(data: dict) -> dict:
             same_q.append(tag(r))
         if q:
             case_qs.append(q)
+    from diag_project.data.competencies import COMPETENCY_FRAMEWORK as _FW
+    for _ch in dict.fromkeys(r.get("chapter") for r in area):
+        _wordings = [w for k in ((_FW.get(_ch) or {}).get("indicators") or {}) for w in S5.opener_rows(k)]
+        _seen: list[str] = []
+        for r in area:
+            if r.get("chapter") != _ch or r.get("instr") not in OPEN_INSTR + ("COMPETENCY_ALIGN", "NO_CASE_REFRAME"):
+                continue
+            _hit = [w for w in _wordings if S5.opener_used(w, qs_of(r.get("content")))]
+            if any(w in _seen for w in _hit) and tag(r) not in same_q:
+                same_q.append(tag(r))
+            _seen += _hit
     # 받는 방식의 차례 — 영역마다
     ways: dict[str, list[tuple[int, str]]] = {}
     for r in scope:

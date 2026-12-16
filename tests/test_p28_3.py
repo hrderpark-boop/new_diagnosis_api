@@ -75,7 +75,8 @@ def test_p283_endings_are_mixed_in_examples_and_told_in_the_input(monkeypatch):
     blk = S.ways_block([na[0], ack, Q])      # 되짚은 뒤 두 턴이 지났다 — 써도 되는 자리, 앞의 꼴과 다르게
     assert "나)를 써도 되는 자리다. 앞의 되짚기가 '~군요'로 끝났으니 다른 꼴로 맺는다." in blk and "쓰지 않고" not in blk
     assert "다)가 세 번 이어졌다" in S.ways_block([ack] * 3)
-    assert "이번에는 나)를 쓰지 않고 다)로 받는다." in S.bridge_user(CASE, "최근에 일을 맡겨 보신 적이 있습니까?", na, None)      # 넘어가는 턴도 같은 입력
+    bu = S.bridge_user(CASE, "최근에 일을 맡겨 보신 적이 있습니까?", na, None)      # 넘어가는 턴도 같은 입력 — (P29-5 3) 받는 방식은 앞 방식이 아니라 그 답의 내용으로 정한다
+    assert "나(~군요), 나(~네요), 나(~군요)" in bu and "이번은 한 이야기를 닫는 자리다." in bu and "이번에는 나)를 쓰지 않고" not in bu
     # 받는 말의 맺는 꼴로 허용한 '-신 거네요' — 걸리지 않는다. 종전에 걸던 꼴은 그대로 건다
     for x in ("아, 그래서 순서를 바꾸신 거네요.", "창구부터 옮기신 거군요."):
         assert not V.broken_end(x), x

@@ -1252,17 +1252,12 @@ async def _submit_message_phase3a(
         return _c5_t.tail_again(ep.get("slots"), [t for r, t in (tr or []) if r == "user"])
 
     def _final_anchor(sub: str | None) -> str:
-        """(2026-12-16 P29-4 7) '하나만 더'의 질문 — 그 하위역량의 여는 질문 문안(넓힌 문안 · 사전 문안 둘) 가운데 이 영역에서 쓰지 않은 것. 모두 지난 일을 묻는 문안이다."""
-        from diag_project.data.competencies import WIDE_ANCHOR_QUESTIONS_S5 as _wide_f, get_anchor_questions as _gaq_f
-        from diag_project.services.output_guard import anchor_overlap as _aov_f, strip_frame_lead as _sfl_f
-        _k_f = _fsk_b(chapter, sub) if (chapter and sub) else None
-        _rows_f = [x for x in dict.fromkeys(_sfl_f(q) for q in ([_wide_f[_k_f]] if _k_f in _wide_f else []) + (_gaq_f(_k_f) if _k_f else [])) if x]
-        if not _rows_f:
-            return ""
+        """(2026-12-16 P29-4 7) '하나만 더'의 질문 — 그 하위역량의 여는 질문 문안(넓힌 문안 · 사전 문안 둘) 가운데 이 영역에서 쓰지 않은 것. 모두 지난 일을 묻는 문안이다.
+        (P29-5 2) 쓰지 않은 문안이 없으면 빈 문자열 — 그 하위역량은 건너뛴다(p294e: 비전의 두 문안을 다 쓴 뒤 첫 질문이 그대로 다시 나갔다)."""
+        from diag_project.services import coach_s5 as _c5_f
         _used_f = _chapter_questions()
-        # 이미 낸 문안과 겹친 정도 — 낸 질문 하나와 겹친 낱말 수 / 문안이 스스로와 겹치는 수(1 이면 같은 문안)
-        _near_f = lambda r: max((_aov_f(q, r) for q in _used_f), default=0) / max(1, _aov_f(r, r))      # noqa: E731
-        return _anchor_for_sub(sub, raw=min(_rows_f, key=lambda r: (round(_near_f(r), 2), _rows_f.index(r))))
+        _row_f = next((r for r in _c5_f.opener_rows(_fsk_b(chapter, sub) if (chapter and sub) else None) if not _c5_f.opener_used(r, _used_f)), "")
+        return _anchor_for_sub(sub, raw=_row_f) if _row_f else ""
 
     def _s5_none_text(ep: dict | None, no_case: bool) -> str | None:
         """(2026-12-14 P28-1) 5점 척도 — 여는 질문에 사례가 없다고 답했을 때 더 물을 문안(② 다른 장면의 대체 질문 · ③ 시기를 넓힌 질문). 더 묻지 않을 턴이면 None.
@@ -1539,7 +1534,9 @@ async def _submit_message_phase3a(
                     _tm["final_ask_skip"] = "budget"
                 # (P26-13 5) 5점 척도 — 강한 근거가 이미 잡힌 하위역량은 고르지 않는다(모두 잡혔으면 묻지 않고 닫는다)
                 # (P26-14 5) 리더가 사례가 없다고 답한 하위역량도 고르지 않는다 — 남는 후보가 없으면 묻지 않고 바로 다음 영역 안내
-                _wk_f = None if _no_room_f else _bei.weakest_sub(_store, chapter, _all_subs_b, skip_strong=_cv2.s5_on(), skip_none=_cv2.s5_on())
+                # (P29-5 2) 쓰지 않은 여는 질문 문안이 남은 하위역량만 — 다 썼으면 다음으로 약한 하위역량을 본다
+                _spent_f = {x for x in _all_subs_b if not _final_anchor(x)} if (_cv2.s5_on() and not _no_room_f) else set()
+                _wk_f = None if _no_room_f else _bei.weakest_sub(_store, chapter, _all_subs_b, skip_strong=_cv2.s5_on(), skip_none=_cv2.s5_on(), skip=_spent_f)
                 if not _no_room_f and not _wk_f and _cv2.s5_on():
                     _tm["final_ask_skip"] = ("all_strong" if _bei.weakest_sub(_store, chapter, _all_subs_b, skip_strong=True) is None else "none_left")
                 if _wk_f:
@@ -2157,7 +2154,9 @@ async def _submit_message_phase3a(
         if instruction_used in ("EPISODE_OPEN", "SWEEP_ANCHOR") and current_target_sub:
             _openers_b = [e.get("opener_sub") for e in _bei.episodes(_store, chapter) if e.get("kind", "episode") == "episode"]
             _bei_anchor_text = _anchor_for_sub(current_target_sub, alt=((instruction_used == "SWEEP_ANCHOR" and current_target_sub in _openers_b)
-                                                                        or bool((_bei_ep or {}).get("final_ask"))))
+                                                                        or bool((_bei_ep or {}).get("final_ask"))
+                                                                        # (P29-5 2) 늦게 떠올린 답 때문에 건너뛴 질문을 다시 물을 때 — 이미 나간 문안 대신 다른 문안
+                                                                        or any(e.get("late_from") == current_target_sub for e in _bei.episodes(_store, chapter))))
             if instruction_used == "EPISODE_OPEN":
                 # (2026-11-11 호출 순서) 여는 문장 렌더(1.2초, 다시 쓰면 2.5초)는 코치 본 호출과 서로 기다릴 이유가 없다 — 본 호출은 닫는 쪽 받기 1문장만 쓰고
                 #   여는 문장의 주제만 알면 된다. 카드에는 사전 앵커(같은 하위역량)를 주고 렌더는 본 호출과 병렬로 돌린 뒤, 본 호출이 끝난 자리에서 합친다.
