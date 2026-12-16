@@ -1020,11 +1020,12 @@ FINAL_Q_OPEN_LINE = ("  · 예·아니오로 답이 끝나는 꼴로 묻지 않�
 # (P26-14 4) 영역 요약(공통된 방향 한 문장) — 리더가 한 일만으로. 없는 것·하지 않은 것·모자란 것을 말하지 않는다. 한 일이 적으면 요약 없이
 _DIRECTION_OLD = ("- direction: 들은 이야기들에 공통으로 흐르는 방향을 한 문장으로. 스무 어절 이하. 사례를 하나씩 다시 늘어놓지 않는다. 값을 매기지 않는다. "
                   "코치 자신의 감각이나 감정을 말하지 않는다.")
-DIRECTION_S5 = ("- direction: 들은 이야기들에서 리더가 실제로 한 일에 공통으로 흐르는 방향을 한 문장으로. 스무 어절 이하. 리더가 한 일만으로 쓴다 — "
+DIRECTION_S5 = ("- direction: 들은 이야기들에서 리더가 실제로 한 일에 공통으로 흐르는 방향을 한 문장으로. 열다섯 어절 안팎으로 짧게 쓰고 스무 어절을 넘기지 않는다. "
+                "한 일을 차례로 다 잇지 않고 한두 가지로 묶는다. 리더가 한 일만으로 쓴다 — "      # (P28-5 5)
                 "없는 것, 하지 않은 것, 모자란 것을 말하지 않고, 정해진 대로 따랐다거나 그때그때였다는 식으로 리더를 낮추어 간추리지 않는다. "
                 "리더가 한 일을 말하는 풀이말은 이어지는 것마다 높여 쓴다('-시-'). 팀원이 한 일은 높여도 되고 높이지 않아도 된다. "      # (P28-3 7)
                 "사례를 하나씩 다시 늘어놓지 않는다. 값을 매기지 않는다. 코치 자신의 감각이나 감정을 말하지 않는다. "
-                "리더가 한 일로 쓸 공통된 방향이 없으면 direction 은 빈 문자열로 둔다.")
+                "공통된 방향이 뚜렷하지 않으면 리더가 한 일 한두 가지만으로 쓴다. 빈칸으로 두지 않는다.")      # (P28-5 5) 들은 일이 둘 이상이면 요약 없이 끝내지 않는다
 DIRECTION_S5_SKIP = "- direction: 빈 문자열로 둔다."
 AREA_HEARD_MIN = 2      # 이 영역에서 들은 일이 이보다 적으면 요약 없이 잘 들었다는 말만
 
@@ -1045,6 +1046,44 @@ def _direction_why(d: str, persona_name: str | None, leader_texts: list[str], la
     if not why and C.s5_on() and C.direction_low(d):
         why = "direction_low"
     return why
+
+
+# (2026-12-16 P28-5 5) 영역 요약이 길이를 넘어 통째로 빠지던 것(p284 조직 t20: 22어절 · 21어절) — 5점 척도에서는 첫 문장만 쓰고, 다시 써도 길면 앞 절을 덜어 줄인다
+DIRECTION_S5_NOTES = {"direction_shape": "direction 이 길었다. 한두 가지만 남겨 열다섯 어절 안팎의 한 문장으로 줄여 쓴다.",
+                      "direction_empty": "direction 이 비어 있었다. 리더가 실제로 한 일 한두 가지로 한 문장을 쓴다."}
+_CLAUSE_RE = re.compile(r"(?<=[고며])[,，]\s+|(?<=[시셨]고)\s+|(?<=시며)\s+|(?<=으며)\s+")
+
+
+def _first_statement(d: str) -> str:
+    """5점 척도 — 두 문장 이상이면 첫 문장만."""
+    ss = _sents(d)
+    return ss[0] if (C.s5_on() and len(ss) > 1 and not is_question(ss[0])) else d
+
+
+def direction_fit(tries: list[str], persona_name: str | None, leader_texts: list[str], last: bool = False) -> str:
+    """걸린 요약에서 앞 절을 덜어 낸 것 가운데 확인을 지나는 가장 긴 것 — 없으면 빈 문자열. 모델을 부르지 않는다(5점 척도에서만 쓴다)."""
+    best = ""
+    for d in reversed([x for x in tries if x]):
+        parts = [p.strip() for p in _CLAUSE_RE.split(_first_statement(d)) if p.strip()]
+        for k in range(1, len(parts)):
+            t = " ".join((p + ",") if (i < len(parts[k:]) - 1 and not p.endswith(",")) else p for i, p in enumerate(parts[k:]))
+            if d.startswith("리더님은 ") and "리더님" not in t:
+                t = "리더님은 " + t
+            if len(t.split()) >= 4 and not _direction_why(t, persona_name, leader_texts, last):
+                if len(t) > len(best):
+                    best = t
+                break
+        if best:
+            break
+    return best
+
+
+def _direction_attempts() -> tuple[int, ...]:
+    return (0, 1, 2) if C.s5_on() else (0, 1)      # 셋째는 두 번 다 걸렸고 덜어 낼 절도 없을 때만(요약 없이 끝나는 영역이 없게)
+
+
+def _direction_note(why: str) -> str:
+    return (DIRECTION_S5_NOTES.get(why, "") if C.s5_on() else "") or NOTES.get(why) or C.RETRY_NOTES.get(why, "") or (C.S5_NOTES.get(why, "") if C.s5_on() else "")
 
 
 def _head_ack(persona_name: str | None, coach_said: list[str] | None, last_answer: str | None, meta: dict, before: str | None = None) -> str:
@@ -1071,8 +1110,10 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
         system = _system(persona_name)
         lv = weak_levels(chapter, sub_name)
         cue = must_ask_cue(chapter, sub_name)
-        note = None
-        for attempt in (0, 1):
+        note, tries = None, []
+        for attempt in _direction_attempts():
+            if attempt == 2 and (direction or not tries or direction_fit(tries, persona_name, leader_texts)):
+                break
             user = (
                 f"[이 영역에서 지금까지의 대화]\n{_convo(convo)}\n\n[이번 턴] 영역을 마무리하는 턴. 두 토막을 쓴다.\n"
                 + _direction_line(n_heard) + "\n"
@@ -1094,16 +1135,18 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
                 logger.warning("coach s1 final ask failed: %s", e)
                 how = "fallback:error"
                 continue
-            d = C.fit_register(C.formal_alias(persona_name), _end_mark(o.get("direction", "")))
+            d = _first_statement(C.fit_register(C.formal_alias(persona_name), _end_mark(o.get("direction", ""))))
             qq = (o.get("question") or "").strip()
             if C.s5_on() and n_heard is not None and n_heard < AREA_HEARD_MIN:
                 d = ""      # (P26-14 4) 들은 일이 적다 — 요약 없이
             bad = {
-                "direction": _direction_why(d, persona_name, leader_texts),
+                "direction": _direction_why(d, persona_name, leader_texts) or ("direction_empty" if (not d and C.s5_on() and (n_heard or 0) >= AREA_HEARD_MIN) else None),
                 "question": final_question_why(qq, persona_name, leader_texts, sub_names),
             }
             if not bad["direction"]:
                 direction, meta["direction"] = d, ("llm" if d else "none")
+            elif d or bad["direction"] == "direction_empty":
+                tries.append(d)
             if not bad["question"]:
                 q, meta["question"] = qq, "llm"
             if not any(bad.values()):
@@ -1112,8 +1155,11 @@ async def render_final_ask(llm, *, chapter: str, sub_name: str, convo: list[tupl
             if trace is not None:
                 trace.append(["coach_s1:final", "/".join(f"{k}:{v}" for k, v in bad.items() if v), f"{d} | {qq}"[:300]])
             how = "fallback:" + "/".join(f"{k}:{v}" for k, v in bad.items() if v)
-            note = " ".join(dict.fromkeys(NOTES.get(x) or C.RETRY_NOTES.get(x, "") or (C.S5_NOTES.get(x, "") if C.s5_on() else "")
-                                          for x in bad.values() if x))      # (P26-13 5) 60자 메모는 5점 척도의 것
+            note = " ".join(dict.fromkeys(_direction_note(x) for x in bad.values() if x))      # (P26-13 5) 60자 메모는 5점 척도의 것
+        if C.s5_on() and not direction and tries:
+            direction = direction_fit(tries, persona_name, leader_texts)
+            if direction:
+                meta["direction"] = "fit"
     elif skip:
         how = skip
     head = " ".join(x for x in (_head_ack(persona_name, [t for r, t in (convo or []) if r == "model"], (leader_texts or [""])[-1], meta, before=thanks),
@@ -1159,8 +1205,10 @@ async def render_area_close(llm, *, convo: list[tuple[str, str]], persona_name: 
         return " ".join(x for x in (_ack_c, thanks) if x), "fixed:few"
     if not skip and convo:
         system = _system(persona_name)
-        note = None
-        for attempt in (0, 1):
+        note, tries = None, []
+        for attempt in _direction_attempts():
+            if attempt == 2 and (direction or not tries or direction_fit(tries, persona_name, leader_texts, last)):
+                break
             user = (
                 f"[이 영역에서 지금까지의 대화]\n{_convo(convo)}\n\n[이번 턴] 영역을 마무리하는 턴. 한 토막을 쓴다.\n"
                 + _direction_line(n_heard)
@@ -1175,18 +1223,24 @@ async def render_area_close(llm, *, convo: list[tuple[str, str]], persona_name: 
                 logger.warning("coach s1 area close failed: %s", e)
                 how = "fallback:error"
                 continue
-            d = C.fit_register(C.formal_alias(persona_name), _end_mark(o.get("direction", "")))
-            bad = {"direction": _direction_why(d, persona_name, leader_texts, last=last)}
+            d = _first_statement(C.fit_register(C.formal_alias(persona_name), _end_mark(o.get("direction", ""))))
+            bad = {"direction": _direction_why(d, persona_name, leader_texts, last=last)
+                   or ("direction_empty" if (not d and C.s5_on() and (n_heard or 0) >= AREA_HEARD_MIN) else None)}
             if not bad["direction"]:
                 direction, meta["direction"] = d, ("llm" if d else "none")
+            else:
+                tries.append(d)
             if not any(bad.values()):
                 how = "llm_retry" if attempt else "llm"
                 break
             if trace is not None:
                 trace.append(["coach_s1:close", "/".join(f"{k}:{v}" for k, v in bad.items() if v), d[:300]])
             how = "fallback:" + "/".join(f"{k}:{v}" for k, v in bad.items() if v)
-            note = " ".join(dict.fromkeys(NOTES.get(x) or C.RETRY_NOTES.get(x, "") or (C.S5_NOTES.get(x, "") if C.s5_on() else "")
-                                          for x in bad.values() if x))
+            note = " ".join(dict.fromkeys(_direction_note(x) for x in bad.values() if x))
+        if C.s5_on() and not direction and tries:
+            direction = direction_fit(tries, persona_name, leader_texts, last)
+            if direction:
+                meta["direction"], how = "fit", "llm_fit"
     elif skip:
         how = skip
     return " ".join(x for x in (_ack_c, thanks, direction) if x), how

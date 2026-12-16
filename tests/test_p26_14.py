@@ -243,7 +243,7 @@ def test_p2614_area_summary_is_only_what_the_leader_did(monkeypatch):
             "정해진 양식을 그대로 따르는 방향이 이어졌습니다.", "본부에서 내려온 대로 전하는 쪽이었습니다."]
     assert all(V.direction_low(x) for x in low) and not any(V.direction_low(x) for x in fine)
     assert C1._direction_line(None) == C1.DIRECTION_S5 and C1._direction_line(2) == C1.DIRECTION_S5 and C1._direction_line(1) == C1.DIRECTION_S5_SKIP
-    assert "리더가 한 일만으로 쓴다" in C1.DIRECTION_S5 and "빈 문자열로 둔다" in C1.DIRECTION_S5 and C1._direction_why("", "Jessica", []) is None
+    assert "리더가 한 일만으로 쓴다" in C1.DIRECTION_S5 and "빈칸으로 두지 않는다" in C1.DIRECTION_S5 and C1._direction_why("", "Jessica", []) is None
     assert C1._direction_why(low[0], "Jessica", []) == "direction_low" and C1._direction_why(fine[0], "Jessica", []) is None
     d = lambda s: json.dumps({"direction": s}, ensure_ascii=False)      # noqa: E731
     # 들은 일이 적다 — 요약 없이 잘 들었다는 말만(모델을 부르지 않는다)
@@ -258,10 +258,10 @@ def test_p2614_area_summary_is_only_what_the_leader_did(monkeypatch):
     llm, meta = _FakeLLM([d(low[0]), d(low[1])]), {}
     text, how = asyncio.run(C1.render_area_close(llm, convo=CONVO, persona_name="Jessica", chapter="performance_management", meta=meta, n_heard=2))
     assert text == C1.final_thanks("performance_management", "Jessica") and not any(x in text for x in ("따르는", "않았"))
-    # 모델이 비워 냈으면 그대로 요약 없이(다시 쓰지 않는다)
-    llm, meta = _FakeLLM([d("")]), {}
+    # (P28-5 5) 들은 일이 둘 이상인데 모델이 비워 냈으면 한 번 더 쓰게 한다 — 요약 없이 끝나는 영역이 없게
+    llm, meta = _FakeLLM([d(""), d(fine[0])]), {}
     text, how = asyncio.run(C1.render_area_close(llm, convo=CONVO, persona_name="Jessica", chapter="performance_management", meta=meta, n_heard=3))
-    assert text == C1.final_thanks("performance_management", "Jessica") and len(llm.calls) == 1 and meta["direction"] == "none"
+    assert text.endswith(fine[0]) and len(llm.calls) == 2 and C1.DIRECTION_S5_NOTES["direction_empty"] in llm.calls[1]["prompt"]
     # 마지막 답이 없다 류 — 받는 말 없이 요약으로 넘어가지 않는다(짧은 한마디가 앞에)
     tail = CONVO + [("model", "네, 알겠습니다. 그 뒤로는 맡긴 일을 어떻게 보고 계십니까?"), ("user", "그 뒤로는 따로 없습니다.")]
     llm, meta = _FakeLLM([d(fine[1])]), {}

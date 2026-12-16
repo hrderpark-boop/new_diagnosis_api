@@ -750,8 +750,29 @@ def strip_instruction_leak(text: str | None) -> tuple[str, int, bool]:
     return re.sub(r"[ \t]{2,}", " ", t).strip(), n, broken
 
 
+# (2026-12-16 P28-5 1) '짚어 주셨네요'는 리더의 답을 평하는 말("핵심을 짚어 주셨네요")을 막으려고 넣은 문구다. 리더가 팀원에게 짚어 준 일을 받은 말
+#   ("고칠 대목을 하나씩 짚어 주셨네요")은 누설이 아니다 — 5점 척도 경로에서만, 짚어 준 자리나 상대가 같은 문장에 있고 답을 평하는 낱말이 없을 때 뺀다.
+_POINTED_RE = re.compile(r"짚어\s?주셨네요")
+_POINTED_DEED_RE = re.compile(r"하나씩|하나하나|대목|한\s*군데|고칠|보완할|[가-힣]+(?:에게|한테|께)\s|앉아서|마주\s*앉|시연|면담|\d*\s*분\s*(?:쯤|동안)|직접")
+_POINTED_PRAISE_RE = re.compile(r"핵심|본질|정확|중요|근거를|뜻을|의미|이유를|까닭을|잘\s*짚")
+
+
+def _drop_pointed_deed(text: str) -> str:
+    if not _POINTED_RE.search(text or ""):
+        return text or ""
+    from diag_project.services.scoring import scale5_on
+    if not scale5_on():
+        return text
+    out = text
+    for x in split_sentences(text):
+        if _POINTED_RE.search(x) and _POINTED_DEED_RE.search(x) and not _POINTED_PRAISE_RE.search(x):
+            out = out.replace(x, _POINTED_RE.sub("짚어 주셨습니다", x), 1)
+    return out
+
+
 def find_state_leak(text: str) -> list[str]:
     """상태 누설('충분히 들었습니다' 류) + (P23-A1) 지시문 조각. 가드·린트·코치 턴 확인이 모두 이 함수를 쓴다."""
+    text = _drop_pointed_deed(text)
     return sorted(set(m.group(0) for m in _STATE_LEAK_RE.finditer(text or ""))) + find_instruction_leak(text)
 
 
@@ -762,7 +783,7 @@ def strip_state_leak(text: str) -> tuple[str, int]:
     sents = split_sentences(text)
     if not sents:
         return text, _n_il
-    hit = [s for s in sents if _STATE_LEAK_RE.search(s)]
+    hit = [s for s in sents if _STATE_LEAK_RE.search(_drop_pointed_deed(s))]
     if not hit:
         return text, _n_il
     if len(hit) == len(sents):

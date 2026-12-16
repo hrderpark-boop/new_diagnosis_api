@@ -812,7 +812,8 @@ S5_LIMITS: tuple[tuple[str, str, float | None, float], ...] = (
 )
 S5_DROPPED = ("a) 되짚는 턴 ≤ 30%", "b) 꼬리 질문 턴 받는 말 0", "8어절 미만 꼬리 질문 ≤ 1", "질문 길이 상한(60자 · 한 문장)")
 S5_SCOPE_INSTR = MAIN_INSTR + ("NO_CASE_REFRAME",)
-_S5_HYPO_RE = re.compile(r"(?:ㄴ다면|는다면|한다면|된다면|생긴다면|온다면|있다면|있었다면|이라면|라면)[^.?!]{0,40}(?:하시겠|하실|어떻게\s*하|어떨)|다시\s*한다면|만약|가정")
+_S5_HYPO_RE = re.compile(r"(?:ㄴ다면|는다면|한다면|된다면|생긴다면|온다면|있다면|있었다면|이라면|라면)[^.?!]{0,40}(?:하시겠|하실|어떻게\s*하|어떨)|다시\s*한다면|만약|가정"
+                         r"|(?:있었|있으셨|하셨|했|됐|되었|있)다면(?=[\s,，])[^.?!]*\?")      # (P28-5 3) 조건을 달아 되묻는 꼴 — '…있었다면 …들려주시겠습니까'(p284 조직 t15 를 놓쳤다)
 
 
 def s5_conditions(data: dict) -> dict:
@@ -843,7 +844,7 @@ def s5_conditions(data: dict) -> dict:
     hypo = [tag(r) for r in inner if any(_S5_HYPO_RE.search(q) for q in qs_of(r.get("content")))]
     state = [tag(r) for r in scope if S5._state_talk(r.get("content"))]
     mark = [tag(r) for r in area if V.mark_leak(r.get("content"), leader_all) or find_instruction_leak(r.get("content"))]
-    broken = [tag(r) for r in scope if V.broken_end(r.get("content"))]
+    broken = [tag(r) for r in scope if S5.broken_end(r.get("content"))]
     # 같은 질문 — 한 이야기 안에서. 여는 질문 턴에서 새 이야기가 시작된다
     same_q, case_qs = [], []
     for r in rows:

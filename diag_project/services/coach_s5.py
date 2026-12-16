@@ -27,7 +27,13 @@
   · '그 뒤'의 답에 이어지는 것이 없으면 모델을 부르지 않고 닫는다(no_follow — P26-14 3 의 규칙, 역시 빠져 있었다). '그 뒤' 다음의 물음은 리더가 이름만 말한
     구체적인 것이 있을 때만(named 로 리더의 말을 옮겨 적게 하고 코드가 확인한다) — 없으면 닫는다. 수준 기준의 차례를 고르게 하던 줄은 없앴다.
   · 어려움이 담긴 답이면 입력에서 알린다(hard_answer) — 고르는 것은 모델이다.
-  · 한 문장에 두 물음이면 뒤의 것을 뗀다(trim_second) — 다시 쓰지 않는다."""
+  · 한 문장에 두 물음이면 뒤의 것을 뗀다(trim_second) — 다시 쓰지 않는다.
+
+(2026-12-16 P28-5) 저장된 첫 출력(p283 · p284)에서 잘못 걸린 검사를 바로잡음 — 멀쩡한 문장을 다시 쓰게 하던 것.
+  · 받는 말 없음: 앞 절이 '바꾸실 때' · '팀원이 물었을 때' · 쉼표가 든 긴 절이어도, 받는 말을 question 칸에 쓴 것도 받은 것으로 친다(recv_in_question · split_lead).
+  · 높임(hon_thing · noun_hon): 리더의 마음이 주어인 말('마음이 쓰이셨겠어요')과 '-이-'로 끝난 풀이말('붙이셨네요')은 걸지 않는다. 깨진 꼴(broken_end): '보셨던 거네요'는 걸지 않는다.
+  · 공감은 리더 본인이 느꼈을 어려움만 — 장면을 짐작하는 문장('…였겠네요')은 크기를 재는 말과 같이 뺀다(scene_guess). 어려움 표시는 늘 하는 일을 말한 절을 보지 않는다.
+  · '더'는 '그 뒤'를 묻기 전에도 named 가 있을 때만. 조건을 달아 되묻는 질문('…있었다면 …들려주시겠습니까')은 쓰지 않는다(cond_question)."""
 from __future__ import annotations
 
 import json
@@ -53,8 +59,9 @@ RECV_LINES = (
     "입력에 '이 답에는 어려움이 담겨 있음'이라고 적혀 있으면 가)를 먼저 고른다. 여는 질문에 대한 첫 답에 그런 상황이 있으면 거기서 바로 쓴다. "
     "어려움을 말한 바로 그 답 뒤에만 붙인다 — 지나간 답의 어려움을 뒤늦게 꺼내지 않는다. "
     "그 대목을 짧게 짚고, 그 상황에서 리더가 느꼈을 어려움을 짐작하는 말을 '~셨겠습니다' 꼴로 잇는다(한 문장으로 이어도 되고 두 문장으로 나눠도 된다). "
-    "짐작하는 것은 리더의 마음이다(당황, 난처함, 부담, 무거움, 조심스러움 같은 것). 문장은 그 상황에 맞게 새로 쓴다. "
-    "일이 어떻게 흘러갔을지, 리더가 무엇을 했을지 같은 사실을 넘겨짚는 말은 공감이 아니다 — 쓰지 않는다. "
+    "짐작하는 것은 리더 본인의 마음뿐이다(당황, 난처함, 부담, 무거움, 조심스러움 같은 것). 문장은 그 상황에 맞게 새로 쓴다. "
+    "팀원이나 상대의 마음, 그 자리의 분위기, 일이 어떻게 흘러갔을지, 리더가 무엇을 했을지를 짐작하는 말은 공감이 아니다 — 어느 방식에서도 쓰지 않는다. "
+    "상황은 리더가 말한 그대로 가리킨다 — 누가 무엇을 했는지, 무엇이 먼저였는지를 바꾸지 않고, 리더가 말하지 않은 까닭이나 속뜻을 보태지 않는다. "
     "평범한 답에는 붙이지 않는다. 바로 앞 턴에 가)를 썼으면 이번에는 쓰지 않는다. 한 영역에서 서너 번 안팎이다. 이 영역에서 이미 쓴 공감 표현은 다시 쓰지 않는다.\n"
     "나) 되짚기: 답에서 리더가 한 일 하나를 골라 코치의 말로 다시 말한다. 한 문장, 열 어절 안팎이다. 답에 든 일을 차례로 다 옮기지 않는다 — 요약이 아니라 한 대목을 받는 말이다. "
     "풀이말은 리더가 한 일이다. 그 일의 크기를 재지 않는다 — 어디까지였는지, 얼마나 작거나 큰지, 얼마나 잘됐는지, 상대가 속으로 어떻게 여겼을지는 말하지 않는다. "
@@ -76,7 +83,8 @@ RECV_LINES = (
 Q_LINES = (
     "[질문]\n"
     "- 한 턴에 한 가지만 묻는다. 두 가지가 떠오르면 아래 순서에서 앞선 것 하나만 묻고 나머지는 다음 턴으로 미룬다. 한 문장 안에 물음 둘을 '-고', '-며'로 잇지 않는다. "
-    "묻는 말(어떤, 어떻게, 무엇, 무슨)은 질문에 한 번만 나온다 — 상대의 반응을 물었으면 거기서 맺고, 그다음에 리더가 한 일은 덧붙이지 않는다.\n"
+    "묻는 말(어떤, 어떻게, 무엇, 무슨)은 질문에 한 번만 나온다 — 상대의 반응을 물었으면 거기서 맺고, 그다음에 리더가 한 일은 덧붙이지 않는다. "
+    "'어떻게 ~하고 어떤 ~를 ~했는지', '어떻게 ~하고 어떻게 ~했는지'처럼 풀이말 둘을 한 문장에 묶은 것도 물음 둘이다 — 하나만 남긴다.\n"
     "- 무엇이 궁금한지 드러나게 구체적으로 묻는다. 짧게 줄이려 하지 않는다. 다만 받는 말에서 이미 말한 내용은 질문에서 되풀이하지 않고 가리키는 말로 잇는다.\n"
     "- 열린 꼴로 묻는다 — 어떻게, 무엇을, 어떤, 누가로 묻거나 들려 달라고 청한다. '있었습니까', '됐습니까'처럼 예나 아니오로 답이 끝나는 꼴로 맺지 않는다.\n"
     "- 묻는 순서: 상황 → 리더가 직접 한 일(한 말) → 상대의 반응 → 결과 → 그 뒤. 이미 들은 것은 건너뛴다. "
@@ -84,6 +92,7 @@ Q_LINES = (
     "'그 뒤'를 물을 때는 리더가 이 일에서 만들거나 바꾸거나 정한 것을 리더의 말로 짚어 그것으로 묻는다 — '경험'이나 '일'이라고 뭉뚱그리지 않고, 이 영역에서 앞서 쓴 '그 뒤' 질문과 다르게 시작한다.\n"
     "- 실제로 한 일만 묻는다. '또 생긴다면', '그랬다면 어떻게 하시겠습니까' 같은 가정으로 묻지 않는다. 다음 번이 궁금하면 그 뒤에 실제로 있었던 일을 청한다.\n"
     "- 리더가 말하지 않은 일을 있었던 것으로 깔고 묻지 않는다. 이미 답한 것, 없다고 한 것을 다시 묻지 않는다. 이 일에서 앞서 한 질문을 되풀이하지 않는다. "
+    "리더가 하지 않았다거나 혼자만 했다고 한 것을 '~한 일이 있었다면' 하고 조건을 달아 되묻지도 않는다. "
     "묻기 전에 대화를 처음부터 훑는다 — 여는 답에 이미 상대의 반응이나 결과가 들어 있으면 그것은 들은 것이다. 기억나지 않는다고 한 장면은 말을 바꿔서도 다시 묻지 않는다. "
     "그 장면 대신 리더가 꺼내지 않은 다른 사람이나 다른 때로 옮겨 묻지도 않는다.\n"
     "- [수준 기준]은 무엇을 더 들어야 하는지 가늠하는 데만 쓴다. 거기 적힌 낱말을 받는 말에도 질문에도 옮겨 쓰지 않는다. 필요한 것은 위 순서 안에서 묻는다 — "
@@ -91,6 +100,9 @@ Q_LINES = (
     "- 팀 밖(다른 부서)의 일은 리더가 먼저 말했을 때만 묻는다.\n"
 )
 
+# (P28-5 3) '그 뒤'를 묻기 전에도 '더'는 리더가 이름만 말한 것이 있을 때만
+MORE_LINE = ("- ask 를 '더'로 하는 것은 리더의 답에 이름만 나오고 내용은 듣지 못한 구체적인 것이 있을 때뿐이다 — named 에 리더의 답에서 그것이 나온 대목을 그대로 서너 어절 옮긴다. "
+             "리더가 없다, 하지 않았다, 알리지 않았다고 한 것과 이미 말한 것은 여기에 들지 않는다. 그런 것이 없으면 위 순서에서 아직 듣지 못한 것을 묻는다.\n")
 MID_CLOSE_LINE = "- 상황, 한 일, 반응, 결과, 그 뒤를 모두 들었으면 ask 를 '닫음'으로 하고 receive 와 question 을 비운다.\n"
 TAIL_LINE = ("- 이 일에서는 질문을 한 번만 할 수 있다. 여는 답에 리더가 직접 한 일(한 말)이 없으면 그것을 묻고, 있으면 '그 뒤'를 묻는다.\n")
 TAIL_EXEC_LINE = ("- 이 일에서는 질문을 한 번만 할 수 있다. 여는 답에 리더가 직접 한 일(한 말)이 없으면 그것을 묻고, 있으면 그 일이 끝내 어떻게 마무리됐는지를 묻는다.\n")
@@ -121,7 +133,7 @@ OUT_LINES = (
 #   (P28-3) 맺는 꼴이 보기마다 다르다 — '~군요'는 일곱 가운데 하나. 받는 말이 빈 것은 질문 앞 절에 녹인 꼴이다.
 _EX_FORMAL = (
     ("야간 조에서 두 명이 빠진 주에 출고 물량까지 몰렸습니다. 낮 조에서 한 명을 돌리자고 했더니 낮 조 반장이 크게 반대했습니다.",
-     "가", "물량은 몰리는데 낮 조 반장까지 막아섰으니 꽤 난처하셨겠습니다.",
+     "가", "물량은 몰렸는데 낮 조 반장이 크게 반대했으니 꽤 난처하셨겠습니다.",
      "그 자리에서 리더님은 반장에게 어떤 말을 건네셨습니까?"),
     ("발주 실수가 잦아서 품목마다 확인할 것을 적은 목록을 만들었고, 매장 직원 세 명이 마감 때 그 목록을 채우게 했습니다.",
      "나", "확인할 것을 적어 마감 일과에 넣으셨네요.",
@@ -144,7 +156,7 @@ _EX_FORMAL = (
 )
 _EX_POLITE = (
     ("야간 조에서 두 명이 빠진 주에 출고 물량까지 몰렸습니다. 낮 조에서 한 명을 돌리자고 했더니 낮 조 반장이 크게 반대했습니다.",
-     "가", "물량은 몰리는데 낮 조 반장까지 막아섰으니 꽤 난처하셨겠어요.",
+     "가", "물량은 몰렸는데 낮 조 반장이 크게 반대했으니 꽤 난처하셨겠어요.",
      "그 자리에서 리더님은 반장에게 어떤 말을 건네셨어요?"),
     ("발주 실수가 잦아서 품목마다 확인할 것을 적은 목록을 만들었고, 매장 직원 세 명이 마감 때 그 목록을 채우게 했습니다.",
      "나", "확인할 것을 적어 마감 일과에 넣으셨네요.",
@@ -239,7 +251,7 @@ def build_system(mode: str, persona_name: str | None, *, sub_name: str | None, c
     elif mode == "wrap":
         q += WRAP_LINE
     else:
-        q += MID_CLOSE_LINE if can_close else ""
+        q += ("" if prior else MORE_LINE) + (MID_CLOSE_LINE if can_close else "")
     if prior:
         q += PRIOR_LINE + (PRIOR_CLOSE_LINE if can_close else "")
     return HEAD + _voiced(RECV_LINES, persona_name) + _voiced(q, persona_name) + HON_LINE + register_lines(persona_name) + example_block(persona_name) + OUT_LINES
@@ -273,12 +285,24 @@ def receive_sents(coach_turn: str | None) -> list[str]:
 
 
 # (P28-3 1) 받는 말을 질문의 앞 절에 녹인 꼴 — '보관함을 층마다 따로 놓으셨을 때, …' · '직접 찾아가셨다니, …'. 앞 절이 리더를 높인 풀이말로 끝나고 뒤에 물음이 온다
-_MELT_RE = re.compile(r"^(?P<front>[^,，?]{4,60}?(?:셨(?:을\s*때(?:는|도)?|는데(?:도)?|다니|다가|더니)|신\s*(?:뒤(?:에|로)?|후(?:에)?|다음(?:에)?|날(?:에)?|자리(?:에서)?)))[,，]?\s+\S")
+#   (P28-5 1) 쉼표가 든 긴 절 · '바꾸실 때' · 팀원이나 상대가 주어인 절('팀원이 물었을 때')도 본다 — p284 에서 멀쩡한 질문 셋을 다시 썼다
+_MELT_TAIL = r"(?:뒤(?:에|로)?|후(?:에)?|다음(?:에)?|날(?:에)?|자리(?:에서)?)"
+_MELT_RE = re.compile(r"^(?P<front>[^?.!]{4,110}?(?:셨(?:을\s*때(?:는|도)?|는데(?:도)?|다니|다가|더니)|실\s*때(?:는|도)?|신\s*" + _MELT_TAIL + r"))[,，]?\s+\S")
+_MELT_OTHER_RE = re.compile(r"^(?P<front>[^?.!]{4,110}?(?:[았었였했됐갔왔났졌렸켰]을\s*때(?:는|도)?|[했었았였]다니|[가-힣]\s*때(?:는|도)?[,，]|[가-힣]\s+" + _MELT_TAIL + r"[,，]))[,，]?\s+\S")
+_ONE_STOP = set("그이저때것수일분명네두세한다더안못및등건개번")
+
+
+def _touches(front: str, answer: str | None) -> int:
+    """앞 절과 리더의 답에 함께 든 내용 낱말의 수 — 두 글자 이상 덩이와, 조사를 뗀 한 글자 이름씨('조')."""
+    one = lambda t: {w for w in (re.sub(r"(?:으로|에게|에서|[은는이가을를의에로와과도만씩])$", "", re.sub(r"[^가-힣]", "", x)) for x in (t or "").split())      # noqa: E731
+                     if len(w) == 1 and w not in _ONE_STOP}
+    return len(C._chunks(front) & C._chunks(answer or "")) + len(one(front) & one(answer))
 
 
 def melt_front(question: str | None) -> str:
     """질문의 앞 절에 녹인 받는 말 — 없으면 빈 문자열(글로만 본다. 방금 답을 받았는지는 recv_in_question)."""
-    m = _MELT_RE.match((question or "").strip())
+    q = (question or "").strip()
+    m = _MELT_RE.match(q) or _MELT_OTHER_RE.match(q)
     f = m.group("front").strip() if m else ""
     return f if (len(f.split()) >= 3 or (f.endswith("다니") and len(f.split()) >= 2)) else ""
 
@@ -286,7 +310,18 @@ def melt_front(question: str | None) -> str:
 def recv_in_question(question: str | None, last_answer: str | None) -> bool:
     """질문의 앞 절이 리더의 바로 앞 답을 받았는가 — 앞 절에 그 답의 내용 낱말이 하나라도 있다. 없다·모르겠다뿐인 답에는 해당하지 않는다."""
     f = melt_front(question)
-    return bool(f) and not C.none_only(last_answer) and bool(C._chunks(f) & C._chunks(last_answer or ""))
+    if not f or C.none_only(last_answer):
+        return False
+    return _touches(f, last_answer) >= (1 if _MELT_RE.match((question or "").strip()) else 2)      # 리더를 높이지 않은 절은 겹친 낱말이 둘은 있어야 받은 것이다
+
+
+def split_lead(recv: str, question: str) -> tuple[str, str]:
+    """(P28-5 1) 모델이 받는 말을 question 칸의 앞 문장으로 쓴 것 — receive 가 비었을 때만 받는 말 자리로 옮긴다."""
+    if (recv or "").strip():
+        return recv, question
+    sents = [x.strip() for x in split_sentences((question or "").replace("\n", " ")) if x.strip()]
+    k = next((i for i, x in enumerate(sents) if C.is_question(x)), 0)
+    return (" ".join(sents[:k]), " ".join(sents[k:])) if k else (recv, question)
 
 
 def _first_question(coach_turn: str | None) -> str:
@@ -348,16 +383,21 @@ def thens_block(coach_said: list[str] | None) -> str:
 
 
 # (P28-4 3) 어려움이 담긴 답인가 — 입력에 알리기만 한다(고르는 것은 모델). 기준은 넓게: 종전 낱말(coach_v2._HARD_SAID_RE)에 듣기 힘든 말·처진 팀원·다툼·실패의 말을 더한다
-_HARD_MORE_RE = re.compile(r"처져|처진|처졌|기운이|틀렸다|싫다|불평|다퉜|다투|다툼|(?<![가-힣])화[가를]\s|언성|거칠|굳어|굳은|굳었|빡빡|번거롭|자신이\s*없|질책|지적(?:을|받)|혼났|끊겠|손해|적자|서먹"
+_HARD_MORE_RE = re.compile(r"처져|처진|처졌|기운이|틀렸다|싫다|불평|다퉜|다투|다툰|다툼|(?<![가-힣])화[가를]\s|언성|거칠|굳어|굳은|굳었|빡빡|번거롭|자신이\s*없|질책|지적(?:을|받)|혼났|끊겠|손해|적자|서먹"
                            r"|폐강|취소|모자란|모자라|퇴사|나가겠|그만둔|코앞|쫓기|쫓겨|안\s*된다|못\s*하겠|무섭|무서워")
 EMPATHY_MAX = 4      # 한 영역에서 공감이 이만큼 나갔으면 더 알리지 않는다
-HARD_BLOCK = ("[이 답에는 어려움이 담겨 있음] 이번에는 가)를 먼저 고른다 — 그 대목을 짚고, 그때 리더가 느꼈을 어려움을 짐작하는 말을 잇는다. "
+HARD_BLOCK = ("[이 답에는 어려움이 담겨 있음] 이번에는 가)를 먼저 고른다 — 그 대목을 리더가 말한 그대로 짚고, 그때 리더 본인이 느꼈을 어려움을 짐작하는 말을 잇는다. "
               "다만 읽어 보니 리더가 힘들었을 대목이 아니면 다른 방식으로 받는다.\n\n")
+
+
+# (P28-5 2) 어려움이 아닌 대목 — 늘 하는 일을 말한 절('부딪히는 일이 생기면' · '밀릴 때마다'), 때·빠르기를 꾸미는 말('급하게'), 맡은 자리의 이름(부담당)
+_HARD_NOISE_RE = re.compile(r"[^.?!,，]*?(?:(?:생기|일어나|나오|나타나|있으)면|있을\s*때(?:는|면|마다|에는)?|[가-힣]+\s*때마다)|급하게|급히|갑자기|갑작스럽게|부담당")
 
 
 def hard_answer(answer: str | None) -> bool:
     """리더의 방금 답에 어려운 상황이 담겼는가(낱말 기준 · 넓게) — 없다고 한 문장('차질이 생긴 것은 없었습니다')은 보지 않는다."""
     t = " ".join(x for x in C._answer_sents(answer) if not _lackish(x) and not _NO_TROUBLE_RE.search(x))
+    t = _HARD_NOISE_RE.sub(" ", t).strip()
     return bool(t) and (C.hardship_said(t) or bool(_HARD_MORE_RE.search(t)))
 
 
@@ -372,15 +412,21 @@ def hard_hint(answer: str | None, coach_said: list[str] | None) -> bool:
 
 # ── (P28-4 1·6) 받는 말 다듬기 — 모델을 다시 부르지 않는다 ───────────────────────────────────────────────────────────
 #   그 일의 한계·범위를 긋거나, 결과를 재거나, 상대의 속을 넘겨짚는 문장(p283: 조직 t12·t13·t17·t18, 일 t11, 사람 t12·t18·t25)
-_SIZE_RE = re.compile(r"전부(?:였|이었|네|군|이네|이군|입|인)|까지(?:가|였|이었|네요|군요|이네|이군|인\s*거)|몫(?:을|이)|(?:^|[\s,])아직\s|혼자[^.?!]{0,14}(?:계신|계시|있으신)"
+_SIZE_RE = re.compile(r"그치지\s*않|전부(?:였|이었|네|군|이네|이군|입|인)|까지(?:가|였|이었|네요|군요|이네|이군|인\s*거)|몫(?:을|이)|(?:^|[\s,])아직\s|혼자[^.?!]{0,14}(?:계신|계시|있으신)"
                       r"|한\s*번(?:뿐|\s*(?:쓰신|하신|해\s*보신|있으셨))|(?:모양|셈)(?:이네|이군|입니다|이에요|이었)|기대와|생각보다|예상(?:과|보다)"
                       r"|(?:자리|방식|일|경우|순간|시간|과정|계기|기회)(?:이|였|이었)(?:네요|군요|습니다|어요)[.!~…]*$|(?:자리|일|방식|기회|계기)(?:입니다|예요|이에요)[.!~…]*$")
 _SIZE_EVAL_RE = re.compile(r"제\s*(?:역할|몫)|역할을\s*(?:했|하셨|해\s*냈)|잘\s*(?:마무리|풀[렸린]|끝[났난]|됐|되었|넘[겼긴])|차질\s*없|효과|덕분|드러[났난]|큰\s*도움|성과가|빛을")
 
 
+def scene_guess(sentence: str | None) -> bool:
+    """(P28-5 2) 장면이나 다른 사람을 짐작하는 문장인가 — '…였겠네요' · '…했겠습니다'처럼 높임 없이 지난 일을 짐작해 맺은 꼴(리더의 마음을 짐작한 '-셨겠-'은 아니다)."""
+    m = re.search(r"([가-힣])겠(?:네요|군요|습니다|어요|지요|죠)[.!~…]*$", (sentence or "").strip())
+    return bool(m) and m.group(1) != "셨" and (ord(m.group(1)) - 0xAC00) % 28 == 20
+
+
 def recv_size(sentence: str | None, last_answer: str | None = None) -> bool:
     """받는 말이 리더가 한 일의 크기를 쟀는가 — 한계·범위를 긋는 말, 결과를 재는 말, 넘겨짚는 말."""
-    return bool(_SIZE_RE.search((sentence or "").strip())) or bool(_SIZE_EVAL_RE.search(sentence or ""))
+    return scene_guess(sentence) or bool(_SIZE_RE.search((sentence or "").strip())) or bool(_SIZE_EVAL_RE.search(sentence or ""))
 
 
 LACK_ACKS = {"formal": ("네, 알겠습니다.", "그럴 수 있습니다.", "네, 잘 알겠습니다."), "polite": ("네, 알겠어요.", "그럴 수 있어요.", "네, 잘 알겠어요.")}
@@ -448,11 +494,20 @@ def then_question(q: str | None) -> bool:
     return bool(_THEN_LAST_RE.search(q or "")) and not _NOT_THEN_RE.search(q or "")
 
 
+_NAMED_LACK_RE = re.compile(r"없[가-힣]|않[가-힣]|못\s*(?:했|한|하)|안\s*했|모르|몰랐")
+# (P28-5 3) 조건을 달아 되묻는 질문 — '…쓰인 일이 있었다면 어떻게 쓰였는지 들려주시겠습니까'. '그렇다면'은 잇는 말이라 아니다
+_COND_Q_RE = re.compile(r"(?:있었|있으셨|하셨|했|됐|되었|있)다면(?=[\s,，])[^?.!]*\?")
+
+
+def cond_question(question: str | None) -> bool:
+    return bool(_COND_Q_RE.search(question or ""))
+
+
 def named_ok(named: str | None, leader_texts: list[str] | None) -> bool:
     """'더' 물음이 가리킨 것이 리더가 실제로 한 말인가 — 리더의 문장에 그 대목이 있고, 그 문장이 없다·하지 않았다는 문장이 아니다."""
     from difflib import SequenceMatcher
     n = _squash(named)
-    if len(n) < 4:
+    if len(n) < 4 or _NAMED_LACK_RE.search(named or ""):      # (P28-5 3) 없다·하지 않았다고 한 대목을 옮긴 것은 물을 것이 아니다
         return False
     for t in leader_texts or []:
         for x in C._answer_sents(t):
@@ -527,7 +582,11 @@ def lack_echo(recv: str | None) -> bool:
     """받는 말이 리더가 하지 않은 일·없다고 한 것을 되짚었는가 — 공감 문장('마음이 편치 않으셨겠습니다')의 '않으셨'은 하지 않은 일을 되짚은 것이 아니다."""
     sents = [x.strip() for x in split_sentences((recv or "").replace("\n", " ")) if x.strip()]
     emp = set(empathy_sents(sents))
-    return C.recv_lack(" ".join(x for x in sents if x not in emp))
+    return C.recv_lack(_GOT_LACK_RE.sub(" ", " ".join(x for x in sents if x not in emp)))
+
+
+# (P28-5 1) 상대에게서 들은 '없다'는 답을 리더가 받거나 적은 것 — 리더가 한 일이다("자리를 비울 수 없다는 답을 세 줄로 적어 두셨네요", p283 자기 t14)
+_GOT_LACK_RE = re.compile(r"(?:없|않는|못한|못\s*한)다는\s*(?:답|말|이야기|얘기|의견)(?:을|까지|도)\s+(?:[가-힣]+\s+){0,4}?(?:적|받|들|모|정리|옮|남기|확인|물)[가-힣]*(?:\s*[가-힣]{1,3})?(?:셨|시)")
 
 
 def coach_self(text: str | None, leader_texts: list[str] | None = None) -> bool:
@@ -593,6 +652,8 @@ NOTES = {
     "hon": "앞서 쓴 말은 사물(방식, 기준, 표 같은 것)에 높임을 붙였거나 이름씨 뒤에 높임을 붙여 맺었다. 높임은 사람이 한 일에만 붙인다.",
     "instr_leak": "앞서 쓴 말에는 이 안내의 문구가 섞였다. 코치가 할 말만 쓴다.",
     "example_copy": "앞서 쓴 말은 [보기]의 문장을 그대로 옮겼다. 보기의 낱말을 쓰지 않고, 리더가 방금 한 말에서 출발해 새로 쓴다.",
+    "cond_q": "앞서 쓴 질문은 리더가 말하지 않았거나 없다고 한 일을 조건을 달아 되물었다. 조건을 달지 않고, 리더가 실제로 했다고 말한 일에서 아직 듣지 못한 것 하나를 묻는다.",
+    "more_none": "앞서 쓴 것은 ask 가 '더'인데 리더가 이름만 말한 구체적인 것을 가리키지 못했다. 순서에서 아직 듣지 못한 것 하나를 묻는다.",
     "two_q": "앞서 쓴 것에는 물음이 둘이었다. 한 가지만 묻는다.",
 }
 _RECV_ISSUES = ("recv_self", "recv_lack", "recv_eval", "no_recv")
@@ -609,7 +670,27 @@ _PEOPLE_SUBJ_RE = re.compile(r"(?<![가-힣])(?:팀원|직원|구성원|동료|�
 
 def hon_thing(text: str | None) -> bool:
     """사물(방식·기준·표·회의)이 주어인 말에 높임이 붙었는가 — 팀원이나 상대를 높인 말은 걸지 않는다."""
-    return C.hon_other(_PEOPLE_SUBJ_RE.sub("", text or ""))
+    kept = []
+    for x in split_sentences((text or "").replace("\n", " ")):
+        # (P28-5 1) 공감 문장의 마지막 절은 리더의 마음이 주어다('마음이 꽤 쓰이셨겠어요') — 높임이 맞다. 앞 절은 그대로 본다
+        kept.append((re.split(r"[,，]\s*", x)[:-1] and ", ".join(re.split(r"[,，]\s*", x)[:-1])) or "" if empathy_sents([x.strip()]) else x)
+    t = _SAID_HON_RE.sub("다고 말", _MIND_HON_RE.sub(" ", " ".join(k for k in kept if k)))
+    return C.hon_other(_PEOPLE_SUBJ_RE.sub("", t))
+
+
+_MIND_HON_RE = re.compile(r"(?:마음|신경)(?:이|도|은|까지)?\s*(?:[가-힣]+\s+){0,2}?쓰이(?:시|셨)[가-힣]*")
+_SAID_HON_RE = re.compile(r"다고\s*하(?=(?:시|셨|십))")      # '설명하셨다고 하셨는데' — 사람이 한 말을 높여 전한 것은 사물 높임이 아니다
+# '-이-'로 끝난 풀이말에 높임을 붙인 것('붙이셨네요' · '줄이셨군요')은 이름씨 뒤에 '-이시네요'를 붙인 꼴이 아니다
+_VERB_I_RE = re.compile(r"(?:붙|줄|높|기울|움직|모|먹|속|녹|숙|끓|쌓|보|벌|섞|꺾|덮|망설|(?:받아|맞아|끌어|불러|공들|사)들|(?:공|힘|시간|정성|품)(?:을|도)?\s*들)이(?:시|셨)(?:네요|군요)")
+
+
+def noun_hon(text: str | None) -> bool:
+    return C.noun_hon(_VERB_I_RE.sub(" ", text or ""))
+
+
+def broken_end(text: str | None) -> bool:
+    """깨진 끝맺음 — '보셨던 거네요' · '몰랐던 거군요'는 온전한 말이다(P28-5 1). '…던 것이네요'와 그 밖의 꼴은 종전 그대로."""
+    return C.broken_end(re.sub(r"던\s*거(?=네요|군요)", "신 거", text or ""))
 
 
 _SEEN_RE = re.compile(r"눈에\s*[띄띕띈띌][가-힣]*")
@@ -647,9 +728,11 @@ def text_issues(recv: str, question: str, *, leader_texts: list[str], case_qs: l
         out.append("recv_eval")
     if C.mark_leak(both, leader_texts):
         out.append("mark")
-    if C.broken_end(both):
+    if broken_end(both):
         out.append("broken_end")
-    if hon_thing(both) or C.noun_hon(both):
+    if cond_question(question):
+        out.append("cond_q")
+    if hon_thing(both) or noun_hon(both):
         out.append("hon")
     if example_copy(both, leader_texts):
         out.append("example_copy")
@@ -727,22 +810,27 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
             if attempt == 0:
                 meta["rewrite"] = why
             continue
-        if done and not named_ok(o["named"], leader_texts):
-            # 리더가 이름만 말한 것을 가리키지 못했다 — 물을 것이 없다
+        recv, n_il, broken_il = C.strip_instruction_leak(o["receive"])
+        recv, q0 = split_lead(recv, o["question"])
+        q = trim_second(q0, _formal(persona))
+        # (P28-5 3) '더'는 '그 뒤'를 묻기 전에도 같은 규칙 — 가리킨 것이 없거나 조건을 달아 되묻는 것이면 닫고, 아직 닫을 수 없는 턴이면 한 번 다시 쓴다
+        more = done or (o["ask"] == "더" and not single_tail and not prior)
+        more_bad = more and (not named_ok(o["named"], leader_texts) or cond_question(q))
+        if more_bad and (done or can_close):
             meta["more_drop"] = f"{o['ask']}|{o['named']}|{o['question']}"[:200]
             return _close("no_named")
-        if done:
+        if more and not more_bad:
             o["ask"], meta["named"] = "더", o["named"][:60]
-        recv, n_il, broken_il = C.strip_instruction_leak(o["receive"])
-        q = trim_second(o["question"], _formal(persona))
-        if q != o["question"]:
-            meta["q_trim"] = o["question"][:200]
+        if q != q0:
+            meta["q_trim"] = q0[:200]
         recv = fit_receive(recv, last_answer=last_answer, persona_name=persona, coach_said=coach_said, meta=meta)
         text = f"{recv} {q}".strip()
         ok, why_c = C.check(text, mode=mode, persona_name=persona, leader_texts=leader_texts)
         issues = ([] if ok else [why_c]) + text_issues(recv, q, leader_texts=leader_texts, case_qs=case_qs, asked=asked, plan=plan)
         if n_il and broken_il:
             issues.append("instr_leak")
+        if more_bad and "cond_q" not in issues:
+            issues.append("more_none")
         info = {"ask": o["ask"], "way": o["way"], "aim": _aim(o["ask"]), "q_chars": len(q), "recv": 1 if (recv or recv_in_question(q, last_answer)) else 0}
         if not issues:
             return _done(text, info, [], "llm_retry" if attempt else "llm", meta)
@@ -796,7 +884,7 @@ def _settle(recv: str, q: str, info: dict, issues: list[str], ok: bool, how: str
 
 def _recv_only_bad(recv: str, q: str, leader_texts: list[str]) -> bool:
     """걸린 것이 받는 말에만 있는가 — 질문만 놓고 보면 같은 검사에 걸리지 않는다."""
-    return not (C.crit_words(q, leader_texts) or _state_talk(q) or C.broken_end(q) or hon_thing(q) or C.noun_hon(q))
+    return not (C.crit_words(q, leader_texts) or _state_talk(q) or broken_end(q) or hon_thing(q) or noun_hon(q))
 
 
 # ── 넘어가는 턴 ───────────────────────────────────────────────────────────────────────────────────────────
@@ -807,7 +895,8 @@ BRIDGE_SYSTEM = (
     "- 답에서 리더가 한 일 하나를 골라 코치의 말로 다시 말한다. 한 문장, 열 어절 안팎이다. 답에 든 일을 차례로 다 옮기지 않는다. "
     "그 일의 크기를 재지 않는다 — 어디까지였는지, 얼마나 작거나 큰지, 얼마나 잘됐는지, 상대가 속으로 어떻게 여겼을지는 말하지 않는다.\n"
     "- 바로 앞 답에 어려운 상황(일이 틀어짐, 반대나 불만, 시간에 쫓김, 하기 난처한 말, 듣기 힘든 말, 크게 못 미친 숫자, 기운이 빠진 팀원)이 담겨 있으면, 그 상황에서 리더가 느꼈을 어려움을 짐작하는 말을 "
-    "'~셨겠습니다' 꼴로 써도 된다. 짐작하는 것은 리더의 마음이다. 일이 어떻게 흘러갔을지 같은 사실을 넘겨짚지 않는다. 평범한 답에는 붙이지 않고, 지나간 답의 어려움을 뒤늦게 꺼내지 않는다. "
+    "'~셨겠습니다' 꼴로 써도 된다. 짐작하는 것은 리더 본인의 마음뿐이다. 팀원이나 상대의 마음, 그 자리의 분위기, 일이 어떻게 흘러갔을지는 짐작하지 않는다. "
+    "상황은 리더가 말한 그대로 가리키고 사실을 바꾸지 않는다. 평범한 답에는 붙이지 않고, 지나간 답의 어려움을 뒤늦게 꺼내지 않는다. "
     "바로 앞 턴에 썼으면 쓰지 않는다.\n"
     "- 맺는 꼴을 섞는다. '~군요'로 맺는 말은 절반을 넘지 않게 하고, 바로 앞 받는 말이 '~군요'였으면 다른 꼴로 맺는다 — '~셨네요', '아, 그래서 ~하신 거네요', 짧은 호응.\n"
     "- 리더가 한 일이 답에 있으면 그 일을 받는다. 다만 되짚기가 세 번 이어졌으면 이번에는 두세 어절의 짧은 호응으로 받는다.\n"
@@ -902,9 +991,9 @@ def _piece_issues(t: str, kind: str, *, leader_texts: list[str], next_q: str, su
         out.append("recv_self")
     if C.mark_leak(t, leader_texts):
         out.append("mark")
-    if C.broken_end(t):
+    if broken_end(t):
         out.append("broken_end")
-    if hon_thing(t) or C.noun_hon(t):
+    if hon_thing(t) or noun_hon(t):
         out.append("hon")
     if kind == "closing":
         if example_copy(t, leader_texts):
