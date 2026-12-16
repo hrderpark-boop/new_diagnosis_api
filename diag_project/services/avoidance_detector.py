@@ -177,12 +177,23 @@ def tells_past(text: str | None) -> bool:
     return any((ord(m.group(1)) - 0xAC00) % 28 == 20 and m.group(1) not in "있겠" for m in _PAST_TOLD_RE.finditer(text or ""))
 
 
+_EMPTY_HABIT_RE = re.compile(
+    r"^(?:(?:뭐|음|글쎄요?|그냥|그건|저는|저도|대체로|대부분|보통|평소|늘|항상|원래|거의|다|크게)[\s,.…]+)*"
+    r"(?:(?:평소|보통|늘|원래|예전)?\s*하던\s*대로|평소(?:대로|처럼)|(?:평소와|예전과|전과)?\s*(?:거의\s*)?(?:비슷|똑같))"
+    r"(?:\s*(?:진행|했|하|한|였|이었|이|았|었|던|는|은|것|거|같|습니다|입니다|합니다|어요|아요|예요|에요|해요|고요|네요|요|죠|지요))*[\s.!?~…]*$")
+
+
+def is_empty_habit(sentence: str | None) -> bool:
+    """(2026-12-16 P29-3) 문장 전체가 '평소대로·하던 대로·비슷했다'뿐이고 한 일이 없는가. 지난 일 풀이말이 있어도 근거가 아니다."""
+    return bool(_EMPTY_HABIT_RE.match((sentence or "").strip()))
+
+
 def is_generalized_in_case(sentence: str | None, case_text: str | None = None) -> bool:
     """(2026-12-16 P29-1 B-6) 5점 척도 — 근거 문장이 일반화인가를 낱말 하나로 정하지 않는다. 종전 규칙(습관 표지 있음 · 시점 표지 없음)에 걸린 문장이라도
     그 문장이나 그 문장이 든 사례에 지난 일을 말한 풀이말이 있으면 일반화로 보지 않는다 — 게이트가 사례 전체를 보고 정한다.
     12/16 실세션: 한 번 있었던 일을 말한 문장이 '평소'라는 낱말 때문에 게이트에 가지 못하고 떨어져, 사례가 있는 하위역량이 '사례 미확인'이 됐다.
     분석(level_gate.split_generalized)과 대화(사례를 닫을 때의 매핑)가 이 함수 하나를 함께 쓴다."""
-    return is_generalized_evidence(sentence) and not tells_past(sentence) and not tells_past(case_text)
+    return is_generalized_evidence(sentence) and (is_empty_habit(sentence) or not (tells_past(sentence) or tells_past(case_text)))
 
 
 # 부재 진술(absence statement) 표지 — "그런 경험은 없다 / 만들어두지 못했다 /

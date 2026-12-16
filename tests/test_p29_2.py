@@ -157,3 +157,15 @@ def test_p292_sim_leader_recalls_the_first_question_late():
     assert all(v1["opening"] not in x for x in a[:3]) and a[3] == f"아 맞다. {v1['opening']}" and not a[4].startswith("아 맞다")
     base = json.loads((ROOT / "tools/sim_profiles/detail_team_lead_s5_p28.json").read_text(encoding="utf-8"))
     assert "late_recall" not in base
+
+
+# ── P29-3 회피뿐인 짧은 말 ───────────────────────────────────────────────────────────────────────────────────
+def test_p293_empty_habit_answer_is_not_evidence_even_with_past_verbs():
+    from diag_project.services import avoidance_detector as AD, level_gate as LG
+    told = "지난달에 두 사람을 불러 순서를 다시 정했습니다."
+    for x in ("뭐, 평소대로였죠.", "보통 하던 대로요.", "그냥 평소대로 했던 것 같아요.", "대체로 비슷했어요.", "늘 하던 대로 진행했습니다."):
+        assert AD.is_empty_habit(x) and AD.is_generalized_in_case(x, told), x
+        assert LG.split_generalized([x], [{"id": "e1", "chapter": "c", "text": told + " " + x, "leader_texts": [told, x]}]) == ([], [x]), x
+    # 한 일이 들어 있으면 지난 일을 말한 문장으로 남는다
+    for x in ("평소대로 하지 않고 두 사람을 먼저 불러 순서를 정했습니다.", "평소 하던 대로 자료를 나눠 주고 한 사람씩 의견을 물었습니다.", "대체로 비슷했지만 발표 순서를 제가 바꿨습니다."):
+        assert not AD.is_empty_habit(x) and not AD.is_generalized_in_case(x), x
