@@ -241,6 +241,19 @@ class Leader:
                       "항목의 이름이나 그 풀이(지금 팀에서 쓰이는 모습, 팀 밖으로 이어졌는지 같은 말)를 답에 넣지 않는다 — 항목의 내용만 내 말로 말한다. "
                       "바로 앞에서 이미 답한 내용을 코치가 다시 물으면 처음부터 되풀이하지 않고 한 문장으로 짧게 답한다. "
                       "항목에 적힌 횟수나 주기, 기간(몇 번, 얼마마다, 얼마 동안)은 빠뜨리지 않고 그대로 말한다. ")
+    # (2026-12-16 P28-3 8) 프로필의 말하는 방식에 든 '재료'라는 말이 답에 나왔다(p282: "재료에 … 내용은 없습니다"). 말하는 방식에 '재료에 없다고 적힌 것'이 든 프로필에서는 지시문에
+    #   '재료' 대신 '아는 내용'이라고 쓰고, 어느 프로필에서나 도구의 말이 든 문장은 답에서 뺀다(다 빠지면 기억나는 게 없다는 답).
+    TOOL_TALK_RULE = "무엇이 적혀 있고 없는지, 내용이 있고 없는지를 말하지 않는다 — 아는 것이 없으면 기억나는 게 없다고만 한다. "
+    _TOOL_TALK_RE = re.compile(r"(?:재료|항목|아는\s*내용|적힌\s*(?:것|내용))(?:에는|에|은|는|이|가)\s|(?:대한|관한)\s*(?:내용|정보|기록|언급)(?:은|는|이|가)?\s*(?:없|나와|적혀)")
+
+    def _strip_tool_talk(self, answer: str) -> str:
+        """도구의 말이 든 문장을 뺀다 — 남는 문장이 없으면 빈 문자열(호출자가 기억나는 게 없다는 답으로 바꾼다)."""
+        if not self._TOOL_TALK_RE.search(answer or ""):
+            return answer
+        from diag_project.services.turn_checks import split_sentences
+        self.n_tool_talk = getattr(self, "n_tool_talk", 0) + 1
+        return " ".join(x.strip() for x in split_sentences(answer) if x.strip() and not self._TOOL_TALK_RE.search(x)).strip()
+
     _SELF_HON_RE = re.compile(r"(?:하신|으신|[가-힣]신)\s*(?:것|일|부분|점|덕분)|하셨(?:습니다|어요|고|는데|던)|게\s*하신")
 
     def _strip_echo(self, answer: str, coach_text: str) -> str:
@@ -269,9 +282,11 @@ class Leader:
         ep = self.current or {}
         persona = self.p["persona"]
         mats = "\n".join(f"- {label}: {ep[k]}" for k, label in self._MATERIAL_LABELS if ep.get(k))
+        _tool_style = "재료에 없다고" in str(persona["style"])
+        style = str(persona["style"]).replace("재료", "아는 내용") if _tool_style else persona["style"]
         system = (
             f"당신은 리더십 진단에 참여한 리더입니다. {persona['role']} 팀원: {', '.join(persona['members'])}.\n"
-            f"말하는 방식: {persona['style']}\n"
+            f"말하는 방식: {style}\n"
             "규칙: 코치의 이번 질문이 묻는 것에만 답한다. 아래 [이 일에 대해 내가 아는 것]에서 질문이 묻는 것에 해당하는 항목의 내용만 자기 말로 답한다 — "
             "해당 항목의 내용은 한 가지도 빠뜨리지 않는다. 질문이 두 가지를 물으면 해당하는 항목을 각각 답한다. "
             f"질문이 묻는 것에 해당하는 항목이 하나도 없으면 '{self.NO_MATERIAL}' 한 문장만 답한다(다른 항목으로 대신 답하지 않는다). "
@@ -279,6 +294,7 @@ class Leader:
             + (self.THEN_RULE if self.p.get("then_open") else "") +
             f"코치의 말을 되풀이하지 않는다. {self.p.get('speech') or '존댓말, 구어체'}. 질문하지 않는다. '음,'·'네,'·'그랬죠' 같은 추임새로 문장을 시작하지 않는다. "
             + (self.SELF_RULE if self.p.get("brief_ref") else "")
+            + (self.TOOL_TALK_RULE if _tool_style else "")
             + (self.NO_INVENT_RULE if self.p.get("no_invent") else "")      # (P26-14 8)
             + (f"최대 {self.p['max_sentences']}문장." if self.p.get("max_sentences") else "두세 문장 안팎.")
         )
@@ -289,7 +305,7 @@ class Leader:
             out = await self._svc._generate_with_retry(prompt=prompt, system_instruction=system, max_tokens=(500 if _wide else 300), thinking_budget=0,
                                                        call_type="sim_leader", temperature=0.0)
             self.usage["calls"] += 1
-            return self._strip_echo((out or self.NO_MATERIAL).strip().split("\n")[0][:(700 if _wide else 400)], coach_text) or self.NO_MATERIAL
+            return self._strip_tool_talk(self._strip_echo((out or self.NO_MATERIAL).strip().split("\n")[0][:(700 if _wide else 400)], coach_text)) or self.NO_MATERIAL
         except Exception as e:  # noqa: BLE001
             print(f"!! 시뮬 리더 LLM 실패({e}) → 기억나는 게 없다는 답")
             return self.NO_MATERIAL

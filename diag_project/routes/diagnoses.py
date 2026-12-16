@@ -1601,7 +1601,8 @@ async def _submit_message_phase3a(
                 if _v2_spec["task"] is not None and not _v2_spec["used"]:
                     _v2_spec["used"] = True
                     _tm["v2_spec"] = "discarded"
-                _txt_m, _how_m = await _v2_render("mid", ep, can_close=False)
+                #   (2026-12-16 P28-3 4) '그 일이 전부입니다'라고 답한 자리에서는 닫기 제안을 받는다 — 더 들을 것이 없는데 닫지 못해 없는 일을 조건으로 달아 물었다(p282 성과 t23)
+                _txt_m, _how_m = await _v2_render("mid", ep, can_close=(_tm.get("other_than") == "only"))
             elif _v2_spec["task"] is not None and not _v2_spec["used"]:
                 # (P16-4) 판정과 동시에 시작해 둔 호출의 결과를 쓴다 — 기다린 시간(v2_wait_s)은 판정이 끝난 뒤부터 잰다
                 _v2_spec["used"] = True
@@ -1904,6 +1905,18 @@ async def _submit_message_phase3a(
                     _then_result_fill(_ep)      # (P26-13 4)
                     await _close_and_map(_ep, "sweep_done" if _bei.filled_slots(_ep) else "no_case")
                     _next_after_close()
+                elif (_tm.get("other_than") == "only" and _ep.get("repeat_of") is not None and int(_ep.get("leader_turns") or 0) < 2 and _cv2.s5_on() and _cv2.sonnet()
+                      and (_bei.sweep_followup_allowed(_store, chapter, _all_subs_b, _ep) if _ep.get("kind") == "sweep"
+                           else _bei.episode_done_reason(_ep, _store, chapter, _all_subs_b) is None)):
+                    # (2026-12-16 P28-3 4) 앞의 일을 가리켜 그 일뿐이라고 한 답 — 그 일에서 아직 듣지 못한 것 하나를 묻거나, 들을 것이 없으면 받아들이고 넘어간다
+                    #   ('사례 없음'이 아니라 repeat 로 닫는다 — 그 칸의 근거는 앞의 그 사례에 있다).
+                    if await _v2_try_mid(_ep) == "close":
+                        _tm["only_close"] = 1
+                        await _close_and_map(_ep, "repeat")
+                        _next_after_close()
+                    else:
+                        _bei_ep = _ep
+                        instruction_used, _tm["bei"] = ("SWEEP_FOLLOWUP", "short_tail") if _ep.get("kind") == "sweep" else ("EPISODE_PROBE", "probe")
                 elif (_ns_txt := _s5_none_text(_ep, _no_case)):
                     # (2026-12-14 P28-1) 5점 척도 — 사례가 없다는 답: 바로 닫지 않고 세 번까지 묻는다(① 첫 질문 → ② 다른 장면 → ③ 시기를 넓힘 → 그래도 없으면 닫는다).
                     #   12/12 실세션 판정 "없다고 하면 대안이 없다". 이 추가 턴은 영역 예산 밖으로 센다 — 이 답의 리더 턴을 사례·영역 양쪽에서 되돌린다
@@ -4978,6 +4991,7 @@ async def _submit_message_phase3a(
             #   closing_swap · bridge_swap · no_case_fixed) · 걸린 시간. 사례 없음 단계(none_step 2·3)도 함께. 그 경로의 턴에만 적는다(꺼져 있으면 열쇠가 종전과 같다)
             **({"s1": _tm.get("s1"), "s1_meta": _tm.get("s1_meta"), "s1_s": _tm.get("s1_s")} if (_tm.get("s1_meta") or {}).get("p28") else {}),
             **({"none_step": _tm.get("none_step")} if _tm.get("none_step") else {}),
+            **({"only_close": 1} if _tm.get("only_close") else {}),      # (P28-3 4) '그 일이 전부입니다' 뒤 묻지 않고 넘어간 턴
         })
         _gl_store["guard_log"] = _gl
         if _gl_store.get("llm_error_streak"):

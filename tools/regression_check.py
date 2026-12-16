@@ -817,7 +817,8 @@ _S5_HYPO_RE = re.compile(r"(?:ㄴ다면|는다면|한다면|된다면|생긴다�
 
 def s5_conditions(data: dict) -> dict:
     """5점 척도 대화의 조건 값 — 영역 안의 사례 턴(사례 안 턴 · 넘어가는 턴 · 사례 없음 단계)을 글과 기록으로 센다. 모델을 부르지 않는다.
-      · 받는 말 없는 턴: 첫 질문 앞에 리더의 답을 받은 문장이 없는 턴(건너가는 말만 있는 턴 포함). 영역 끝의 '하나만 더' 턴(여러 줄)은 대상이 아니다
+      · 받는 말 없는 턴: 첫 질문 앞에 리더의 답을 받은 문장이 없는 턴(건너가는 말만 있는 턴 포함).
+         (P28-3) 받는 말을 질문의 앞 절에 녹인 턴은 받은 것으로 친다 — 앞 절에 바로 앞 답의 내용 낱말이 있을 때만(coach_s5.recv_in_question). 영역 끝의 '하나만 더' 턴(여러 줄)은 대상이 아니다
       · 같은 질문 되풀이: 한 이야기(여는 질문 ~ 다음 여는 질문 앞) 안에서 앞서 한 질문과 거의 같은 질문(coach_v2.same_question)
       · 받는 방식: 나간 글로 본 것(coach_s5.way_of — 공감 문장이 있으면 가, 한 문장 다섯 어절 이하면 다, 그 밖은 나). 영역마다 이어진 최대 횟수
       · 사례 안 다시 쓰기: 사례 안 턴(v2 mid·wrap) 가운데 한 번 다시 쓴 턴의 비율
@@ -835,7 +836,9 @@ def s5_conditions(data: dict) -> dict:
     bridge = [r for r in scope if r.get("instr") in OPEN_INSTR]
     leader_all = [r.get("content") or "" for r in rows if r.get("role") == "user"]
     tag = lambda r: f"t{r.get('t')} [{r.get('instr')}] {(r.get('content') or '')[:110]}"      # noqa: E731
-    no_recv = [tag(r) for r in scope if not S5.receive_sents(r.get("content"))]
+    _prev_u = lambda r: next((x.get("content") or "" for x in reversed(rows[:next(i for i, y in enumerate(rows) if y is r)]) if x.get("role") == "user"), "")      # noqa: E731
+    no_recv = [tag(r) for r in scope if not S5.receive_sents(r.get("content"))
+               and not (not V.recv_of(r.get("content")) and S5.recv_in_question((qs_of(r.get("content")) or [""])[0], _prev_u(r)))]
     hypo = [tag(r) for r in scope if any(_S5_HYPO_RE.search(q) for q in qs_of(r.get("content")))]
     state = [tag(r) for r in scope if S5._state_talk(r.get("content"))]
     mark = [tag(r) for r in area if V.mark_leak(r.get("content"), leader_all) or find_instruction_leak(r.get("content"))]

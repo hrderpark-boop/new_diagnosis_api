@@ -2758,7 +2758,7 @@ def test_p16_2b_question_only_front_clause_model_close_and_fewer_rewrites(monkey
     # 6. 턴 핸들러 — 사례 중간 턴을 상태 기계 안에서 먼저 만들고, 닫기 제안을 받으면 마무리 단계로 넘긴다. 반응 기록은 없앴다
     src = inspect.getsource(D._submit_message_phase3a)
     assert "async def _v2_try_mid(ep: dict)" in src and 'can_close=_cv2.can_close(ep)' in src and 'ep["close_by"] = "model"' in src
-    assert src.count('await _v2_try_mid(_ep) == "close"') == 2 and '_w_v2 = await _v2_try_wrap(_ep, "done")' in src
+    assert src.count('await _v2_try_mid(_ep) == "close"') == 3 and '_w_v2 = await _v2_try_wrap(_ep, "done")' in src      # (P28-3) 셋째는 그 일뿐이라는 답의 자리
     assert src.index('await _v2_try_mid(_ep) == "close"') < src.index('session.self_assessment_data = _store\n        from sqlalchemy.orm.attributes import flag_modified as _fm_bei')
     assert "v2_reacts" not in src and "prior_reacts" not in src and '"v2_close": _tm.get("v2_close")' in src
     assert 'if ep.get("wrap_skip"):\n                return None' in src

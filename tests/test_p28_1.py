@@ -88,7 +88,7 @@ def test_p281_examples_do_not_touch_the_sim_profile_or_the_sample(monkeypatch):
     assert not S.example_copy("창구 순서를 바꾸신 이야기는 잘 들었습니다. 이어서 팀원들과 있었던 일을 하나 여쭙겠습니다.")      # 흔한 틀 몇 낱말이 겹치는 것은 세지 않는다
     assert not S.example_copy("이번에는 결이 조금 다른 장면을 여쭙고 싶습니다.")      # (P28-2) 건너가는 말(이음말)은 대상이 아니다 — 보기의 이음말 그대로여도 걸지 않는다
     assert S.example_copy(S._BR_EX_FORMAL[0][2])      # 넘어가는 턴 보기의 받는 말은 대상
-    assert len({a for a, _, _, _ in S._EX_FORMAL}) == 5 and {w for _, w, _, _ in S._EX_FORMAL} == {"가", "나", "다"}
+    assert len({a for a, _, _, _ in S._EX_FORMAL}) == 7 and {w for _, w, _, _ in S._EX_FORMAL} == {"가", "나", "다"}
 
 
 # ── 사례 안 턴 ───────────────────────────────────────────────────────────────────────────────────────────
@@ -158,7 +158,7 @@ def test_p281_kept_checks(monkeypatch):
     assert "recv_eval" in S.text_issues("정말 훌륭하게 대처하셨습니다.", ok_q, **kw)
     assert "again" in S.text_issues(ok_r, "다른 부서에서도 그 순서를 쓰고 있습니까?", **kw)
     assert "mark" in S.text_issues(ok_r, ok_q + " [그 뒤]", **kw)
-    assert "example_copy" in S.text_issues("실수를 줄이려고 확인 목록을 만들어 마감 일과에 넣으셨군요.", ok_q, **kw)
+    assert "example_copy" in S.text_issues("아, 그래서 봉투를 하나하나 만져 보신 거네요.", ok_q, **kw)
     # 없앤 검사 — 긴 질문 · 리더 말과 겹치는 받는 말 · 여러 문장의 받는 말 · 예·아니오 끝맺음은 걸리지 않는다
     long_q = "민원이 잦은 업무를 앞 창구로 옮기기로 하셨을 때 창구 직원들과는 어떤 이야기를 나누셨는지 조금 더 자세히 들려주시겠습니까?"
     two = "민원이 잦은 업무를 앞 창구로 옮기셨군요. 안내 직원도 한 명 세우셨네요."
