@@ -129,3 +129,24 @@ def test_p302_judge_runs_once_more_only_for_the_emptied_cell(monkeypatch):
     assert _outer(monkeypatch, filled, filled) == [("people_management", 0, None), ("people_management", 1, None)]
     src = (ROOT / "diag_project/llm_service.py").read_text(encoding="utf-8")
     assert src.count("refill_subs(") == 2      # 분석과 사전 분석이 같은 판단을 한다(같은 캐시 열쇠)
+
+
+# ── 4. 시뮬 리더 — 여는 질문 하나에 평소의 방식으로 답한다 ───────────────────────────────────────────────────────────
+def test_p302_sim_leader_answers_one_opener_with_the_usual_way():
+    import json
+    from tools.sim_leader import Leader, _load_profile
+    p = _load_profile(str(ROOT / "tools/sim_profiles/detail_team_lead_s5_p30.json"))
+    sub, ch = "코칭 및 피드백", "people_management"
+    ep = next(e for e in p["episodes"] if sub in e["subs"])
+    ld = Leader(p, stub=True, provider="claude")
+
+    async def _run():
+        a = await ld.answer("물음입니까?", chapter=ch, instr="COMPETENCY_ALIGN", target_sub=sub, bei_state=None)
+        b = await ld.answer("그 가운데 한 번을 들려주시겠습니까?", chapter=ch, instr="NO_CASE_REFRAME", target_sub=None, bei_state=None)
+        return a, b
+    a, b = asyncio.run(_run())
+    assert a == p["usual_first"][sub] and "편입니다" in a and b == ep["opening"]
+    from diag_project.services import bei_engine as B
+    assert not B.is_no_case_text(a)      # 없다는 답이 아니다 — 칸 판정(한 일은 있고 특정한 일이 아님)으로 평소 방식 답이 된다
+    base = json.loads((ROOT / "tools/sim_profiles/detail_team_lead_s5_p29.json").read_text(encoding="utf-8"))
+    assert "usual_first" not in base

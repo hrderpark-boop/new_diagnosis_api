@@ -141,6 +141,16 @@ class Leader:
             # (2026-12-14 P28-1) 프로필 no_case_first {하위역량: n} — 그 하위역량의 여는 질문부터 n번은 없다고 답하고, 그다음 물음에 사례를 꺼낸다
             #   (사례가 없다는 답에 코치가 세 번까지 묻는지 확인용. 없는 프로필의 답은 바뀌지 않는다)
             self._nf_sub = None
+            # (2026-12-18 P30-2 4) 프로필 usual_first {하위역량: 문장} — 그 하위역량의 여는 질문에 특정한 한 번이 아니라 평소의 방식을 말하고, 코치가 그 가운데
+            #   한 번을 물으면 사례를 꺼낸다(평소 방식 답을 사례 없음으로 처리하지 않는지 확인용. 없는 프로필의 답은 바뀌지 않는다)
+            self._uf_sub = None
+            _uf = self.p.get("usual_first") or {}
+            if target_sub and target_sub in _uf and target_sub not in getattr(self, "_uf_done", set()):
+                self._uf_done = getattr(self, "_uf_done", set()) | {target_sub}
+                self._uf_sub, self._uf_chapter = target_sub, (chapter or "")
+                self.start_episode(None)
+                self._no_case_open = False
+                return str(_uf[target_sub])
             # (2026-12-16 P29-2 D) 프로필 late_recall [하위역량] — no_case_first 로 세 번 없다고 한 뒤, 바로 다음 여는 질문에 "아 맞다."로 앞 질문의 사례를 말한다(없는 프로필의 답은 바뀌지 않는다)
             _lr = getattr(self, "_late_sub", None)
             self._late_sub = None
@@ -178,6 +188,14 @@ class Leader:
             if ep.get("opening"):   # (2026-11-15 P13 중간 판정 1) 요약형 프로필 — 여는 답은 프로필 문장 그대로(LLM 을 거치지 않는다). 상황 칸은 따로 물으면 답한다.
                 return str(ep["opening"])
             return await self._say("context", coach_text, opening=True)
+        if self.current is None and getattr(self, "_uf_sub", None):      # (P30-2 4) 평소 방식으로 답한 바로 다음 물음 — 그 가운데 한 번을 꺼낸다
+            _sub_u, self._uf_sub = self._uf_sub, None
+            ep = self.pick_episode(getattr(self, "_uf_chapter", "") or chapter or "", _sub_u)
+            self.start_episode(ep)
+            if ep is None:
+                return self._no_case_reply()
+            if ep.get("opening"):
+                return str(ep["opening"])
         if self.short_every and self.n_answers % self.short_every == 0 and not _reask:
             return self.rng.choice(self.short_answers)
         # (2026-11-06 P7 검증) 사례 없는 리더 — 사례 안에서도 vague_rate 확률로 모호한 2문장('글쎄요…')을 낸다(슬롯 진전 0 → 조기 종료 검증)
