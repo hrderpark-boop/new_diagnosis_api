@@ -302,7 +302,8 @@ _RULE9_S5 = (
     "아래 줄을 따른다, "
     "[유형]이 실행력이면 장애를 치우고 목표를 달성한 것이 드러난 문장, [유형]이 정의서 기준이면 그 행동이 팀의 계획·과제에 반영된 것이 드러난 문장). "
     "level_quote 는 위에 보여 준 같은 영역 사례의 리더 발화이면 된다(이 하위역량을 다룬 사례 밖이어도 된다 — upper_quote 는 규칙 10 대로 이 하위역량의 "
-    "근거 사례여야 한다). supported_level 이 5 이면 그 제도를 쓰는 팀 밖 대상을 가리키는 낱말을 level_quote 안의 글자 그대로 "
+    "근거 사례여야 한다). 다만 [유형]이 자기 범위 안·그 역량 안에서 최선인 항목의 level_quote·level_quote2(주기·기록·기간이 드러난 문장)는 이 하위역량의 "
+    "근거 사례에서 나온 리더 발화여야 한다 — 다른 하위역량을 다룬 사례에 나온 주기·기록·기간은 이 항목의 Lv.4 근거로 세지 않는다. supported_level 이 5 이면 그 제도를 쓰는 팀 밖 대상을 가리키는 낱말을 level_quote 안의 글자 그대로 "
     "level_target 에 적는다([유형]이 자기 범위 안·그 역량 안에서 최선·정의서 기준이면 빈 문자열). supported_level 이 3 이하이면 둘 다 빈 문자열이다.\n"
     "   · 자기인식·회복탄력성의 Lv.4·Lv.5: 주기가 드러난 문장과 기록(또는 이어 온 기간)이 드러난 문장을 옮긴다. 한 문장에 둘이 다 있으면 그 문장을 level_quote 에 넣고, "
     "서로 다른 문장이면 하나는 level_quote 에, 다른 하나는 level_quote2 에 넣는다(두 문장까지 — 사례 안에서 서로 떨어져 있어도 된다). 리더 발화에 그런 문장이 있으면 "
@@ -312,7 +313,7 @@ _RULE9_S5 = (
 assert _RULE6_HEAD in GATE_SYSTEM and _RULE7_HEAD in GATE_SYSTEM
 GATE_SYSTEM_S5 = (GATE_SYSTEM[:GATE_SYSTEM.index(_RULE6_HEAD)] + _RULE6_S5
                   + GATE_SYSTEM[GATE_SYSTEM.index(_RULE7_HEAD):GATE_SYSTEM.index(_RULE9_HEAD)] + _RULE9_S5)
-S5_GATE_VERSION = "2026-12-10.s5-gate-v5"        # (P26-5) v5 — 자기인식·회복탄력성의 수준 인용 두 문장(level_quote2)·'다른 부서가 실제로 쓴다'의 뜻(공동 과업 한 건의 협업은 Lv.4)·'팀원 여럿이 그 방식으로 일함'의 뜻. (P26-2) v2 — 규칙 6(Lv.4 = 팀이 받아들여 쓰게 됨)·9(상한의 뜻·유형 예외·낱말)·10·12·13. (P26-3) v3 — 표시의 근거는 Lv.4 와 다른 행동·정의서 기준 Lv.4·변화관리. (P26-4) v4 — 팀원 상대 일곱의 Lv.4·정의서 기준에도 다른 행동·코칭과 의사소통 Lv.3·자기관리 Lv.4(주기 + 기록 또는 기간)·수준 인용의 범위. 5점 척도 게이트 규칙의 캐시 버전 — 기준 문장의 버전(data/scale5.SCALE5_VERSION)과 함께 열쇠에 들어간다
+S5_GATE_VERSION = "2026-12-18.s5-gate-v6"        # (P30-2) v6 — 규칙 13: 주기·기록·기간이 드러난 수준 인용(자기 범위 안·그 역량 안에서 최선)은 그 하위역량의 근거 사례에서만. (P26-5) v5 — 자기인식·회복탄력성의 수준 인용 두 문장(level_quote2)·'다른 부서가 실제로 쓴다'의 뜻(공동 과업 한 건의 협업은 Lv.4)·'팀원 여럿이 그 방식으로 일함'의 뜻. (P26-2) v2 — 규칙 6(Lv.4 = 팀이 받아들여 쓰게 됨)·9(상한의 뜻·유형 예외·낱말)·10·12·13. (P26-3) v3 — 표시의 근거는 Lv.4 와 다른 행동·정의서 기준 Lv.4·변화관리. (P26-4) v4 — 팀원 상대 일곱의 Lv.4·정의서 기준에도 다른 행동·코칭과 의사소통 Lv.3·자기관리 Lv.4(주기 + 기록 또는 기간)·수준 인용의 범위. 5점 척도 게이트 규칙의 캐시 버전 — 기준 문장의 버전(data/scale5.SCALE5_VERSION)과 함께 열쇠에 들어간다
 
 # [유형] 줄에 쓰는 이름 — 규칙 12 의 낱말과 같아야 한다. 확산형(spread)은 줄을 싣지 않는다(규칙 그대로)
 S5_TYPE_NOTE = {"self": "자기 범위 안", "best": "그 역량 안에서 최선", "repeat3": "행동 확인 또는 기준 수립",
@@ -604,6 +605,11 @@ def _norm_target(s: str | None) -> str:
     return re.sub(r"[\s'\"‘’“”·,.]+", "", s or "")
 
 
+# (2026-12-18 P30-2 1) 실행력 Lv.4 + 표시 — 섭외·계약한 상대(강사·업체)는 팀 밖 이해관계자로 세지 않는다. 기준 문장 s5-v6: 이미 섭외·계약한 강사·업체와
+#   일정이나 조건을 다시 맞추는 일은 4.0 의 장애 제거다(12/18 실세션: 대상 낱말 '강사님께'가 통과해 4.5 가 됐다). 5점 척도의 실행력 항목에서만 쓴다.
+S5_EXEC_HIRED_RE = re.compile(r"강사|업체")
+
+
 def outside_target_ok(target: str | None, quote: str | None) -> bool:
     """게이트가 적은 팀 밖 대상 낱말이 받아들일 만한가 — 인용에 글자 그대로 있고, 리더 자신의 팀을 가리키는 말이 아니다."""
     t = _norm_target(target)
@@ -636,7 +642,8 @@ def _half_own_sources(it: dict) -> list[str] | None:
 
 
 def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, sources: list[str],
-              own_sources: list[str] | None = None, *, best_in_scope: bool = False, top: int = 4) -> Dict[str, Any]:
+              own_sources: list[str] | None = None, *, best_in_scope: bool = False, top: int = 4,
+              deny_target: "re.Pattern | None" = None) -> Dict[str, Any]:
     """게이트가 낸 표시를 확인해 판정에 실을 칸을 만든다(순수 함수).
       통과: {"upper_partial": True, "upper_quote": 원문에 있는 문장}
       버림: {"upper_partial": False, "upper_rejected": "level"|"verbatim"|"case"|"scope", "upper_quote_raw": 게이트가 낸 인용}
@@ -647,7 +654,8 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
       (P24c) 3.5 를 팀 안에서 보는 하위역량(half_levels.HALF3_IN_TEAM_SUBS)도 호출자가 best_in_scope=True 로 넘긴다 — 이 인자는 팀 밖 대상 확인만 끈다).
       (P23-2) 게이트가 대상 낱말(upper_target)을 적었으면 outside_target_ok 로 확인한다 — 인용에 글자 그대로 있고 리더 자신의 팀을 가리키는 말이 아니어야 한다.
       대상 낱말을 적지 않았으면(옛 캐시·누락) 종전처럼 인용을 낱말 목록으로 읽는다.
-    (P26-1) top = 수준의 상한(기본 4). 5점 척도는 top=5 로 부른다 — 표시는 Lv.1~4 에 붙고, 팀 밖 대상 확인은 Lv.4 + 표시에 한다."""
+    (P26-1) top = 수준의 상한(기본 4). 5점 척도는 top=5 로 부른다 — 표시는 Lv.1~4 에 붙고, 팀 밖 대상 확인은 Lv.4 + 표시에 한다.
+    (P30-2 1) deny_target — 팀 밖 대상으로 세지 않는 낱말(5점 척도의 실행력: 섭외·계약한 강사·업체). 대상 낱말(없으면 인용)이 여기에 걸리면 scope 로 버린다."""
     if raw.get("upper_partial") is not True:
         return {"upper_partial": False}
     raw_q = str(raw.get("upper_quote") or "").strip()
@@ -668,6 +676,8 @@ def half_mark(raw: Dict[str, Any], verified: int | None, level_changed: bool, so
     target = str(raw.get("upper_target") or "").strip()
     if verified == top - 1 and not best_in_scope:
         if not (outside_target_ok(target, quote) if target else quote_outside_team(quote)):
+            return {**rej("scope"), **({"upper_target": target[:60]} if target else {})}
+        if deny_target is not None and deny_target.search(target or quote):
             return {**rej("scope"), **({"upper_target": target[:60]} if target else {})}
     return {"upper_partial": True, "upper_quote": quote[:300], **({"upper_target": target[:60]} if (target and verified == top - 1 and not best_in_scope) else {})}
 
@@ -696,6 +706,7 @@ def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sou
       ① 인용 — 게이트가 낸 level_quote 가 리더 발화 원문에 있어야 한다. 없으면 Lv.3.
          (P26-4 수정 4) 사례 원장이 있으면(own_sources 가 주어짐) 이 배치에 보여 준 같은 영역 사례의 리더 발화(chapter_sources)에 글자 그대로 있으면 된다 —
          그 하위역량으로 연 사례 밖이어도 된다. 다른 영역 사례의 발화는 인정하지 않는다(까닭 case). chapter_sources 가 없으면 종전처럼 own_sources 로 본다.
+         (P30-2 2) 유형이 자기 범위 안·그 역량 안에서 최선이면(수준 인용이 주기·기록·기간 문장) 이 하위역량의 근거 사례(own_sources)에 있어야 한다.
       ② 기간·주기·기록 — 유형이 자기 범위 안·그 역량 안에서 최선이면 리더 발화에 그런 낱말이 있어야 한다(종전 concrete_fix 와 같은 판별). 없으면 Lv.3.
          (P26-4 수정 5) 자기인식·회복탄력성은 수준 인용 안에 주기 낱말과 (기록 또는 기간) 낱말이 둘 다 있어야 한다. 없으면 Lv.3 으로 내리고
          3.5 표시를 붙이게 한다(판정에 실을 칸의 force_upper — 호출 쪽이 표시로 옮긴다. 까닭 cycle).
@@ -707,6 +718,10 @@ def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sou
         return verified, False, "", {}
     typ = s5_type(sub_name)
     raw_q = str(raw.get("level_quote") or "").strip()
+    # (2026-12-18 P30-2 2) 주기·기록·기간 근거(자기 범위 안·그 역량 안에서 최선의 수준 인용)는 이 하위역량의 근거 사례에서 나온 것만 인정한다 —
+    #   같은 영역의 다른 사례에서 끌어오지 않는다(12/18 실세션: 공감 4.0 의 주기가 신뢰형성 사례의 '한 달에 한 번 면담'이었다).
+    #   팀이 쓰게 됨 같은 그 밖의 수준 인용은 종전대로 같은 영역 사례면 된다.
+    own_only = typ in S5_CONCRETE and own_sources is not None
 
     def _verify(q: str) -> tuple:
         _sents = [x for x in re.split(r"(?<=[.!?。])\s+", q) if x.strip()]
@@ -715,7 +730,7 @@ def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sou
         if not k:
             return [], "verbatim"
         if own_sources is not None:
-            k = _match(chapter_sources if chapter_sources is not None else own_sources)
+            k = _match(chapter_sources if (chapter_sources is not None and not own_only) else own_sources)
             if not k:
                 return [], "case"
         return k, ""
@@ -736,7 +751,7 @@ def s5_level_check(raw: Dict[str, Any], verified: int | None, sub_name: str, sou
             return 3, True, f"Lv.{verified} 기록·기간 미충족 → Lv.3 + 표시", {"level_rejected": "cycle", "level_quote_raw": raw_q[:400],
                                                                           "force_upper": quote[:300]}
         return verified, False, "", {"level_quote": quote[:400]}
-    elif typ in S5_CONCRETE and not any(_CONCRETE_RE.search(t or "") for t in (sources or [])):
+    elif typ in S5_CONCRETE and not any(_CONCRETE_RE.search(t or "") for t in ((own_sources if own_only else sources) or [])):
         return 3, True, f"Lv.{verified} 구체 미충족(기간·주기·기록 없음) → Lv.3", {"level_rejected": "concrete", "level_quote_raw": raw_q[:300]}
     target = str(raw.get("level_target") or "").strip()
     if verified == 5 and typ in S5_LV5_OUTSIDE:
@@ -1017,7 +1032,8 @@ async def _judge_batch(competency_key: str, items: list, llm,
                     logger.info("🔧 레벨게이트 Lv.4 이상 확인 [%s/%s] %s", competency_key, it["sub_name"], _snote)
                 # 사이 표시 — Lv.1~4 에 붙는다. Lv.4 + 표시의 팀 밖 대상 낱말은 확산형·실행력에서만 확인한다
                 _half = half_mark(r, verified, _cfix or _sfix, _half_sources(it), _half_own_sources(it),
-                                  best_in_scope=s5_type(it["sub_name"]) not in S5_MARK4_OUTSIDE, top=5)
+                                  best_in_scope=s5_type(it["sub_name"]) not in S5_MARK4_OUTSIDE, top=5,
+                                  deny_target=S5_EXEC_HIRED_RE if s5_type(it["sub_name"]) == "exec" else None)
                 _force = _lvx.pop("force_upper", None)
                 if _force:                 # (P26-4 수정 5) 자기인식·회복탄력성 — 주기와 기록·기간이 없어 Lv.3 으로 내린 칸에는 3.5 표시를 붙인다
                     _half = {"upper_partial": True, "upper_quote": _force, "upper_forced": "cycle"}

@@ -140,6 +140,21 @@ def settle_filled(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             if (r and r.get("owner_filled")) else r for r in rows]
 
 
+def refill_subs(run_results: List[Dict[str, Any] | None]) -> List[str]:
+    """(2026-12-18 P30-2 3) 앞 run 들이 모두 판정기가 근거를 비워 코드가 자기 사례의 문장으로 채운(owner_filled) 하위역량 — 대화의 매핑은 그 사례를
+    강한 근거로 봤는데 판정기만 비운 칸이다. 호출 쪽이 그 칸만 판정기를 한 번 더 돌린다(마지막 run 의 한정 판정에 얹는다). 다시 돌린 결과에 근거가 있으면
+    settle_filled 가 채운 run 을 되돌려 그 판정이 쓰이고, 그래도 비면 마지막 run 도 같은 문장으로 채워져 종전의 채움(주장 수준 2까지)이 남는다."""
+    runs = [r for r in run_results if r]
+    if not runs or any(r.get("_error_fallback") for r in runs):
+        return []
+    subs: List[str] = []
+    for r in runs:
+        for s in (r.get("sub_ledger") or {}):
+            if s not in subs:
+                subs.append(s)
+    return [s for s in subs if all(((r.get("sub_ledger") or {}).get(s) or {}).get("owner_filled") for r in runs)]
+
+
 def disagreeing_subs(run_results: List[Dict[str, Any] | None]) -> List[str]:
     """(2026-11-02 P3) 앞 run 들의 원장이 갈린 하위역량(측정 여부·레벨·게이트 상태 중 하나라도). 비면 전부 일치 → 마지막 run 생략.
     오류 폴백 run 이 있으면 전부 갈린 것으로 본다(마지막 run 을 전체 판정으로)."""

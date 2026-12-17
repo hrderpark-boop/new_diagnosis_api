@@ -2746,10 +2746,17 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
             if _batch:
                 await _run(_batch)
         if _adaptive:
-            from diag_project.services.outer_merge import disagreeing_subs
+            from diag_project.services.outer_merge import disagreeing_subs, refill_subs
             _fourth = []
             for k in competency_keys:
                 _diff = disagreeing_subs([by_unit[(k, o)] for o in range(_last)])
+                if _scale5_on():
+                    # (2026-12-18 P30-2 3) 대화의 매핑은 자기 사례를 강한 근거로 봤는데 앞 실행이 모두 근거를 비운 칸 — 그 칸만 판정기를 한 번 더 돌린다.
+                    #   근거가 나오면 평소처럼 검증하고, 그래도 비면 종전의 채움(주장 수준 2까지)이 남는다
+                    _refill = [s for s in refill_subs([by_unit[(k, o)] for o in range(_last)]) if s not in _diff]
+                    if _refill:
+                        logger.info("🔁 판정기가 근거를 비운 칸을 한 번 더 판정 [%s] %s", k, _refill)
+                        _diff = list(_diff) + _refill
                 if _diff:
                     _fourth.append((k, frozenset(_diff)))
                 else:
@@ -2792,8 +2799,10 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                                    _asked.get(chapter) or set(), o, role_summary)
                 for o in range(1, _last if _adaptive else _ANALYSIS_OUTER_RUNS)]))
             if _adaptive:
-                from diag_project.services.outer_merge import disagreeing_subs
+                from diag_project.services.outer_merge import disagreeing_subs, refill_subs
                 _diff = disagreeing_subs(_prev)
+                if _scale5_on():      # (P30-2 3) analyze 와 같은 판단 — 앞 실행이 모두 근거를 비운 칸도 한 번 더
+                    _diff = list(_diff) + [s for s in refill_subs(_prev) if s not in _diff]
                 if _diff:
                     await self._analyze_unit(chapter, _chapter_data(chapter), _full_for(chapter),
                                              _asked.get(chapter) or set(), _last, role_summary,

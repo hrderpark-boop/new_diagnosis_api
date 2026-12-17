@@ -421,7 +421,7 @@ def test_p26_2_criteria_v2_sentences():
     from diag_project.data.competencies import COMPETENCY_FRAMEWORK as F
     ind = {i["name"]: i for ck, cv in F.items() if ck != "supplementary" for i in cv["indicators"].values()}
     C = S.CRITERIA
-    assert S.SCALE5_VERSION.endswith("s5-v5") and S.PROVISIONAL_SUBS == frozenset()      # 전략적 사고는 정의서 기준으로 확정
+    assert S.SCALE5_VERSION.endswith("s5-v6") and S.PROVISIONAL_SUBS == frozenset()      # 전략적 사고는 정의서 기준으로 확정
     assert S.TEAM_FACING_SUBS == {"목표설정 및 공유", "권한위임", "코칭 및 피드백", "인재육성", "갈등관리", "팀워크 촉진(협업)", "업무분장"}
     tail = "팀이 그 방식을 받아들여 쓰게 됐는지는 발화에 없음"
     for sub, t in S.SUB_TYPES.items():
@@ -469,7 +469,7 @@ def test_p26_2_gate_rules_level4_and_cap(monkeypatch):
     assert "'여러 사람'은 3명 이상 또는 팀 전체" in g and "두 사람 이상 또는 두 번 이상 적용했거나 팀에 기준으로 알린 것" in g
     assert "Lv.3 에 기준 수립을, Lv.4 에 팀 정착을 요구하지 않는다" in g
     assert "받아들여 쓰게 됐다는 내용이 발화에 있으면 충분하다" in L.S5_LEVEL_RULE
-    assert LG.S5_GATE_VERSION.endswith("gate-v5") and L.S5_DEEP_VERSION.endswith("deep-v6")      # (P26-6) 자기관리 영역의 강점·개선 문장 틀
+    assert LG.S5_GATE_VERSION.endswith("gate-v6") and L.S5_DEEP_VERSION.endswith("deep-v6")      # (P26-6) 자기관리 영역의 강점·개선 문장 틀
 
 
 def test_p26_2_team_cap_does_not_block_in_team_marks_or_own_scope_top(monkeypatch):
@@ -508,7 +508,7 @@ def test_p26_3_criteria_v3_and_rules(monkeypatch):
     assert "이미 정한 팀의 방향을 다시 정했고" in v and "가운데 하나 이상을 그 방향에 맞춰 고침" in v and "둘 가운데 하나면" not in v
     assert "처음 방향을 정하며 과제를 고른 것은 4.0의 행동" in v
     e = C["실행력"]["4.5"]
-    assert "사내 다른 부서·상위 조직, 또는 이해가 엇갈리는 외부 상대" in e and "구매·섭외·계약은 포함하지 않음" in e
+    assert "사내 다른 부서·상위 조직, 또는 이해가 엇갈리는 외부 상대" in e and "구매·섭외·계약, 그리고 이미 섭외·계약한 강사·업체와 일정이나 조건을 다시 맞추는 일은 포함하지 않음" in e
     ch = C["변화관리(변화지향)"]
     assert ch["3.5"] == "계획과 저항 대응을 직접 했고 변화를 적용함. 대상자들이 바뀐 방식을 쓰게 됐는지는 발화에 없음"
     assert ch["4.0"] == "변화 과정을 계획하고 저항을 관리했고, 대상자들(팀)이 바뀐 방식을 쓰게 된 것이 발화에 있음"
