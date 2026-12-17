@@ -2182,6 +2182,7 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                 # (P20-1) 윗 단계 일부 확인 — 표시와 그 근거 인용(원문 대조를 통과한 것만). 스위치가 꺼져 있으면 칸 자체를 만들지 않는다
                 **({"upper_partial": _upper, "upper_quote": ((gate.get(sub) or {}).get("upper_quote") if _upper else None)}
                    if _half_mode else {}),
+                **({"owner_filled": True} if (candidate and p.get("owner_filled")) else {}),      # (P30-1 A-1) 판정기가 비워 코드가 자기 사례의 문장으로 채운 근거 — 병합이 본다
             }
 
         result["sub_ledger"] = sub_ledger
@@ -2265,11 +2266,11 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
                         _p["evidence_cross_dropped"] = len(_cross)
                         logger.info("🧭 교차 챕터 근거 제외 [%s/%s] %d건(자기 챕터 근거 있음)", ckey, _s, len(_cross))
             _eps_g = getattr(self, "_episode_index", None) or []
-            if any(e.get("late") for e in _eps_g):      # (P29-2 A-3) 늦게 떠올린 답으로 연 사례의 주인 하위역량 — 판정기가 근거를 고르지 않았으면 그 사례로 게이트에 올린다
+            if _scale5_on() or any(e.get("late") for e in _eps_g):      # (P30-1 A-1) 5점 척도는 늦은 답이 아닌 사례도 · (P29-2 A-3) 늦게 떠올린 답으로 연 사례의 주인 하위역량 — 판정기가 근거를 고르지 않았으면 그 사례로 게이트에 올린다
                 from diag_project.services.case_match import fill_owner_evidence
                 _own_f = fill_owner_evidence(parsed, _eps_g, ckey, result.get("_eval_subs"))
                 if _own_f:
-                    logger.info("🧭 늦게 떠올린 사례의 주인 하위역량을 근거 후보로 [%s] %s", ckey, _own_f)
+                    logger.info("🧭 판정기가 근거를 비운 하위역량의 자기 사례를 근거 후보로 [%s] %s", ckey, _own_f)
             candidates = {
                 s: {"evidence": p.get("evidence") or [],
                     "claimed_level": (p.get("level") or 1),

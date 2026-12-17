@@ -131,6 +131,15 @@ def _sub_state(row: Dict[str, Any]) -> tuple:
     return (bool(row.get("measured")), row.get("level"), row.get("gate_status"), bool(row.get("upper_partial")))
 
 
+def settle_filled(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """(2026-12-18 P30-1 A-1) 코드가 자기 사례의 문장으로 채운 근거(owner_filled)는 판정기가 스스로 고른 근거로 측정된 run 이 하나도 없을 때만 쓴다 —
+    있으면 채운 run 을 종전처럼 '근거 후보 없음'으로 되돌린다(채운 근거의 주장 수준은 낮게 잡혀 있어, 그대로 세면 그 칸의 수준을 끌어내린다)."""
+    if not any(r and r.get("owner_filled") for r in rows) or not any(r and r.get("measured") and not r.get("owner_filled") for r in rows):
+        return rows
+    return [{**r, "measured": False, "level": None, "score": None, "evidence": [], "gate_status": "n_a", "upper_partial": False, "upper_quote": None}
+            if (r and r.get("owner_filled")) else r for r in rows]
+
+
 def disagreeing_subs(run_results: List[Dict[str, Any] | None]) -> List[str]:
     """(2026-11-02 P3) 앞 run 들의 원장이 갈린 하위역량(측정 여부·레벨·게이트 상태 중 하나라도). 비면 전부 일치 → 마지막 run 생략.
     오류 폴백 run 이 있으면 전부 갈린 것으로 본다(마지막 run 을 전체 판정으로)."""
@@ -146,7 +155,7 @@ def disagreeing_subs(run_results: List[Dict[str, Any] | None]) -> List[str]:
         return subs
     out = []
     for s in subs:
-        states = {_sub_state((r.get("sub_ledger") or {}).get(s) or {}) for r in runs}
+        states = {_sub_state(x) for x in settle_filled([(r.get("sub_ledger") or {}).get(s) or {} for r in runs])}
         if len(states) > 1:
             out.append(s)
     return out
@@ -169,6 +178,7 @@ def gate_run_summary(run_result: Dict[str, Any], sub: str) -> Dict[str, Any]:
         "measured": bool(row.get("measured")),
         "gate_status": row.get("gate_status"),
         "evaluated": run_evaluated(run_result, sub),   # (P3) 생략·한정 판정 run 은 False
+        **({"owner_filled": True} if row.get("owner_filled") else {}),      # (P30-1) 코드가 자기 사례의 문장으로 채운 근거
         # (P20-1) 그 run 의 반 단계 표시·인용·버린 사유·표별 값(세 번째 표가 필요했는지) — 스위치가 켜져 있을 때만
         **({"upper_partial": bool(g.get("upper_partial")) if g else None,
             "upper_quote": g.get("upper_quote") if g else None,
@@ -215,11 +225,13 @@ def _run_level(run_result: Dict[str, Any] | None, sub: str):
     return _row_value(row)          # (P20-1) 값(정수 + 0.5) — 표시가 없으면 정수
 
 
-def pick_level_run(run_results: List[Dict[str, Any] | None], sub: str, level) -> int | None:
+def pick_level_run(run_results: List[Dict[str, Any] | None], sub: str, level, skip_filled: bool = False) -> int | None:
     """그 칸을 실제로 판정한 run 가운데 최종 레벨과 같은 레벨을 낸 첫 run 의 순번. 없으면 None(최종이 미측정이어도 None)."""
     if level is None:
         return None
     for i, r in enumerate(run_results):
+        if skip_filled and (((r or {}).get("sub_ledger") or {}).get(sub) or {}).get("owner_filled"):
+            continue      # (P30-1) 판정기가 고른 근거로 측정된 run 이 있으면 코드가 채운 run 은 쓰지 않는다(settle_filled)
         if run_evaluated(r, sub) and _run_level(r, sub) == level:      # (P20-1) 값으로 견준다(3 == 3.0, 3.5 는 3.5 를 낸 run)
             return i
     return None
@@ -285,7 +297,7 @@ def merge_competency(run_results: List[Dict[str, Any]], competency_key: str,
         # (2026-11-02 P3) 이 칸을 실제로 판정한 run 만 센다 — 생략된 마지막 run(None)·한정 판정에서 빠진 칸은 표가 아니다.
         #   앞 두 run 이 일치해 생략됐으면 2/2 일치 → stable. 갈려서 3회째를 돌렸으면 그 칸은 3표.
         _eval_runs = [r for r in run_results if run_evaluated(r, sub)]
-        rows = [(r.get("sub_ledger") or {}).get(sub) or {} for r in _eval_runs]
+        rows = settle_filled([(r.get("sub_ledger") or {}).get(sub) or {} for r in _eval_runs])
         asked = any((r.get("sub_ledger") or {}).get(sub, {}).get("asked")
                     for r in _eval_runs)
         m = classify_sub(rows, len(rows) or n_runs)
@@ -305,7 +317,7 @@ def merge_competency(run_results: List[Dict[str, Any]], competency_key: str,
             measured_count += 1
             disp_ev = m["evidence"]
             # (P12d) 최종 레벨을 낸 첫 run 의 인용을 맨 앞에 — 합집합·중복 제거는 그대로, 순서만 바뀐다.
-            level_run = pick_level_run(run_results, sub, _value)
+            level_run = pick_level_run(run_results, sub, _value, skip_filled=any(r.get("measured") and not r.get("owner_filled") for r in rows))
             if level_run is not None:
                 disp_ev = _lead_evidence(
                     ((run_results[level_run].get("sub_ledger") or {}).get(sub) or {}).get("evidence"), disp_ev)

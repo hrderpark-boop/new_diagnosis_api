@@ -79,14 +79,17 @@ def late_owner_note(episodes: list[dict] | None, chapter: str) -> str:
 
 
 def fill_owner_evidence(parsed: dict | None, episodes: list[dict] | None, chapter: str, only: list | None = None) -> list[str]:
-    """(P29-2 A-3) 늦게 떠올린 답으로 연 사례의 주인 하위역량에 판정기가 근거를 하나도 고르지 않았으면, 그 사례의 첫 답 문장을 근거 후보로 넣는다.
+    """(P29-2 A-3 · P30-1 A-1) 그 하위역량의 질문에 답한 사례(늦게 떠올린 답으로 연 사례, 또는 대화의 매핑이 강한 근거로 본 자기 사례)가 있는데
+    판정기가 근거를 하나도 고르지 않았으면, 그 사례의 첫 답 문장을 근거 후보로 넣는다.
     점수를 주는 것이 아니다 — 게이트가 사례 전체를 보고 수준을 정하고, 그 행동이 없으면 떨어뜨린다. 주장 수준은 판정기가 같은 사례로 다른 하위역량에 준 가장 높은 수준
     (없으면 2 — 게이트는 주장보다 올리지 못한다). only 가 있으면 그 하위역량들만(갈린 칸만 다시 보는 실행). 채운 하위역량 이름을 돌려준다."""
     from diag_project.services.episode_context import find_episode_for_quote
     out = []
     for e in episodes or []:
         sub = e.get("opener_sub")
-        if e.get("chapter") != chapter or not e.get("late") or not sub or sub not in (parsed or {}) or (only is not None and sub not in only):
+        # (2026-12-18 P30-1 A-1) 늦은 답이 아니어도 — 그 하위역량의 질문에 답했고 대화의 매핑이 강한 근거로 본 사례인데 판정기가 근거를 비웠으면 같은 길로 올린다
+        #   (12/17 실세션 인재육성: 계획을 물은 질문에 계획을 답했고 매핑은 강함이었는데 '사례 미확인'이 됐다)
+        if e.get("chapter") != chapter or not (e.get("late") or sub in (e.get("mapped") or [])) or not sub or sub not in (parsed or {}) or (only is not None and sub not in only):
             continue
         if (parsed[sub] or {}).get("evidence"):
             continue
