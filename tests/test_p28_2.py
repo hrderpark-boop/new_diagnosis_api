@@ -115,7 +115,8 @@ def test_p282_done_records_the_way_seen_in_the_text(monkeypatch):
     llm = _FakeLLM([json.dumps({"ask": "행동", "way": "나", "pick": 0, "receive": recv, "question": q}, ensure_ascii=False)])
     meta: dict = {}
     out = asyncio.run(V.render_s(llm, meta=meta, mode="mid", chapter="performance_management", sub_name="문제해결", persona_name="Lucas", case=CASE))
-    assert out[0] == f"{recv} {q}" and meta["way_seen"] == "가" and meta["empathy"] == 1 and meta["recv_guess"] == 1
+    # (P30-1 11) 공감은 한 문장 — 일을 짚는 앞 문장은 빠지고 공감 문장만 남는다
+    assert out[0] == f"하루 만에 자리를 다시 구해야 해서 꽤 다급하셨겠습니다. {q}" and meta["way_seen"] == "가" and meta["empathy"] == 1 and meta["recv_guess"] == 1
     llm = _FakeLLM([json.dumps({"ask": "결과", "way": "가", "pick": 0, "receive": "네, 그러셨군요.", "question": q}, ensure_ascii=False)])
     meta = {}
     asyncio.run(V.render_s(llm, meta=meta, mode="mid", chapter="performance_management", sub_name="문제해결", persona_name="Lucas", case=CASE))
@@ -260,6 +261,7 @@ def _lead_route(client, monkeypatch, answers: list[str]):
 
 def test_p282_route_three_steps_run_behind_a_lead_clause(client, seed_data, monkeypatch):
     """p281: '이미 말씀하신 일과는 다른 장면으로,' 앞 절이 붙은 여는 질문에 그냥 없다고 답했는데 '그 일뿐'으로 받아 세 단계가 나가지 않았다."""
+    monkeypatch.setattr(B, "retold_lately", lambda *a, **k: True)      # (P30-1 10) 앞 절은 직전 두 사례 안에서 같은 이야기를 다시 썼을 때만 — 여기서는 그 상황을 본다
     seen, ep, gl, sub, ch = _lead_route(client, monkeypatch, ["딱히 그런 일은 없었던 것 같아요.", "그런 적은 없었어요.", "없습니다."])
     assert len(seen) == 4, seen
     (i0, t0), (i1, t1), (i2, t2), (i3, t3) = seen
@@ -276,6 +278,7 @@ def test_p282_route_three_steps_run_behind_a_lead_clause(client, seed_data, monk
 
 def test_p282_route_only_that_reply_still_accepts_the_earlier_story(client, seed_data, monkeypatch):
     """리더가 앞의 일을 가리켜 그것뿐이라고 했을 때는 종전(P26-9)대로 — 그 일을 받아들여 꼬리 질문 하나(세 단계로 가지 않는다)."""
+    monkeypatch.setattr(B, "retold_lately", lambda *a, **k: True)      # (P30-1 10) 앞 절은 직전 두 사례 안에서 같은 이야기를 다시 썼을 때만 — 여기서는 그 상황을 본다
     seen, ep, gl, sub, ch = _lead_route(client, monkeypatch, ["아까 말씀드린 것 말고는 없습니다."])
     (i0, t0), (i1, t1) = seen
     assert any(l in t0 for l in C1.Q_LEADS)

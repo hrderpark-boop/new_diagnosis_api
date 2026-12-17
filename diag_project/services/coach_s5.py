@@ -79,7 +79,8 @@ RECV_LINES = (
     "일의 순서를 정하거나 말을 꺼낼 방법을 고르는 것 같은 평범한 업무 판단에는 붙이지 않는다. 한 사례에서 한 번만 쓴다. "
     "어려움을 말한 바로 그 답 뒤에만 붙인다 — 지나간 답의 어려움을 뒤늦게 꺼내지 않는다. "
     "그 상황에서 리더가 느꼈을 어려움을 짐작하는 말을 '~셨겠습니다' 꼴로 쓴다. 상황을 짚는 부분은 한 대목만, 열 어절 안팎이다 — 답을 통째로 다시 말한 뒤에 공감을 붙이지 않는다. "
-    "꼴을 섞는다: 상황을 짧은 한 문장으로 짚고 마음은 다음 문장에 따로 말하기, 마음을 먼저 말하고 리더가 한 일을 뒤에 붙이기, 상황을 이름씨로만 가리키고 마음을 말하기. "
+    "공감은 한 문장으로 끝낸다 — 상황과 마음을 두 문장으로 나누거나 공감 뒤에 다른 공감을 잇지 않는다. "
+    "꼴을 섞는다: 마음을 먼저 말하고 리더가 한 일을 뒤에 붙이기, 상황을 이름씨로만 가리키고 마음을 말하기. "
     "까닭을 대는 절('~으니', '~라서') 뒤에 마음을 잇는 꼴은 이 영역에서 한 번까지만 쓴다. "
     "짐작하는 것은 리더 본인의 마음뿐이다(당황, 난처함, 무거움 같은 것). 문장은 그 상황에 맞게 새로 쓴다. "
     "팀원이나 상대의 마음, 그 자리의 분위기, 일이 어떻게 흘러갔을지, 리더가 무엇을 했을지를 짐작하는 말은 공감이 아니다 — 어느 방식에서도 쓰지 않는다. "
@@ -118,6 +119,7 @@ Q_LINES = (
     "- 상대의 반응을 물을 때는 그 장면에 있던 사람과 그 사람이 보거나 들은 것을 넣어 묻는다 — 누가 무엇을 보고, 또는 듣고 뭐라고 했는지. "
     "'어떤 반응을 보였는지'라고 뭉뚱그려 묻는 꼴은 이 영역에서 두 번을 넘기지 않는다.\n"
     "- 실제로 한 일만 묻는다. '또 생긴다면', '그랬다면 어떻게 하시겠습니까' 같은 가정으로 묻지 않는다. 다음 번이 궁금하면 그 뒤에 실제로 있었던 일을 청한다.\n"
+    "- 한 일과 있었던 일만 묻는다. 그 일을 리더가 어떻게 여기는지, 무엇 덕분이라고 풀이하는지, 앞의 일과 뒤의 일이 무슨 관계인지는 묻지 않는다.\n"
     "- 리더가 말하지 않은 일을 있었던 것으로 깔고 묻지 않는다. 이미 답한 것, 없다고 한 것을 다시 묻지 않는다. 이 일에서 앞서 한 질문을 되풀이하지 않는다. "
     "리더가 하지 않았다거나 혼자만 했다고 한 것을 '~한 일이 있었다면' 하고 조건을 달아 되묻지도 않는다. "
     "묻기 전에 대화를 처음부터 훑는다 — 여는 답에 이미 상대의 반응이나 결과가 들어 있으면 그것은 들은 것이다. 기억나지 않는다고 한 장면은 말을 바꿔서도 다시 묻지 않는다. "
@@ -586,6 +588,9 @@ def fit_receive(recv: str, *, last_answer: str | None, persona_name: str | None,
     if not sents:
         return recv
     emp = set(empathy_sents(sents))
+    if emp and len(sents) > 1:      # (P30-1 11) 공감은 한 문장 — 처음 나온 공감 문장만 남긴다(12/18 실세션 갈등 턴: 공감이 두 문장이었다)
+        meta["emp_cut"] = " ".join(x for x in sents if x != next(y for y in sents if y in emp))[:120]
+        sents = [next(y for y in sents if y in emp)]
     if no_deed_answer(last_answer) and any(x not in emp and not _SHORT_ACK_RE.match(x) for x in sents):
         meta["undone_cut"] = " ".join(x for x in sents if x not in emp)[:120]
         return " ".join(x for x in sents if x in emp) or ack_for(persona_name, coach_said, lack=False, before=before, answer=last_answer)
@@ -718,6 +723,14 @@ _COND_Q_RE = re.compile(r"(?:있었|있으셨|하셨|했|됐|되었|있)다면(?
 
 def cond_question(question: str | None) -> bool:
     return bool(_COND_Q_RE.search(question or ""))
+
+
+# (2026-12-18 P30-1 11) 리더의 생각·풀이를 묻는 질문 — '…와 어떻게 이어져 있다고 보십니까'. 그때 무엇을 보고 정했는지를 묻는 것('보시고 정하셨습니까')은 한 일이다
+_THINK_Q_RE = re.compile(r"(?:다고|라고|거라고|지)\s*(?:보|생각하|여기|느끼)(?:십니까|세요|시나요|시는지|시는가요|시는지요)[^?]*\?|(?:어떤|무슨)\s*(?:의미|뜻)(?!이라고)[^?]*\?")
+
+
+def think_question(question: str | None) -> bool:
+    return bool(_THINK_Q_RE.search(question or ""))
 
 
 def named_ok(named: str | None, leader_texts: list[str] | None) -> bool:
@@ -939,6 +952,7 @@ NOTES = {
     "cond_q": "앞서 쓴 질문은 리더가 말하지 않았거나 없다고 한 일을 조건을 달아 되물었다. 조건을 달지 않고, 리더가 실제로 했다고 말한 일에서 아직 듣지 못한 것 하나를 묻는다.",
     "more_none": "앞서 쓴 것은 ask 가 '더'인데 리더가 이름만 말한 구체적인 것을 가리키지 못했다. 순서에서 아직 듣지 못한 것 하나를 묻는다.",
     "two_q": "앞서 쓴 것에는 물음이 둘이었다. 한 가지만 묻는다.",
+    "think_q": "앞서 쓴 질문은 리더의 생각이나 풀이를 물었다. 그 일에서 리더가 실제로 한 일이나 있었던 일 가운데 아직 듣지 못한 것 하나를 묻는다.",
 }
 _RECV_ISSUES = ("recv_self", "recv_lack", "recv_eval", "no_recv")
 _STATE_OK_RE = re.compile(r"잘\s*들었(?:습니다|어요)")
@@ -1020,6 +1034,8 @@ def text_issues(recv: str, question: str, *, leader_texts: list[str], case_qs: l
         out.append("broken_end")
     if cond_question(question):
         out.append("cond_q")
+    if think_question(question):
+        out.append("think_q")
     if hon_thing(both) or noun_hon(both):
         out.append("hon")
     if example_copy(both, leader_texts):
@@ -1191,7 +1207,7 @@ BRIDGE_SYSTEM = (
     "- 짧은 답이거나, 상대의 말이나 반응만 담긴 답이거나, 리더가 한 일이 없는 답이면 다) 짧은 호응이다: '네.', '그러셨군요.', '아, 그랬군요.'처럼 한두 어절로 받고 답의 내용은 옮기지 않는다. "
     "같은 호응은 한 영역에서 세 번을 넘기지 않는다. 받는 말에는 묻는 꼴('~던가요', '~나요')을 섞지 않는다.\n"
     "- 가) 공감은 입력에 '이 답에는 어려움이 담겨 있음'이라고 적혀 있을 때만: 그 상황에서 리더가 느꼈을 어려움을 짐작하는 말을 '~셨겠습니다' 꼴로 써도 된다. "
-    "상황은 한 대목만 짧게 가리킨다. 짐작하는 것은 리더 본인의 마음뿐이다. 팀원이나 상대의 마음, 그 자리의 분위기, 일이 어떻게 흘러갔을지는 짐작하지 않는다. "
+    "한 문장으로 끝내고 상황은 한 대목만 짧게 가리킨다. 짐작하는 것은 리더 본인의 마음뿐이다. 팀원이나 상대의 마음, 그 자리의 분위기, 일이 어떻게 흘러갔을지는 짐작하지 않는다. "
     "상황은 리더가 말한 그대로 가리키고 사실을 바꾸지 않는다. 그렇게 적혀 있지 않은 답에는 붙이지 않는다.\n"
     "- 리더가 없다, 하지 못했다, 기억나지 않는다고만 답했으면 짧은 호응만 쓴다 — 그 앞의 답을 끌어와 받지 않는다. "
     "'그럴 수 있습니다'는 그런 일이 없었다거나 기억나지 않는다고 한 답에만 쓴다 — 리더가 한 일을 말한 답에는 쓰지 않는다.\n"
@@ -1454,3 +1470,111 @@ REPEAT_NOTICE = {"formal": "방금 답과 같은 내용이 한 번 더 들어온
 def repeat_notice(persona_name: str | None) -> str | None:
     """합쇼체 코치(Lucas·Jessica·Daniel)의 부드러운 문구 — 해요체 코치는 종전 문구를 그대로 쓴다(None)."""
     return REPEAT_NOTICE["formal"] if _formal(persona_name) else None
+
+
+# ── (2026-12-18 P30-1) 시간대 인사 · 평소 방식으로 답한 여는 답 · '하나만 더'의 대상 · 쉬어 가기 뒤 ─────────────────────────────────
+# 6) 시간대는 05~11 아침 · 11~14 점심 · 14~18 오후 · 18~21 저녁 · 21~05 늦은 시간(한국 시각 — time_greeting 이 정한다).
+#    식사를 묻지 않고, 늦은 시간에는 시간대로 안부를 묻지 않는다
+GREETINGS = {
+    "polite": {"오전": "오늘 아침은 어떻게 시작하셨어요?", "점심": "오늘 오전은 어떻게 보내셨어요?", "오후": "오늘 오후는 어떻게 보내고 계세요?",
+               "저녁": "오늘 하루는 어떻게 보내셨어요?", "늦은 시간": "늦은 시간에 시간 내 주셨군요. 오늘 하루는 어떠셨어요?"},
+    "formal": {"오전": "오늘 아침은 어떻게 시작하셨습니까?", "점심": "오늘 오전은 어떻게 보내셨습니까?", "오후": "오늘 오후는 어떻게 보내고 계십니까?",
+               "저녁": "오늘 하루는 어떻게 보내셨습니까?", "늦은 시간": "늦은 시간에 시간 내 주셨군요. 오늘 하루는 어떠셨습니까?"},
+}
+# 둘째 잡담 — 식사·시간대·일을 넘겨짚지 않는다
+SMALLTALKS = {
+    "polite": ("요즘은 어떻게 지내고 계세요?", "쉬는 날에는 주로 어떻게 보내세요?", "요즘 일 말고 즐겨 하시는 게 있으세요?"),
+    "formal": ("요즘은 어떻게 지내고 계십니까?", "쉬는 날에는 주로 어떻게 보내십니까?", "요즘 일 말고 즐겨 하시는 것이 있으십니까?"),
+}
+SMALLTALK_SKIP_EOJEOL = 4      # 첫 안부의 답이 이 어절 수 이하면 둘째 잡담 없이 하는 일을 묻는다
+
+
+def _reg(persona_name: str | None) -> str:
+    return "formal" if _formal(persona_name) else "polite"
+
+
+def greeting(part: str | None, persona_name: str | None) -> str:
+    return GREETINGS[_reg(persona_name)].get(part or "") or GREETINGS[_reg(persona_name)]["저녁"]
+
+
+def smalltalk(persona_name: str | None, variant: int = 0) -> str:
+    rows = SMALLTALKS[_reg(persona_name)]
+    return rows[int(variant) % len(rows)]
+
+
+def skip_smalltalk(answer: str | None) -> bool:
+    return len((answer or "").split()) <= SMALLTALK_SKIP_EOJEOL
+
+
+def smalltalk_skipped(msgs: list) -> int:
+    """첫 안부의 답이 짧아 둘째 잡담 없이 하는 일을 물은 세션이면 1(라포 턴 수를 한 칸 당긴다), 아니면 0. msgs — 시간순.
+    종전 순서는 이름 · 안부의 답 · 잡담의 답 뒤에 하는 일을 묻는다(리더 답 셋) — 건너뛴 세션은 그 앞의 리더 답이 둘이다."""
+    if not C.s5_on():
+        return 0
+    role = lambda m: getattr(m.role, "value", m.role)      # noqa: E731
+    k = next((i for i, m in enumerate(msgs or []) if role(m) == "model" and m.probe_type_used == "ROLE_ASK"), None)
+    return 1 if (k is not None and sum(1 for m in msgs[:k] if role(m) == "user") == 2) else 0
+
+
+# 7) 여는 질문에 한 일을 말했지만 특정한 한 번이 아닌 답 — 사례 없음이 아니다. 같은 하위역량에서 그 가운데 한 번을 묻는다(세 단계 횟수에 세지 않는다)
+USUAL_ASKS = {
+    "polite": ("평소 그렇게 해 오셨군요. 그 가운데 기억나는 한 번을 들려주시겠어요?", "늘 그렇게 하고 계시는군요. 그 가운데 가장 최근에 있었던 한 번은 어떤 일이었어요?"),
+    "formal": ("평소 그렇게 해 오셨군요. 그 가운데 기억나는 한 번을 들려주시겠습니까?", "늘 그렇게 하고 계시는군요. 그 가운데 가장 최근에 있었던 한 번은 어떤 일이었습니까?"),
+}
+
+
+def usual_way(judged: dict | None, answer: str | None) -> bool:
+    """여는 답이 평소의 방식을 말한 것인가 — 칸 판정이 특정한 일이 아니라고 했지만(incident=false) 한 일 칸은 비어 있지 않고, 없다는 답도 아닐 때."""
+    j = judged or {}
+    if j.get("error") or j.get("no_case") or j.get("incident") is not False or C.none_only(answer):
+        return False
+    return (((j.get("slots") or {}).get("action") or {}).get("status")) in ("partial", "filled")
+
+
+def usual_ask(persona_name: str | None, coach_said: list[str] | None = None) -> str:
+    rows = USUAL_ASKS[_reg(persona_name)]
+    return next((r for r in rows if not any(r in (t or "") for t in coach_said or [])), rows[0])
+
+
+# 8) '하나만 더'의 대상 — 분석에서 미확인이거나 낮게 나올 하위역량
+DEEP_TURNS = 4      # 이만큼 물었거나 깊은 사례로 연 하위역량은 고르지 않는다
+_PLAN_RE = re.compile(r"(?:려고|려|기로|자고|도록)\s*(?:했|하였|합니다|하고\s*있|계획|생각|마음)|계획(?:한|했|하고|입니다|이)|할\s*(?:예정|생각|계획)|예정(?:입니다|이)")
+
+
+def done_deeds(answers: list[str] | None) -> list[str]:
+    """리더가 실제로 한 일을 말한 절 — 하려고 한 것·하기로 한 것(계획·의도)은 뺀다."""
+    return [d for a in (answers or []) for d in own_deeds(a) if not _PLAN_RE.search(d) and not re.match(r"^(?:했|하였)(?:습니다|어요|고|는데|지만)?[.\s]*$", d)]      # '넓히려고 했습니다'의 잘린 끝
+
+
+def final_rank(row: dict) -> int | None:
+    """row = {sub, turns, deep, said_none, spent, strong, answers}. 작을수록 먼저 묻는다. None 이면 고르지 않는다.
+    0 근거 문장이 하나도 거름을 통과하지 못함 · 1 한 일이 없이 계획·의도뿐 · 2 그 하위역량으로 연 사례가 강한 근거로 잡히지 않음 · 3 꼬리 질문 하나로 닫혀 한 일이 하나뿐."""
+    from diag_project.services.case_match import _told_sents
+    if row.get("said_none") or row.get("spent") or row.get("deep") or int(row.get("turns") or 0) >= DEEP_TURNS:
+        return None
+    answers = [a for a in row.get("answers") or [] if a]
+    if not any(_told_sents(a) for a in answers):
+        return 0
+    deeds = done_deeds(answers)
+    if not deeds:
+        return 1
+    if not row.get("strong"):
+        return 2
+    return 3 if (len(deeds) == 1 and int(row.get("turns") or 0) <= 2) else None
+
+
+def final_target(rows: list[dict]) -> tuple[str | None, list[list]]:
+    """(물을 하위역량 | None, 기록 [[하위역량, 순위]]) — 순위가 같으면 리더 턴이 적은 것, 그래도 같으면 정의 순서의 앞쪽."""
+    ranked = [(final_rank(r), int(r.get("turns") or 0), i, r["sub"]) for i, r in enumerate(rows or [])]
+    ok = [x for x in ranked if x[0] is not None]
+    return (min(ok)[3] if ok else None), [[x[3], x[0]] for x in ranked]
+
+
+def ask_only(coach_turn: str | None) -> str:
+    """(P30-1 9) 쉬어 가기 뒤 이어 가는 턴 — 질문 앞의 받는 말·건너가는 말을 떼고 질문만. 질문이 없거나 여러 줄 턴이면 그대로 둔다."""
+    t = (coach_turn or "").strip()
+    if not t or "\n" in t:
+        return t
+    sents = [x.strip() for x in split_sentences(t) if x.strip()]
+    k = next((i for i, x in enumerate(sents) if C.is_question(x)), None)
+    return " ".join(sents[k:]) if k else t

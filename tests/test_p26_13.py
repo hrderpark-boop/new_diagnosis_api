@@ -175,7 +175,7 @@ def test_p2613_final_ask_target_and_length(monkeypatch):
     store["covered"]["ch"].update({"다": [{"episode": 3, "strength": "strong"}], "라": [{"episode": 4, "strength": "strong"}]})
     assert B.weakest_sub(store, "ch", subs, skip_strong=True) is None      # 모두 잡혔으면 묻지 않는다
     src = (ROOT / "diag_project/routes/diagnoses.py").read_text(encoding="utf-8")
-    assert "skip_strong=_cv2.s5_on()" in src
+    assert "final_target as _ft_5" in src      # (P30-1 8) 5점 척도의 대상은 coach_s5.final_target 이 고른다(tests/test_p30_1.py) — weakest_sub 는 꺼진 경로
     long_q = "지난 한 해 동안 팀에서 새로 맡게 된 일 가운데 리더님이 처음부터 끝까지 직접 챙기셨던 일은 어떤 것이었습니까?"
     # (2026-12-14 P28-1) 이 아래는 5점 척도 사례 턴·넘어가는 턴의 옛 동작(P26)을 본 대목이라 뺐다 — 새 동작은 tests/test_p28_1.py
 

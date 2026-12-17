@@ -238,7 +238,8 @@ def _ep(kind, idx, sub, **kw):
     return {"kind": kind, "idx": idx, "opener_sub": sub, "status": "sweep_done", **kw}
 
 
-def test_p269_other_than_mark_rules():
+def test_p269_other_than_mark_rules(monkeypatch):
+    monkeypatch.setattr(B, "retold_lately", lambda *a, **k: True)      # (P30-1 10) 앞 절은 직전 두 사례 안에서 같은 이야기를 다시 썼을 때만 — 여기서는 그 상황을 본다
     ch = "people_management"
     strong = lambda tag: [{"episode": tag, "strength": "strong", "quote": "…"}]      # noqa: E731
     # 강한 근거로 잡혀 있을 때만
@@ -286,6 +287,7 @@ def test_p269_stub_route_lead_and_only_reply(client, seed_data, monkeypatch, sca
     monkeypatch.delenv("FM_REPEAT_OTHER", raising=False)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     (_on if scale5 else _off)(monkeypatch)
+    monkeypatch.setattr(B, "retold_lately", lambda *a, **k: True)      # (P30-1 10) 앞 절은 직전 두 사례 안에서 같은 이야기를 다시 썼을 때만 — 여기서는 그 상황을 본다
     from sqlalchemy.orm.attributes import flag_modified
     from diag_project.database import async_session
     from diag_project.models.diagnosis_session import DiagnosisSession
@@ -366,5 +368,5 @@ def test_p269_stub_route_lead_and_only_reply(client, seed_data, monkeypatch, sca
     assert eps[sub1].get("repeat_of") == 1 and int(eps[sub1].get("leader_turns") or 0) == 2 and eps[sub1].get("status") in ("sweep_done", "no_case"), eps[sub1]
     assert [g.get("other_than") for g in gl if g.get("other_than")][0] == "only" and sum(1 for g in gl if g.get("q_lead")) == 1
     assert any(g.get("repeat_accept") and g.get("other_than") == "only" for g in gl)
-    # 앞 절 없이 물은 둘째 하위역량의 없다는 답은 종전대로 사례 없음
-    assert eps[sub2].get("status") == "no_case" and eps[sub2].get("repeat_of") is None
+    # (P30-1 10) 앞 절 없이 물은 둘째 하위역량에서도 '그 일이 전부'라는 답은 강한 근거로 잡힌 앞의 그 사례로 받아들인다
+    assert eps[sub2].get("repeat_of") == 1 and eps[sub2].get("heard_in") == 1 and not eps[sub2].get("none_n"), eps[sub2]

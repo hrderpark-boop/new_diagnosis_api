@@ -281,7 +281,7 @@ def test_p2614_final_ask_target_shape_and_summary(monkeypatch):
     store["episodes"]["ch"][2]["said_none"] = 1
     assert B.weakest_sub(store, "ch", subs, skip_strong=True, skip_none=True) is None      # 남는 후보가 없다 — '하나만 더'를 하지 않는다
     src = (ROOT / "diag_project/routes/diagnoses.py").read_text(encoding="utf-8")
-    assert "skip_none=_cv2.s5_on()" in src and 'ep["said_none"] = 1' in src and '"none_left"' in src and src.count("n_heard=sum(") == 2
+    assert "final_target as _ft_5" in src and 'ep["said_none"] = 1' in src and '"none_shallow"' in src and src.count("n_heard=sum(") == 2
     # 질문의 꼴 — 예·아니오 금지 · 짐작 금지
     assert C1.final_question_why("팀원이 목표를 직접 정하게 해 보신 일이 있습니까?", "Jessica", [], []) == "yn_end"
     assert C1.final_question_why("팀원들은 그 목표를 어떻게 받아들였을 것 같습니까?", "Jessica", [], []) == "q_guess"

@@ -427,21 +427,34 @@ def covered_set(store: dict | None, chapter: str | None) -> set[str]:
 OTHER_THAN_AREA_MAX = 2      # (P26-9) 여는 질문 앞 절('앞에서 들려주신 일 말고') — 영역당 이 수까지
 
 
+def retold_lately(store: dict | None, chapter: str | None, n: int = 2) -> bool:
+    """(2026-12-18 P30-1 10) 직전 n 개 사례 안에서 리더가 앞에서 말한 일을 다시 꺼냈는가(repeat_of)."""
+    return any(e.get("repeat_of") is not None for e in episodes(store, chapter)[-n:])
+
+
+def heard_tag(store: dict | None, chapter: str | None, sub: str | None):
+    """같은 영역에서 이미 들은 사례 가운데 이 하위역량의 강한 근거로 잡힌 것의 표지(가장 뒤의 것) — 없으면 None.
+    (P30-1 10) 앞 절을 붙이지 않은 여는 질문에서도 리더가 '그 일뿐'이라고 하면 이 사례를 받아들인다(P28-3 의 처리를 앞 절과 떼어 둔다)."""
+    cov = ((((store or {}).get("covered") or {}).get(chapter or "", {}) or {}).get(sub or "") or [])
+    tags = [x.get("episode") for x in cov if isinstance(x, dict) and x.get("strength") == "strong" and x.get("episode") is not None]
+    return tags[-1] if tags else None
+
+
 def other_than_mark(store: dict | None, chapter: str | None, sub: str | None, *, area_max: int = OTHER_THAN_AREA_MAX) -> dict | None:
     """(2026-12-11 P26-9) 이 하위역량의 여는 질문 앞에 '앞에서 들려주신 일 말고' 절을 붙일 것인가 — 붙이면 {tag, n}, 아니면 None.
       · 같은 영역에서 이미 들은 사례가 이 하위역량의 강한 근거로 잡혀 있을 때만(covered — tag 는 그 가운데 가장 뒤의 사례)
       · 영역당 area_max 번까지 · 바로 앞 여는 질문에 썼으면 쓰지 않는다
       · n = 이 세션에서 앞 절을 이미 쓴 횟수(표현을 돌려 쓰는 순번 — 영역을 넘어 센다)
+      · (P30-1 10) 직전 두 사례 안에서 리더가 같은 이야기를 다시 썼을 때만(retold_lately)
     새 사례를 원장에 넣기 전에 부른다(순수 함수 — 원장을 바꾸지 않는다)."""
-    cov = ((((store or {}).get("covered") or {}).get(chapter or "", {}) or {}).get(sub or "") or [])
-    tags = [x.get("episode") for x in cov if isinstance(x, dict) and x.get("strength") == "strong" and x.get("episode") is not None]
-    if not tags:
+    tag = heard_tag(store, chapter, sub)
+    if tag is None or not retold_lately(store, chapter):
         return None
     eps = episodes(store, chapter)
     if sum(1 for e in eps if e.get("other_than")) >= int(area_max) or (eps and eps[-1].get("other_than")):
         return None
     n = sum(1 for ch_eps in ((store or {}).get("episodes") or {}).values() for e in (ch_eps or []) if isinstance(e, dict) and e.get("other_than"))
-    return {"tag": tags[-1], "n": n}
+    return {"tag": tag, "n": n}
 
 
 def weak_map(store: dict | None, chapter: str | None) -> dict[str, list[int]]:
@@ -529,7 +542,7 @@ def reopen_late(store: dict, chapter: str, ep: dict, prev: dict, *, prev_q: str)
     store = _drop_from_list(store, "sweep_asked", chapter, skipped)
     if skipped not in covered_set(store, chapter):
         store = _drop_from_list(store, "asked_subs", chapter, skipped)
-    ep = {k: v for k, v in ep.items() if k != "other_than"}
+    ep = {k: v for k, v in ep.items() if k not in ("other_than", "heard_in")}
     ep.update({"opener_sub": prev.get("opener_sub"), "opener_key": prev.get("opener_key"), "late_from": skipped, "late_q": prev_q})
     return update_episode(store, chapter, ep), ep
 

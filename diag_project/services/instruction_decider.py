@@ -689,7 +689,8 @@ async def build_turn_state(
 
     # 8-b. 라포 턴 수 (chapter=NULL 인 user 메시지 — 라포 완료 후 소급 변경된 것들)
     rapport_messages = [m for m in all_user_msgs if m.chapter is None]
-    rapport_turn_count = len(rapport_messages)
+    from diag_project.services.coach_s5 import smalltalk_skipped
+    rapport_turn_count = len(rapport_messages) + smalltalk_skipped(_msgs)      # (P30-1 6) 둘째 잡담을 건너뛴 세션(5점 척도에서만)
 
     # 8-c. 이 챕터의 실제 BEI AI 메시지 수 (CHAPTER_OPENING 발화 판별용).
     # 진단 전 단계(INTRO/CONFIRM/ALIGN/INTRO)는 제외 — 아직 BEI 시작 전이므로.

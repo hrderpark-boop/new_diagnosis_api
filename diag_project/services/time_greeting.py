@@ -17,9 +17,18 @@ DAYPART_BOUNDS = ((5 * 60, 11 * 60, "오전"), (11 * 60, 12 * 60, "오전 마무
                   (13 * 60 + 30, 18 * 60, "오후"), (18 * 60, 23 * 60, "저녁"))
 
 
+# (2026-12-18 P30-1) 5점 척도 경로의 경계 — 밤 열 시가 '저녁'에 들어 있었다
+DAYPART_BOUNDS_S5 = ((5 * 60, 11 * 60, "오전"), (11 * 60, 14 * 60, "점심"), (14 * 60, 18 * 60, "오후"), (18 * 60, 21 * 60, "저녁"))
+
+
+def _s5() -> bool:
+    from diag_project.services.scoring import scale5_on
+    return scale5_on()
+
+
 def daypart(hour: int, minute: int = 0) -> str:
     m = int(hour) * 60 + int(minute)
-    for lo, hi, name in DAYPART_BOUNDS:
+    for lo, hi, name in (DAYPART_BOUNDS_S5 if _s5() else DAYPART_BOUNDS):
         if lo <= m < hi:
             return name
     return "늦은 시간"
@@ -293,6 +302,9 @@ def build_rapport_first_turn_response(
     else:
         _q = greeting_question_for(current_ampm_phrase, persona_name)
 
+    if _s5():
+        from diag_project.services.coach_s5 import greeting as _greet_s5
+        _q = _greet_s5(current_ampm_phrase, persona_name)
     if is_hostile:
         # 공격성/불만 인식 — 반갑다며 해맑게 넘기지 않고 차분히 받아준다.
         return f"{lines['hostile']}{_q}"
