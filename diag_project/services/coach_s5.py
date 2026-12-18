@@ -1704,6 +1704,22 @@ def final_target(rows: list[dict]) -> tuple[str | None, list[list]]:
     return (min(ok)[3] if ok else None), [[x[3], x[0]] for x in ranked]
 
 
+def final_lead_kind(rank: int | None, last_sub: str | None, sub: str | None) -> str | None:
+    """(2026-12-18 P30-5 1) '하나만 더'의 문안 앞에 다른 때의 일을 청하는 절을 붙일 것인가 — 이미 사례를 들은 하위역량일 때만.
+    rank = final_rank 의 순위. 1 이상이면 그 하위역량으로 연 사례에서 근거 문장을 들었다(사례를 들음). 0 은 하나도 듣지 못함, None 은 고르지 않은 하위역량 — 붙이지 않는다.
+    last_sub = 이 영역에서 바로 앞에 닫힌 사례를 연 하위역량. 같으면 recent('방금 들려주신 일 말고'), 다르면 earlier('앞에서 들려주신 일 말고')."""
+    if not rank or not sub:
+        return None
+    return "recent" if last_sub == sub else "earlier"
+
+
+def final_only(answer: str | None) -> bool:
+    """(P30-5 1) 다른 때의 일을 청한 '하나만 더'에 '그 일뿐입니다'라고만 한 짧은 답인가 — 없다는 답으로 보고 그대로 마무리한다.
+    길이는 없다는 답의 결정론 판별(bei_engine.is_no_case_text)과 같이 40자 안 — 그 일 말고 다른 일을 길게 들려준 답은 아니다."""
+    t = re.sub(r"\s+", "", answer or "")
+    return bool(t) and len(t) <= 40 and only_that(answer)
+
+
 def ask_only(coach_turn: str | None) -> str:
     """(P30-1 9) 쉬어 가기 뒤 이어 가는 턴 — 질문 앞의 받는 말·건너가는 말을 떼고 질문만. 질문이 없거나 여러 줄 턴이면 그대로 둔다."""
     t = (coach_turn or "").strip()

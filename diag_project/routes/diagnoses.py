@@ -1574,6 +1574,15 @@ async def _submit_message_phase3a(
                 if _wk_f:
                     _store, _ep_f = _bei.open_final_ask(_store, chapter, _wk_f, _fsk_b(chapter, _wk_f))
                     _ep_f["opened_at"] = len(_ch_msgs_b)
+                    # (2026-12-18 P30-5 1) 이미 사례를 들은 하위역량이면(순위 1 이상 — 근거 문장이 하나라도 있다) 질문 앞에 다른 때의 일을 청하는 절을 붙인다.
+                    #   순위 0(근거 문장이 하나도 없음 — 사례를 듣지 못함)에는 붙이지 않는다. 그 사례가 바로 앞의 사례면 recent, 그보다 앞이면 earlier
+                    if _cv2.s5_on():
+                        from diag_project.services.coach_s5 import final_lead_kind as _flk_5
+                        _prev_f = [e for e in _bei.episodes(_store, chapter) if not e.get("final_ask")]
+                        _kind_f = _flk_5(next((r for s, r in (_tm.get("final_rank") or []) if s == _wk_f), None),
+                                         _prev_f[-1].get("opener_sub") if _prev_f else None, _wk_f)
+                        if _kind_f:
+                            _ep_f["final_lead"] = _kind_f
                     _store = _bei.update_episode(_store, chapter, _ep_f)
                     _store = _bei.set_chapter_state(_store, chapter, _bei.STATE_SWEEP)
                     current_target_sub = _wk_f
@@ -1806,6 +1815,10 @@ async def _submit_message_phase3a(
                 if _ep.get("final_ask"):
                     # (P24-4 2) '하나만 더'에 앞에서 한 답을 글자 그대로 다시 낸 것도 '앞의 일을 다시 말한 답'이다 — 없다는 답으로 치지 않는다
                     _no_case = bool(_jd.get("no_case")) or _bei.is_no_case_text(_bei_user_text)
+                    if not _no_case and _ep.get("final_lead"):
+                        # (P30-5 1) 다른 때의 일을 청한 '하나만 더'에 '그 일뿐입니다'라고 한 짧은 답 — 없다는 답이다(더 묻지 않고 그대로 마무리)
+                        from diag_project.services.coach_s5 import final_only as _fo_5
+                        _no_case = _fo_5(_bei_user_text)
                 _repeat_ask_now = False
                 # (2026-11-12 P11e-2) 여는 답이 이번 영역에서 이미 닫힌 사례와 같은 사건이면 새 사례·보완 사례로 올리지 않는다(사례 없음과 같은 길로 간다).
                 #   그 답에 새로 나온 사실은 원래 사례의 근거로만 덧붙이고(addenda), 덧붙인 칸과 인용을 그 사례에 따로 적는다.
@@ -2757,12 +2770,15 @@ async def _submit_message_phase3a(
                     _s1_text, _how_s1 = await _cs1.render_final_ask(
                         llm, chapter=chapter, sub_name=current_target_sub, convo=_conv_s1, fallback_q=str(_bei_anchor_text), asked_qs=_asked_s1,
                         sub_names=list(state.get("all_subcompetencies") or []), persona_name=_pn_s1, trace=_call_drops, meta=_meta_s1, heard=_heard_s1,
-                        fixed_q=(_final_anchor(current_target_sub) or None) if _cv2.s5_on() else None,      # (P29-4 7)
+                        # (P29-4 7) · (P30-5 1) 사례를 들은 하위역량이면 문안 앞에 다른 때의 일을 청하는 절(표시가 없으면 문안 그대로)
+                        fixed_q=(_cs1.with_lead(_cs1.final_lead(_bei_ep.get("final_lead")), _final_anchor(current_target_sub)) or None) if _cv2.s5_on() else None,
                         last=not _get_next_chapter(chapter),      # (P25 A-4) 마지막 영역에는 '넘어가기 전에' 문구를 쓰지 않는다
                         # (P26-14 4) 이 영역에서 들은 일의 수 — 적으면 요약 없이 잘 들었다는 말만(5점 척도에서만 쓰인다)
                         n_heard=sum(1 for e in _bei.episodes(session.self_assessment_data or {}, chapter)
                                     if e.get("status") not in ("open", "no_case", "repeat") and not e.get("final_ask")))
                     _tm["s1"] = f"final_ask:{_how_s1}"
+                    if _cv2.s5_on() and _bei_ep.get("final_lead") and _cs1.final_lead(_bei_ep.get("final_lead")) in (_s1_text or ""):
+                        _tm["q_lead"] = _cs1.final_lead(_bei_ep.get("final_lead"))      # (P30-5 1) 나간 앞 절을 적어 둔다
                 else:
                     _case_s1 = _ep_transcript(_bei_closed[-1]) if _bei_closed else []
                     if not _case_s1:      # 이번 턴에 닫힌 사례 기록이 없으면 이 영역의 끝 대화 몇 줄로 대신한다

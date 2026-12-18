@@ -428,6 +428,17 @@ def with_lead(lead: str | None, question: str | None) -> str:
     return f"{lead.strip()} {q}".strip() if (lead or "").strip() and q else q
 
 
+# (2026-12-18 P30-5 1) '하나만 더'의 앞 절 — 이미 사례를 들은 하위역량을 한 번 더 물을 때 다른 때의 일을 청한다(코드가 붙이는 고정 절 — 모델은 쓰지 않는다).
+#   말머리 규칙(P30-1 10 — 직전 두 사례 안에서 같은 이야기를 다시 썼을 때만)의 예외다. 사례를 듣지 못한 하위역량에는 붙이지 않는다.
+#   그 하위역량의 사례가 바로 앞의 사례면 '방금', 그보다 앞의 사례면 '앞에서'. 말투와 무관한 절이라 코치마다 따로 두지 않는다.
+FINAL_LEADS = {"recent": "방금 들려주신 일 말고 다른 때에,", "earlier": "앞에서 들려주신 일 말고 다른 때에,"}
+
+
+def final_lead(kind: str | None) -> str:
+    """'하나만 더'의 앞 절 — kind 는 사례 원장의 final_lead(recent | earlier). 표시가 없으면 빈 문자열."""
+    return FINAL_LEADS.get(str(kind or ""), "")
+
+
 # ── (2026-12-11 P26-10 6) 넘김말의 틀 — 같은 틀은 영역당 한 번, 세션 두 번까지(5점 척도) ─────────────────────────────────────────
 BRIDGE_FRAMES: tuple[tuple[str, "re.Pattern"], ...] = (
     ("눈을 돌리다", re.compile(r"눈(?:을|길을)?\s*돌|시선을")),
