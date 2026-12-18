@@ -52,6 +52,12 @@
   · 넘어가는 턴에서 방금 답이 한 일을 담은 긴 답이면 짧은 호응 대신 한 줄로 되짚는다. 이 영역에서 쓴 짧은 호응과 횟수를 입력에 준다(acks_block).
   · 두 번째 꼬리 질문: 주어 없이 이어진 상태를 말한 절('같은 과정을 계속 맡았습니다')은 리더가 한 일로 세지 않고, 낱말로 모르면 칸 판정을 본다. 하지 못했다는 답에도 한 번 더 묻는다.
   · 받는 말에 물음꼴이 섞인 것은 깨진 꼴이다. 물음을 하나로 줄일 때는 지난 일을 묻는 꼴로 맺는다. 보기의 질문은 그 장면의 낱말 없이는 설 수 없게 고쳤다.
+(2026-12-18 P30-3) 12/17 실세션 · p302 시뮬에서 남은 것 다섯:
+  · 계획·의도로만 답했으면(plan_answer) 입력에 PLAN_BLOCK — 그 가운데 실제로 해 본 것을 지난 일로 묻는다. 꼬리 질문의 답도 계획뿐이면 한 번 더(사례당 둘까지).
+  · '…신 것(일·적)이 있습니까'로 맺은 꼬리 질문은 코드가 '…은 무엇이었습니까'로 고쳐 쓴다(open_tail). 여는 질문과 사례 없음 고정 문안은 대상이 아니다.
+  · '그럴 수 있습니다'는 여는 질문에 사례가 없다·떠오르지 않는다고 한 답에만 — 이야기하던 일 안의 답(in_story)에는 고르지 않는다.
+  · '하나만 더'는 꼬리 질문을 둘 쓴 사례의 하위역량과 앞의 이야기를 되풀이해 답한 하위역량을 고르지 않는다(final_rank 의 tails · retold).
+  · 상대의 말·반응만 전한 답(other_only)은 짧은 호응으로 받는다 — 상대의 반응을 리더가 한 일처럼 바꿔 말하지 않는다.
 
 (2026-12-16 P29-6) 물음 둘을 하나로 줄일 때 리더가 한 일을 묻는 쪽을 남긴다(asks_deed). 꼬리 질문은 있었는지를 묻지 않고 무엇을·어떻게로 묻는다(_TAIL_OPEN)."""
 from __future__ import annotations
@@ -98,8 +104,9 @@ RECV_LINES = (
     "- 바로 앞 답만 받는다. 두세 턴 전의 답을 다시 받지 않는다. 그 답에 없는 것을 얹지 않는다 — 리더가 말하지 않은 행동이나 자리를 한 것처럼 말하지 않는다.\n"
     "- 받는 말에서 한 말을 질문에서 다시 풀어 말하지 않는다. 질문은 '그때', '그 자리에서', '그 뒤로'처럼 가리키는 말로 잇고, 새로 궁금한 것만 담는다.\n"
     "- 리더가 없다, 하지 않았다, 하지 못했다, 모르겠다, 기억나지 않는다고만 답했으면 짧은 호응만 쓴다. 그 앞의 답을 끌어와 받지 않는다. "
-    "'그럴 수 있습니다'는 그런 일이 없었다거나 기억나지 않는다고 한 답에만 쓴다 — 리더가 한 일을 말한 답에는 쓰지 않는다. "
+    "'그럴 수 있습니다'는 여는 질문에 그런 일이 없었다거나 떠오르지 않는다고 한 답에만 쓴다 — 이야기하던 일 안에서 하지 못했다거나 따로 한 것이 없다고 한 답, 리더가 한 일을 말한 답에는 쓰지 않는다. "
     "리더가 하지 않았다고 한 것, 두지 않았다고 한 것, 거기까지였다고 한 것은 받는 말에 옮기지 않는다 — 같은 답에 한 일이 있으면 그 일만 받고, 없으면 짧은 호응만 쓴다.\n"
+    "- 방금 답이 팀원이나 상대가 한 말, 보인 반응만 전한 답이면 짧은 호응만 쓴다. 상대의 말이나 반응을 리더가 그렇게 되게 한 일처럼 바꿔 말하지 않는다.\n"
     "- 받는 말은 리더가 한 일이나 겪은 상황을 받는 데서 끝낸다. 그 일이 어떤 뜻이었는지 풀이하거나 잘됐다고 값을 매기는 문장을 덧붙이지 않는다. 리더가 어떤 사람인지 규정하지 않는다.\n"
     "- 코치 자신의 감각이나 감정(들린다, 남는다, 느껴진다)을 말하지 않는다.\n"
     "- 무엇을 들었고 무엇이 남았는지, 리더의 일이 어느 정도에 이르렀는지를 말하지 않는다.\n\n"
@@ -559,12 +566,21 @@ def none_or_forgot(answer: str | None) -> bool:
     return no_follow(answer) and any(_FORGOT_RE.search(x) or _NO_CASE_RE.search(x) for x in sents)
 
 
-def ack_for(persona_name: str | None, coach_said: list[str] | None, *, lack: bool, before: str | None = None, answer: str | None = None) -> str:
+def in_story(leader_texts: list[str] | None) -> bool:
+    """(P30-3 3) 방금 답이 이야기하던 일 안에서 한 답인가 — 이 일에서 앞서 리더가 무엇이든 들려준 답(없다고만 한 답이 아닌 것)이 있다."""
+    return any(not C.none_only(t) for t in (leader_texts or [])[:-1])
+
+
+def ack_for(persona_name: str | None, coach_said: list[str] | None, *, lack: bool, before: str | None = None, answer: str | None = None,
+            in_case: bool = False) -> str:
     """정해 둔 짧은 호응 가운데 이 영역에서 가장 오래 쓰지 않은 것 — lack: 없다는 답을 받는 말 · 그 밖: 한 일이나 있었던 일을 받는 말.
-    answer — (P29-5 1) 리더의 방금 답. 사례가 없다거나 기억나지 않는다는 답이 아니면 '그럴 수 있습니다'는 고르지 않는다."""
+    answer — (P29-5 1) 리더의 방금 답. 사례가 없다거나 기억나지 않는다는 답이 아니면 '그럴 수 있습니다'는 고르지 않는다.
+    in_case — (P30-3 3) 이야기하던 일 안의 답. '바꾸지 못했다 · 따로 한 일은 기억나지 않는다'는 답에도 '그럴 수 있습니다'는 고르지 않는다(p296e t26 · p302 Jessica t27)."""
     rows = (LACK_ACKS if lack else SHORT_ACKS)["formal" if _formal(persona_name) else "polite"]
-    if not none_or_forgot(answer):
+    if in_case or not none_or_forgot(answer):
         rows = tuple(a for a in rows if not _CAN_BE_RE.search(a))
+    if not lack and other_only(answer):      # (P30-3 5) 상대의 말·반응만 전한 답 — 리더가 한 일을 받는 꼴('그러셨군요')은 고르지 않는다
+        rows = tuple(a for a in rows if "그러셨" not in a) or rows
     if "잘" in (before or ""):
         rows = tuple(a for a in rows if "잘" not in a)
     said = [(t or "").strip() for t in (coach_said or [])]
@@ -578,12 +594,31 @@ def no_deed_answer(answer: str | None) -> bool:
     return any(_lackish(x) for x in C._answer_sents(answer)) and not own_deeds(answer)      # 팀원이 '몰랐다고 했다'는 말은 리더가 하지 못한 일이 아니다
 
 
-def fit_receive(recv: str, *, last_answer: str | None, persona_name: str | None, coach_said: list[str] | None, meta: dict, before: str | None = None) -> str:
+def other_only(answer: str | None) -> bool:
+    """(P30-3 5) 상대의 말·반응만 전한 답인가 — 문장마다 팀원이나 상대가 주어이고(또는 그 사람의 말을 이어 옮긴 것이고) 리더가 한 일은 없다.
+    리더가 묻거나 들은 것으로 맺은 문장, 없다·못했다는 문장이 있으면 아니다(그 답은 종전 규칙이 받는다)."""
+    sents = C._answer_sents(answer)
+    if not sents or own_deeds(answer):
+        return False
+    other = False
+    for x in sents:
+        if _LEADER_SUBJ_RE.search(x) or _lackish(x) or _LEADER_HEARD_END_RE.search(x) or _NOD_RE.search(x):
+            return False
+        if not (_OTHER_SUBJ_RE.search(x) or (other and _QUOTE_RE.search(x))):
+            return False
+        other = True
+    return True
+
+
+def fit_receive(recv: str, *, last_answer: str | None, persona_name: str | None, coach_said: list[str] | None, meta: dict, before: str | None = None,
+                in_case: bool = False) -> str:
     """모델이 쓴 받는 말을 다듬는다 — ① 없다고만 한 답이면 정해 둔 짧은 호응 ② 크기를 재는 문장은 빼고, 남는 것이 없으면 짧은 호응 ③ 바로 앞 몇 턴에서 쓴 짧은 호응이면 다른 것으로.
-    (P29-5) ④ 한 일 없이 없다·못했다만 있는 답이면 공감 문장 말고는 짧은 호응으로 ⑤ '그럴 수 있습니다'는 사례가 없다·기억나지 않는다는 답에만."""
+    (P29-5) ④ 한 일 없이 없다·못했다만 있는 답이면 공감 문장 말고는 짧은 호응으로 ⑤ '그럴 수 있습니다'는 사례가 없다·기억나지 않는다는 답에만.
+    (P30-3) ⑥ in_case — 이야기하던 일 안의 답이면 '그럴 수 있습니다'를 쓰지 않는다 ⑦ 상대의 말·반응만 전한 답이면 공감 문장 말고는 짧은 호응으로."""
+    _ack = lambda lack: ack_for(persona_name, coach_said, lack=lack, before=before, answer=last_answer, in_case=in_case)      # noqa: E731
     if no_follow(last_answer):
         meta["lack_ack"] = 1
-        return ack_for(persona_name, coach_said, lack=True, before=before, answer=last_answer)
+        return _ack(True)
     sents = [x.strip() for x in split_sentences((recv or "").replace("\n", " ")) if x.strip()]
     if not sents:
         return recv
@@ -591,20 +626,21 @@ def fit_receive(recv: str, *, last_answer: str | None, persona_name: str | None,
     if emp and len(sents) > 1:      # (P30-1 11) 공감은 한 문장 — 처음 나온 공감 문장만 남긴다(12/18 실세션 갈등 턴: 공감이 두 문장이었다)
         meta["emp_cut"] = " ".join(x for x in sents if x != next(y for y in sents if y in emp))[:120]
         sents = [next(y for y in sents if y in emp)]
-    if no_deed_answer(last_answer) and any(x not in emp and not _SHORT_ACK_RE.match(x) for x in sents):
-        meta["undone_cut"] = " ".join(x for x in sents if x not in emp)[:120]
-        return " ".join(x for x in sents if x in emp) or ack_for(persona_name, coach_said, lack=False, before=before, answer=last_answer)
+    _undone, _other = no_deed_answer(last_answer), other_only(last_answer)
+    if (_undone or _other) and any(x not in emp and not _SHORT_ACK_RE.match(x) for x in sents):
+        meta["undone_cut" if _undone else "other_cut"] = " ".join(x for x in sents if x not in emp)[:120]
+        return " ".join(x for x in sents if x in emp) or _ack(False)
     if any(_CAN_BE_RE.search(x) for x in sents):      # no_follow 가 아닌 답 — 있었던 일을 말했다
         meta["canbe_swap"] = 1
-        sents = [x for x in sents if not _CAN_BE_RE.search(x)] or [ack_for(persona_name, coach_said, lack=False, before=before, answer=last_answer)]
+        sents = [x for x in sents if not _CAN_BE_RE.search(x)] or [_ack(False)]
     kept = [x for x in sents if x in emp or not recv_size(x, last_answer)]
     if len(kept) < len(sents):
         meta["size_cut"] = " ".join(x for x in sents if x not in kept)[:120]
         if not kept:
-            return ack_for(persona_name, coach_said, lack=False, before=before, answer=last_answer)
+            return _ack(False)
     if len(kept) == 1 and _BARE_ACK_RE.match(kept[0]) and any((t or "").strip().startswith(kept[0]) for t in (coach_said or [])[-ACK_GAP:]):
         meta["ack_turn"] = 1
-        return ack_for(persona_name, coach_said, lack=False, before=before, answer=last_answer)
+        return _ack(False)
     return " ".join(kept)
 
 
@@ -640,6 +676,22 @@ _QUOTE_RE = re.compile(r"(?:다고|라고|냐고|자고)(?:도|만|는)?\s*(?:�
 _NOD_RE = re.compile(r"(?:알겠|기억하겠|두겠|그러겠)다고(?:도|만|는)?\s*(?:말|답|대답)?\s*(?:했|하였)")      # 알겠다고 한 것은 들은 데까지다
 _NOT_DONE_RE = re.compile(r"(?:지(?:는|도|를)?\s*(?:않|못)|못\s*)[가-힣]*(?:았|했|었)(?:습니다|어요|고|는데|지만|으며)?[.\s]*$")      # 하지 못했다 · 하지 않았다로 맺은 절
 _LEADER_SUBJ_RE = re.compile(r"(?<![가-힣])(?:제가|저는|저도|저\s*혼자|제\s*손으로|직접)(?=\s)")
+# (P30-3 5) 묻거나 듣거나 살핀 것으로 맺은 문장 — 주어가 없어도 리더가 한 것이다('그 팀원이 처져 보여서 따로 불러 물어봤습니다')
+_LEADER_HEARD_END_RE = re.compile(r"(?:물었|물어\s*봤|물어봤|여쭸|여쭤봤|들었|들어\s*줬|들어\s*봤|살폈|살펴봤|지켜봤|확인했|파악했)(?:습니다|어요|지요)?[.\s]*$")
+
+
+# (P30-3 1) '맡겨 봤습니다 · 바꿔 봤습니다' — 해 본 일이다(본 것이 아니다). '표를 봤습니다 · 물어봤습니다 · 살펴봤습니다'는 종전대로 보고 들은 것
+_TRIED_RE = re.compile(r"([가-힣]+?)\s*봤(?:습니다|어요|지요|고|는데|지만|으며|더니|다가)?[.,，\s]*$")
+_TRIED_NOT_RE = re.compile(r"(?:물어|들어|살펴|지켜|여쭤|알아|찾아|돌아|둘러|바라|쳐다|들여다|내다|훑어|읽어|만나|먼저)$")
+
+
+def _tried(part: str) -> bool:
+    m = _TRIED_RE.search((part or "").strip())
+    if not m:
+        return False
+    w = m.group(1)
+    k = ord(w[-1]) - 0xAC00      # 앞말이 '-아/-어'로 이어진 꼴만('맡겨 · 해 · 바꿔 · 써') — '-다고 봤습니다 · 중요하게 봤습니다'는 본 것이다
+    return k % 28 == 0 and (k // 28) % 21 in (0, 1, 4, 6, 9, 10, 14) and w[-1] not in "가나다와서" and not _TRIED_NOT_RE.search(w)
 
 
 def own_deeds(answer: str | None) -> list[str]:
@@ -671,7 +723,7 @@ def own_deeds(answer: str | None) -> list[str]:
             w = [m.group(1) or (m.group(2) + "합") for m in _PRED_RE.finditer(part.strip() + ".")]
             if w and w[-1] == "있" and not re.search(r"고\s*있", part):      # '규칙이 있습니다'는 한 일이 아니다('풀고 있습니다'는 한 일이다)
                 continue
-            if w and not _HEARD_VERB_RE.search(w[-1]) and not _TALK_OPEN_RE.search(part):
+            if w and (not _HEARD_VERB_RE.search(w[-1]) or _tried(part)) and not _TALK_OPEN_RE.search(part):
                 out.append(part.strip())
     return out
 
@@ -688,6 +740,8 @@ def tail_again(slots: dict | None, answers: list[str] | None) -> bool:
     last = (answers or [""])[-1]
     if not (last or "").strip() or _FORGOT_RE.search(last):
         return False
+    if plan_answer(last) and not done_deeds(answers):
+        return True      # (P30-3 1) 여는 답도 꼬리 질문의 답도 계획·의도뿐 — 실제로 해 본 것을 한 번 더 묻는다(칸 판정이 계획을 한 일로 적었어도)
     if no_follow(last) and not _UNDONE_RE.search(last):
         return False
     act = (slots or {}).get("action") or {}
@@ -841,6 +895,34 @@ def trim_second(question: str | None, formal: bool) -> str:
     return q
 
 
+# (2026-12-18 P30-3 2) 꼬리 질문의 닫힌 꼴 — '…바꾸신 것이 있습니까' · '…이어 가신 일이 있습니까'(p302 Jessica t16·t25·t31). 지시문의 열린 꼴 줄로는 남았다
+_CLOSED_TAIL_RE = re.compile(r"^(?P<head>.*[가-힣])\s+(?P<n>것|일|적|게|건)(?:이|가|은|도)?\s*있(?:었|으셨|으시|으신)?[가-힣]{1,4}\?$")
+_CLOSED_STOP = {"그런", "이런", "저런", "비슷한", "다른", "같은", "어떤"}
+
+
+def closed_tail(question: str | None) -> bool:
+    """'…한 것(일·적)이 있습니까'로 맺은 질문인가 — 묻는 말(무엇·어떻게)이 없고, 있었는지 없었는지만 묻는다."""
+    q = (question or "").strip()
+    m = _CLOSED_TAIL_RE.match(q)
+    if not m or _WH_RE.search(re.split(r"[,，]", q)[-1]):      # 앞 절의 '무엇이 힘든지 물어보신 뒤'는 이 질문의 묻는 말이 아니다
+        return False
+    w = m.group("head").split()[-1]
+    return len(w) >= 2 and w not in _CLOSED_STOP and (ord(w[-1]) - 0xAC00) % 28 == 4      # 앞말이 '-신 · -는 · -던 · -한'으로 꾸미는 꼴
+
+
+def open_tail(question: str | None, formal: bool) -> str:
+    """닫힌 꼴로 맺은 꼬리 질문을 무엇을 묻는 꼴로 — '…바꾸신 것이 있습니까' → '…바꾸신 것은 무엇이었습니까'. 고칠 수 없으면 그대로 둔다."""
+    q = (question or "").strip()
+    if not closed_tail(q):
+        return q
+    m = _CLOSED_TAIL_RE.match(q)
+    head = m.group("head")
+    noun = "일은" if m.group("n") in ("일", "적") else "것은"
+    now = head.split()[-1].endswith(("는", "계신"))      # '먼저 해 오는 일 · 달리 하고 계신 것' — 지금도 이어지는 것
+    end = ("무엇입니까?" if now else "무엇이었습니까?") if formal else ("무엇이에요?" if now else "무엇이었어요?")
+    return _keep(f"{head} {noun} {end}", q)
+
+
 def _keep(new: str, old: str) -> str:
     return new if (C.has_question(new) and len(new.split()) >= 3 and not C.broken_end(new)) else old
 
@@ -901,11 +983,15 @@ def build_user(mode: str, *, chapter: str, sub_name: str | None, case: list[tupl
     head = base[: -len(_TAIL_MARK)] if base.endswith(_TAIL_MARK) else base
     last = next((t for r_, t in reversed(case or []) if r_ == "user"), "")
     return head + ways_block(coach_said) + thens_block(coach_said) + reacts_block(coach_said) + (
+        PLAN_BLOCK if (mode == "mid" and not late and plan_answer(last)) else
         HEARD_BLOCK if (single_tail and not prior and not tail_last and heard_only(last)) else "") + (
         LATE_BLOCK if late else HARD_BLOCK if hard_hint(last, coach_said, chapter=chapter, case=case) else PLAIN_BLOCK) + (f"[다시 쓰기] {note}\n\n" if note else "") + "이제 JSON 으로 씁니다."
 
 
 HEARD_BLOCK = ("[이 답에서 리더가 한 일은 묻고, 듣고, 알아차린 데까지다] 그래서 리더가 무엇을 했는지를 묻는다.\n\n")
+# (2026-12-18 P30-3 1) 하려는 것·계획한 것·하려고 했던 것만 말한 답 — 12/17 실세션 인재육성: 계획만 들은 채 닫혀 2.0 에 머물렀다(3.0 은 직접 만들어 적용한 것)
+PLAN_BLOCK = ("[이 답은 아직 한 일이 아니다 — 하려는 것, 계획한 것, 하려고 했던 것이다] 계획의 내용을 되짚거나 더 캐묻지 않는다. "
+              "그 가운데 지금까지 실제로 해 본 것이 무엇이었는지를 지난 일로, 무엇을·어떻게의 열린 꼴로 묻는다.\n\n")
 
 # (2026-12-16 P29-1 B-4) 방금 없다고 한 질문의 일을 늦게 떠올린 답 — 받는 말은 코드가 붙인다
 LATE_RECV = {"formal": "아, 앞에서 여쭌 일이 떠오르셨군요.", "polite": "아, 앞에서 여쭤본 일이 떠오르셨군요."}
@@ -1119,6 +1205,9 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
         recv, n_il, broken_il = C.strip_instruction_leak(o["receive"])
         recv, q0 = split_lead(recv, o["question"])
         q = trim_second(q0, _formal(persona))
+        _q_open = open_tail(q, _formal(persona))      # (P30-3 2)
+        if _q_open != q:
+            meta["q_open"], q = q[:200], _q_open
         # (P28-5 3) '더'는 '그 뒤'를 묻기 전에도 같은 규칙 — 가리킨 것이 없거나 조건을 달아 되묻는 것이면 닫고, 아직 닫을 수 없는 턴이면 한 번 다시 쓴다
         more = done or (o["ask"] == "더" and not single_tail and not prior)
         more_bad = more and (not named_ok(o["named"], leader_texts) or cond_question(q))
@@ -1130,7 +1219,7 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
         if q != q0:
             meta["q_trim"] = q0[:200]
         recv = (LATE_RECV["formal" if _formal(persona) else "polite"] if late else
-                fit_receive(recv, last_answer=last_answer, persona_name=persona, coach_said=coach_said, meta=meta))
+                fit_receive(recv, last_answer=last_answer, persona_name=persona, coach_said=coach_said, meta=meta, in_case=in_story(leader_texts)))
         text = f"{recv} {q}".strip()
         ok, why_c = C.check(text, mode=mode, persona_name=persona, leader_texts=leader_texts)
         issues = ([] if ok else [why_c]) + text_issues(recv, q, leader_texts=leader_texts, case_qs=case_qs, asked=asked, plan=plan)
@@ -1176,7 +1265,7 @@ def _settle(recv: str, q: str, info: dict, issues: list[str], ok: bool, how: str
     _soft = any(x in issues for x in ("crit_word", "state_talk", "broken_end", "hon", "instr_leak")) and _recv_only_bad(recv, q, leader_texts)
     if recv_bad or (not ok) or _soft:
         _la = leader_texts[-1] if leader_texts else ""
-        ack = ack_for(persona, coach_said, lack=no_follow(_la), answer=_la)
+        ack = ack_for(persona, coach_said, lack=no_follow(_la), answer=_la, in_case=in_story(leader_texts))
         meta["recv_swap"] = "+".join(recv_bad or [x for x in issues if x not in ("same_q", "again", "two_q")] or ["check"])
         recv = ack
         info = {**info, "way": "다", "recv": 1}
@@ -1205,12 +1294,13 @@ BRIDGE_SYSTEM = (
     "맺는 꼴을 섞는다 — '~셨네요' 하나로 굳지 않게 '~하신 거네요', '~셨군요'로도 맺는다. "
     "그 일의 크기를 재지 않는다 — 어디까지였는지, 얼마나 작거나 큰지, 얼마나 잘됐는지, 상대가 속으로 어떻게 여겼을지는 말하지 않는다.\n"
     "- 짧은 답이거나, 상대의 말이나 반응만 담긴 답이거나, 리더가 한 일이 없는 답이면 다) 짧은 호응이다: '네.', '그러셨군요.', '아, 그랬군요.'처럼 한두 어절로 받고 답의 내용은 옮기지 않는다. "
+    "상대의 말이나 반응을 리더가 그렇게 되게 한 일처럼 바꿔 말하지 않는다. "
     "같은 호응은 한 영역에서 세 번을 넘기지 않는다. 받는 말에는 묻는 꼴('~던가요', '~나요')을 섞지 않는다.\n"
     "- 가) 공감은 입력에 '이 답에는 어려움이 담겨 있음'이라고 적혀 있을 때만: 그 상황에서 리더가 느꼈을 어려움을 짐작하는 말을 '~셨겠습니다' 꼴로 써도 된다. "
     "한 문장으로 끝내고 상황은 한 대목만 짧게 가리킨다. 짐작하는 것은 리더 본인의 마음뿐이다. 팀원이나 상대의 마음, 그 자리의 분위기, 일이 어떻게 흘러갔을지는 짐작하지 않는다. "
     "상황은 리더가 말한 그대로 가리키고 사실을 바꾸지 않는다. 그렇게 적혀 있지 않은 답에는 붙이지 않는다.\n"
     "- 리더가 없다, 하지 못했다, 기억나지 않는다고만 답했으면 짧은 호응만 쓴다 — 그 앞의 답을 끌어와 받지 않는다. "
-    "'그럴 수 있습니다'는 그런 일이 없었다거나 기억나지 않는다고 한 답에만 쓴다 — 리더가 한 일을 말한 답에는 쓰지 않는다.\n"
+    "'그럴 수 있습니다'는 여는 질문에 그런 일이 없었다거나 떠오르지 않는다고 한 답에만 쓴다 — 이야기하던 일 안에서 하지 못했다거나 따로 한 것이 없다고 한 답, 리더가 한 일을 말한 답에는 쓰지 않는다.\n"
     "- 리더의 문장을 그대로 옮기지 않는다. 그 답에 없는 것을 얹지 않는다 — 리더가 말하지 않은 행동을 한 것처럼 말하지 않는다. "
     "리더가 하지 않았다고 한 것, 두지 않았다고 한 것은 옮기지 않는다 — 한 일만 받는다.\n"
     "- 그 일이 어떤 뜻이었는지 풀이하거나 잘됐다고 값을 매기는 문장을 덧붙이지 않는다. 리더가 어떤 사람인지 규정하지 않는다. 코치 자신의 감각이나 감정을 말하지 않는다.\n\n"
@@ -1232,9 +1322,9 @@ _BR_EX_FORMAL = (
     ("기사님들이 배차표를 제각각 적어서, 한 장에 모아 벽에 붙이고 바뀐 것은 그 위에만 고치게 했습니다.", "",
      "배차는 벽에 붙인 한 장만 보면 되게 하신 거네요.", ""),
     ("그때 기사님들이 뭐라고 했는지는 기억이 나지 않습니다.", "",
-     "그럴 수 있습니다.", ""),
+     "네, 알겠습니다.", ""),
 )
-_BR_EX_POLITE = tuple((a, b, c.replace("않으셨겠습니다", "않으셨겠어요").replace("그럴 수 있습니다", "그럴 수 있어요"), d) for a, b, c, d in _BR_EX_FORMAL)
+_BR_EX_POLITE = tuple((a, b, c.replace("않으셨겠습니다", "않으셨겠어요").replace("네, 알겠습니다.", "네, 알겠어요."), d) for a, b, c, d in _BR_EX_FORMAL)
 # 고정 문장 — 사례가 없다는 답이 세 번 이어진 뒤에만 쓴다(P28-2 판정). 그 밖에 정해진 말이 필요한 자리(없다는 답이 세 번에 못 미친 채 닫힌 이야기 ·
 #   두 번 쓴 이음말이 모두 걸린 턴)에는 이음말을 붙이지 않는다(P29-4 — 정해 둔 이음말 셋은 없앴다).
 NONE_BRIDGE = {"formal": "그러면 다음 이야기로 넘어가겠습니다.", "polite": "그러면 다음 이야기로 넘어가 볼게요."}
@@ -1369,7 +1459,8 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
         closing = C.clean(str((o or {}).get("closing") or "")).strip()
         bridge = C.clean(str((o or {}).get("bridge") or "")).strip() if link_on else ""      # 이음말 없이 가는 턴에 모델이 썼어도 쓰지 않는다
         if closing:
-            closing = fit_receive(closing, last_answer=leader_texts[-1] if leader_texts else "", persona_name=persona, coach_said=coach_said, meta=meta, before=bridge)
+            closing = fit_receive(closing, last_answer=leader_texts[-1] if leader_texts else "", persona_name=persona, coach_said=coach_said, meta=meta, before=bridge,
+                                  in_case=in_story(leader_texts))
         if not o or (not closing and not bridge):
             why, note = "parse", BRIDGE_NOTES["parse"]
             if attempt == 0:
@@ -1412,7 +1503,7 @@ def _bridge_settle(tries: list[tuple], how: str, meta: dict, persona: str | None
     if c_how == "swap":
         meta["closing_swap"] = "+".join(tries[-1][2])
         _la = (kw.get("leader_texts") or [""])[-1]
-        closing = ack_for(persona, coach_said, lack=no_follow(_la), before=bridge, answer=_la)
+        closing = ack_for(persona, coach_said, lack=no_follow(_la), before=bridge, answer=_la, in_case=in_story(kw.get("leader_texts")))
     elif c_how:
         meta["closing_kept"] = c_how
     return out(closing, bridge, how)
@@ -1541,16 +1632,34 @@ DEEP_TURNS = 4      # 이만큼 물었거나 깊은 사례로 연 하위역량�
 _PLAN_RE = re.compile(r"(?:려고|려|기로|자고|도록)\s*(?:했|하였|합니다|하고\s*있|계획|생각|마음)|계획(?:한|했|하고|입니다|이)|할\s*(?:예정|생각|계획)|예정(?:입니다|이)")
 
 
+# (P30-3 1) 계획·의도로 맺은 문장 — '…하려고 합니다 · …할 계획입니다 · …하려고 했습니다 · …하려고 계획한 적이 있습니다'. '-기로 했습니다'(정한 일)는 아니다
+_PLAN_END_RE = re.compile(r"(?:(?<!않으)(?:려고\s*|려\s+)(?:했습니다|했어요|합니다|해요|하고\s*있습니다|하고\s*있어요|하는\s*중입니다|계획한\s*적이\s*있습니다|계획했습니다|계획하고\s*있습니다)|계획(?:입니다|이에요|이었습니다|이었어요)|[가-힣]\s*(?:예정|생각)(?:입니다|이에요))[.\s]*$")
+
+
+def plan_answer(answer: str | None) -> bool:
+    """(P30-3 1) 계획·의도로만 답했는가 — 하려고 한다 · 할 계획이다 · 하려고 했다는 말이 있고, 실제로 한 일을 말한 절은 없다(없다고만 한 답은 아니다)."""
+    sents = C._answer_sents(answer)
+    if not sents or no_follow(answer) or not any(_PLAN_END_RE.search(x) for x in sents):
+        return False
+    rest = [x for x in sents if not _PLAN_END_RE.search(x)]      # 계획으로 맺은 문장은 앞 절까지 계획이다('…부터 시작하게 하고, … 넓히려고 했습니다')
+    # 나머지 문장이 한 일로 맺었으면('…맡기고, …말해 주고 있습니다 · …물어봤어요') 계획뿐인 답이 아니다 — 상대가 주어인 문장과 없다는 문장은 한 일이 아니다
+    return not done_deeds(rest) and not any(C._S5_DEED_END_RE.search(x) and not _lackish(x) and not (_OTHER_SUBJ_RE.search(x) and not _LEADER_SUBJ_RE.search(x))
+                                            for x in rest)
+
+
 def done_deeds(answers: list[str] | None) -> list[str]:
     """리더가 실제로 한 일을 말한 절 — 하려고 한 것·하기로 한 것(계획·의도)은 뺀다."""
     return [d for a in (answers or []) for d in own_deeds(a) if not _PLAN_RE.search(d) and not re.match(r"^(?:했|하였)(?:습니다|어요|고|는데|지만)?[.\s]*$", d)]      # '넓히려고 했습니다'의 잘린 끝
 
 
 def final_rank(row: dict) -> int | None:
-    """row = {sub, turns, deep, said_none, spent, strong, answers}. 작을수록 먼저 묻는다. None 이면 고르지 않는다.
+    """row = {sub, turns, deep, said_none, spent, strong, answers, tails, retold}. 작을수록 먼저 묻는다. None 이면 고르지 않는다.
+    (P30-3 4) 꼬리 질문을 둘 쓴 사례의 하위역량(tails ≥ 2 — 이미 두 번 더 물었다)과 리더가 앞의 이야기를 되풀이해 답한 하위역량(retold)은 고르지 않는다.
     0 근거 문장이 하나도 거름을 통과하지 못함 · 1 한 일이 없이 계획·의도뿐 · 2 그 하위역량으로 연 사례가 강한 근거로 잡히지 않음 · 3 꼬리 질문 하나로 닫혀 한 일이 하나뿐."""
     from diag_project.services.case_match import _told_sents
     if row.get("said_none") or row.get("spent") or row.get("deep") or int(row.get("turns") or 0) >= DEEP_TURNS:
+        return None
+    if int(row.get("tails") or 0) >= 2 or row.get("retold"):
         return None
     answers = [a for a in row.get("answers") or [] if a]
     if not any(_told_sents(a) for a in answers):

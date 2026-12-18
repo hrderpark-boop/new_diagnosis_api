@@ -151,6 +151,17 @@ class Leader:
                 self.start_episode(None)
                 self._no_case_open = False
                 return str(_uf[target_sub])
+            # (2026-12-18 P30-3 D) 프로필 plan_first {하위역량: [문장, …]} — 그 하위역량의 여는 질문에 아직 하지 않은 계획을 말하고, 이어진 물음마다 다음 문장을
+            #   차례로 답한다(계획 답 뒤에 코치가 실제로 해 본 것을 묻는지 확인용. 문장이 떨어지면 기억나는 게 없다고 답한다. 없는 프로필의 답은 바뀌지 않는다)
+            self._pf_left = None
+            _pf = self.p.get("plan_first") or {}
+            if target_sub and target_sub in _pf and target_sub not in getattr(self, "_pf_done", set()):
+                self._pf_done = getattr(self, "_pf_done", set()) | {target_sub}
+                _rows_pf = [str(x) for x in (_pf[target_sub] or [])]
+                self._pf_left = _rows_pf[1:]
+                self.start_episode(None)
+                self._no_case_open = False
+                return _rows_pf[0] if _rows_pf else self._no_case_reply()
             # (2026-12-16 P29-2 D) 프로필 late_recall [하위역량] — no_case_first 로 세 번 없다고 한 뒤, 바로 다음 여는 질문에 "아 맞다."로 앞 질문의 사례를 말한다(없는 프로필의 답은 바뀌지 않는다)
             _lr = getattr(self, "_late_sub", None)
             self._late_sub = None
@@ -188,6 +199,8 @@ class Leader:
             if ep.get("opening"):   # (2026-11-15 P13 중간 판정 1) 요약형 프로필 — 여는 답은 프로필 문장 그대로(LLM 을 거치지 않는다). 상황 칸은 따로 물으면 답한다.
                 return str(ep["opening"])
             return await self._say("context", coach_text, opening=True)
+        if self.current is None and getattr(self, "_pf_left", None) is not None:      # (P30-3 D) 계획으로 답한 뒤의 물음 — 정해 둔 문장을 차례로
+            return self._pf_left.pop(0) if self._pf_left else self.NO_MATERIAL
         if self.current is None and getattr(self, "_uf_sub", None):      # (P30-2 4) 평소 방식으로 답한 바로 다음 물음 — 그 가운데 한 번을 꺼낸다
             _sub_u, self._uf_sub = self._uf_sub, None
             ep = self.pick_episode(getattr(self, "_uf_chapter", "") or chapter or "", _sub_u)

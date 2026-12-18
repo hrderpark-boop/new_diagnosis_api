@@ -1542,7 +1542,9 @@ async def _submit_message_phase3a(
                     _ans_f.append(_bei_user_text)      # 이번 턴에 닫힌 사례의 마지막 답
             return {"sub": sub, "turns": sum(int(e.get("leader_turns") or 0) for e in _own_f), "said_none": any(e.get("said_none") for e in _own_f), "spent": sub in spent,
                     "deep": any(e.get("kind", "episode") == "episode" and e.get("status") not in ("no_case", "repeat") for e in _own_f), "answers": _ans_f,
-                    "strong": any(lb.get("sub") == sub and lb.get("strength") == "strong" for e in _own_f for lb in (e.get("labels") or []))}
+                    "strong": any(lb.get("sub") == sub and lb.get("strength") == "strong" for e in _own_f for lb in (e.get("labels") or [])),
+                    # (P30-3 4) 꼬리 질문을 둘 쓴 사례 · 앞의 이야기를 되풀이해 답한 사례
+                    "tails": max((int(e.get("leader_turns") or 0) - 1 for e in _own_f), default=0), "retold": any(e.get("repeat_of") is not None for e in _own_f)}
 
         def _next_after_close() -> None:
             nonlocal _bei_ep, instruction_used, _store, current_target_sub
