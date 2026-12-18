@@ -90,11 +90,16 @@ def test_p285_more_needs_a_named_thing_before_then_as_well(monkeypatch):
     ok = _j(ask="더", named="총무과 직원이 만들었습니다", question="총무과 직원은 순서표를 무엇을 보고 만들었습니까?")
     text, how, meta = _run(_FakeLLM([ok]), last, can_close=True)
     assert how == "llm" and meta["named"].startswith("총무과") and text.endswith("무엇을 보고 만들었습니까?")
-    assert S.cond_question("쓰인 일이 있었다면 어떻게 쓰였는지 들려주시겠습니까?") and not S.cond_question("그렇다면 그 표는 어떻게 만드셨습니까?")
+    assert S.cond_question("쓰인 일이 있었다면 어떻게 쓰였는지 들려주시겠습니까?", last) and not S.cond_question("그렇다면 그 표는 어떻게 만드셨습니까?", last)
+    # (2026-12-18 P30-4) 방금 답에 없다·하지 않았다는 말이 없으면 걸지 않는다 — 있었는지 모르는 지난 일을 조건으로 묻는 꼴이다
+    assert not S.cond_question("쓰인 일이 있었다면 어떻게 쓰였는지 들려주시겠습니까?", "순서표는 총무과 직원이 만들었습니다.")
     mid = dict(sub_name="문제해결", single_tail=False, then_asked=False)
     assert S.MORE_LINE in S.build_system("mid", "Lucas", can_close=False, prior=False, **mid) and S.MORE_LINE not in S.build_system("mid", "Lucas", can_close=True, prior=True, **mid)
     from tools.regression_check import _S5_HYPO_RE as rx
-    assert rx.search("그 표가 쓰인 일이 있었다면 어떻게 쓰였는지 들려주시겠습니까?") and not rx.search("그렇다면 그 표는 어떻게 만드셨습니까?") and not rx.search("떠오르시면 들려주시겠습니까?")
+    # (P30-4) 가정 질문은 앞으로의 일을 묻는 꼴만 — 없다고 한 일을 조건을 달아 되묻는 꼴은 방금 답과 함께 cond_question 이 본다(위)
+    assert not rx.search("그 표가 쓰인 일이 있었다면 어떻게 쓰였는지 들려주시겠습니까?") and not rx.search("그렇다면 그 표는 어떻게 만드셨습니까?") and not rx.search("떠오르시면 들려주시겠습니까?")
+    assert rx.search("그 표를 다른 지점에서도 쓰게 된다면 어떻게 하시겠습니까?") and rx.search("그런 일이 또 있다면 어떻게 하실 건가요?") and rx.search("다시 그 자리에 있었다면 어떻게 하셨을 것 같습니까?")
+    assert not rx.search("그런 일이 있었다면 그때 무엇을 어떻게 하셨는지 들려주시겠습니까?")
 
 
 CONVO = [("model", "최근에 순서를 바꾸신 일이 있습니까?"), ("user", DEED), ("model", THEN_Q), ("user", "요즘은 창구마다 아침에 순서표를 펴 놓고 시작합니다.")]

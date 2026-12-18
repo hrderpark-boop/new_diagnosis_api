@@ -78,7 +78,7 @@ def test_p294_tail_asks_what_the_leader_did(monkeypatch):
     assert S.tail_again(part, [HEARD, TOLD]) and S.tail_again({"action": {"status": "filled", "quote": HEARD}}, [HEARD, TOLD])
     for slots, ans in ((part, [HEARD, DID]), (part, [DID, TOLD]), (full, [HEARD, TOLD]), (part, [HEARD, "그 뒤는 기억이 잘 나지 않습니다."]), (part, [])):
         assert not S.tail_again(slots, ans), ans
-    assert S.tail_again(part, [HEARD, "따로 한 것은 없습니다."])      # (P29-5 4) 한 것이 없다는 답에는 그 뒤를 한 번 더 묻는다
+    assert not S.tail_again(part, [HEARD, "따로 한 것은 없습니다."])      # (P29-5 4) 한 번 더 묻게 했었다 → (P30-4 2) 묻지 않고 닫는다 — 그 답이 근거다
     case = [("model", "그런 일이 있으셨습니까?"), ("user", HEARD)]
 
     def _r(**kw):

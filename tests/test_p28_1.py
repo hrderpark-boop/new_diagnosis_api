@@ -128,11 +128,17 @@ def test_p281_rewrite_once_then_swap_the_receive_not_drop_it(monkeypatch):
     q = "그렇게 바꾼 뒤 대기 줄은 어떻게 달라졌습니까?"
     bad = "그 장면이 귀에 남습니다."      # 코치 자신의 감각 — 유지할 것
     good = "안내 직원까지 세우셨군요."
+    # (2026-12-18 P30-4 3) 받는 말만 걸렸으면 다시 쓰지 않는다 — 질문은 그대로 두고 받는 말만 짧은 호응으로 바꾼다(종전: 한 번 다시 쓰고, 남으면 바꿨다)
     llm = _FakeLLM([_j("결과", "나", bad, q), _j("결과", "나", good, q)])
     text, how, meta = _render(llm, mode="mid")
-    assert text == f"{good} {q}" and how == "llm_retry" and meta["rewrite"] == "recv_self" and S.NOTES["recv_self"] in llm.calls[1]["prompt"]
-    # 다시 써도 받는 말에 남았다 — 떼지 않고 짧은 호응으로 바꾼다(질문만 나가는 턴을 만들지 않는다)
-    llm = _FakeLLM([_j("결과", "나", bad, q), _j("결과", "나", bad, q)])
+    assert how == "llm" and len(llm.calls) == 1 and "rewrite" not in meta and good not in text
+    assert V.recv_of(text) and V.recv_of(text)[0] in S.SHORT_ACKS["formal"] and text.endswith(q) and meta["recv_swap"] == "recv_self" and meta["way"] == "다"
+    # 질문에도 걸린 것이 있으면 종전대로 한 번 다시 쓰고, 다시 써도 받는 말에 남았으면 떼지 않고 짧은 호응으로 바꾼다(질문만 나가는 턴을 만들지 않는다)
+    two = "그렇게 바꾼 것이 대기 줄과 어떻게 이어져 있다고 보십니까?"      # 생각을 묻는 질문 — 질문에 걸린다
+    llm = _FakeLLM([_j("결과", "나", bad, two), _j("결과", "나", good, q)])
+    text, how, meta = _render(llm, mode="mid")
+    assert text == f"{good} {q}" and how == "llm_retry" and "recv_self" in meta["rewrite"] and S.NOTES["recv_self"] in llm.calls[1]["prompt"]
+    llm = _FakeLLM([_j("결과", "나", bad, two), _j("결과", "나", bad, q)])
     text, how, meta = _render(llm, mode="mid")
     assert V.recv_of(text) and V.recv_of(text)[0] in S.SHORT_ACKS["formal"] and text.endswith(q) and meta["recv_swap"] == "recv_self" and meta["way"] == "다"
     # 받는 말이 비어 왔다 — 한 번 다시 쓰고, 그래도 비면 짧은 호응

@@ -812,8 +812,9 @@ S5_LIMITS: tuple[tuple[str, str, float | None, float], ...] = (
 )
 S5_DROPPED = ("a) 되짚는 턴 ≤ 30%", "b) 꼬리 질문 턴 받는 말 0", "8어절 미만 꼬리 질문 ≤ 1", "질문 길이 상한(60자 · 한 문장)")
 S5_SCOPE_INSTR = MAIN_INSTR + ("NO_CASE_REFRAME",)
-_S5_HYPO_RE = re.compile(r"(?:ㄴ다면|는다면|한다면|된다면|생긴다면|온다면|있다면|있었다면|이라면|라면)[^.?!]{0,40}(?:하시겠|하실|어떻게\s*하|어떨)|다시\s*한다면|만약|가정"
-                         r"|(?:있었|있으셨|하셨|했|됐|되었|있)다면(?=[\s,，])[^.?!]*\?")      # (P28-5 3) 조건을 달아 되묻는 꼴 — '…있었다면 …들려주시겠습니까'(p284 조직 t15 를 놓쳤다)
+# (2026-12-18 P30-4) 가정 질문은 앞으로의 일을 묻는 꼴만 센다('…한다면 어떻게 하시겠습니까'). 지난 일을 묻는 조건 꼴('…신 적이 있다면 그때 무엇을 어떻게 하셨는지')은 뺀다(p303 t33).
+#   없다고 한 일을 조건을 달아 되묻는 꼴(P28-5 3 · p284 조직 t15)은 리더의 방금 답과 함께 S5.cond_question 이 본다
+_S5_HYPO_RE = re.compile(r"(?:ㄴ다면|는다면|한다면|된다면|생긴다면|온다면|있다면|있었다면|이라면|라면)[^.?!]{0,40}(?:하시겠|하실|어떻게\s*하(?!셨(?!을)|신\s)|어떨)|다시\s*한다면|만약|가정")
 
 
 def s5_conditions(data: dict) -> dict:
@@ -843,7 +844,7 @@ def s5_conditions(data: dict) -> dict:
     no_recv = [tag(r) for r in scope if not S5.receive_sents(r.get("content"))
                and not (not V.recv_of(r.get("content")) and S5.carries_on((qs_of(r.get("content")) or [""])[0], _prev_u(r)))]
     # (P28-4) 가정 질문은 모델이 쓴 사례 안 질문만 본다 — 사전에 정해 둔 여는 질문('…적이 있었다면 어떤 일이었어요?')은 대상이 아니다
-    hypo = [tag(r) for r in inner if any(_S5_HYPO_RE.search(q) for q in qs_of(r.get("content")))]
+    hypo = [tag(r) for r in inner if any(_S5_HYPO_RE.search(q) or S5.cond_question(q, _prev_u(r)) for q in qs_of(r.get("content")))]
     state = [tag(r) for r in scope if S5._state_talk(r.get("content"))]
     mark = [tag(r) for r in area if V.mark_leak(r.get("content"), leader_all) or find_instruction_leak(r.get("content"))]
     broken = [tag(r) for r in scope if S5.broken_end(r.get("content"))]

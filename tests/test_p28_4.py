@@ -190,7 +190,11 @@ def test_p284_bridge_uses_the_same_receive_rules(monkeypatch):
 def test_p284_hypothetical_condition_looks_at_model_written_questions_only():
     sys.path.insert(0, str(ROOT / "tools"))
     import regression_check as RC
-    q = "네, 그러셨군요. 일을 다시 나누신 적이 최근에 있었다면 어떻게 하셨습니까?"
+    q = "네, 그러셨군요. 그런 일이 다시 생긴다면 어떻게 하시겠습니까?"
     row = lambda t, instr, v2: {"t": t, "role": "model", "chapter": "work_management", "instr": instr, "content": q, "guard": {"v2": v2, "total": 1.0}}      # noqa: E731
     c = RC.s5_conditions({"status": "completed", "rows": [row(1, "SWEEP_ANCHOR", None), row(2, "EPISODE_PROBE", "mid")]})
     assert c["hypo_n"] == 1 and c["hypo_list"][0].startswith("t2 ")
+    # (2026-12-18 P30-4) 지난 일을 묻는 조건 꼴은 가정 질문이 아니다 — 세지 않는다
+    q = "네, 그러셨군요. 일을 다시 나누신 적이 최근에 있었다면 어떻게 하셨습니까?"
+    c = RC.s5_conditions({"status": "completed", "rows": [row(1, "SWEEP_ANCHOR", None), row(2, "EPISODE_PROBE", "mid")]})
+    assert c["hypo_n"] == 0

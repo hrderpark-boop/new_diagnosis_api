@@ -34,9 +34,10 @@ def test_p296_trim_keeps_the_question_about_what_the_leader_did(q, formal, want)
 
 
 def test_p296_tail_questions_are_open():
+    # (2026-12-18 P30-4 1) '꼬리 질문은 있었는지를 묻지 않는다'를 되돌렸다 — 무엇을·어떻게는 리더가 했다고 말한 일을 더 물을 때만, 모르는 일은 있었는지를 묻는다
     for line in (S.TAIL_LINE, S.TAIL_EXEC_LINE, S.TAIL_LAST_LINE, S.TAIL_ONE_LINE):
-        assert S._TAIL_OPEN in line and line.endswith("\n") and "맺어도 된다" not in line
-    assert "달리 해 본 것이 무엇이었는지를 지난 일로 묻는다" in S.TAIL_LAST_LINE and "리더가 한 일을 묻는 것만 남기고" in S.OUT_LINES
+        assert S._TAIL_FORM in line and line.endswith("\n") and "맺어도 된다" not in line and "있었는지 없었는지를 묻지 않는다" not in line
+    assert not hasattr(S, "_TAIL_OPEN") and "리더가 한 일을 묻는 것만 남기고" in S.OUT_LINES
 
 
 def test_p296_acks_after_no_case_answers_are_left_out_of_the_run():

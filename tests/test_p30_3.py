@@ -47,24 +47,11 @@ def test_p303_plan_block_goes_into_the_input_and_tail_is_asked_again(monkeypatch
     assert 'ep.get("tail2") or int(ep.get("leader_turns") or 0) != 2' in src      # 둘의 상한은 그대로
 
 
-# ── 2. 꼬리 질문의 닫힌 꼴 — 무엇을 묻는 꼴로 ───────────────────────────────────────────────────────────────────
-def test_p303_closed_tail_is_rewritten_to_ask_what(monkeypatch):
+# ── 2. 꼬리 질문의 닫힌 꼴 — 무엇을 묻는 꼴로 → (2026-12-18 P30-4 1) 되돌렸다: 코드가 고쳐 쓰지 않는다 ─────────────────────────
+def test_p303_closed_tail_is_no_longer_rewritten(monkeypatch):
     _on(monkeypatch)
-    rows = (("그렇게 물어보신 뒤, 그 팀원이 맡은 역할에서 리더님이 실제로 바꾸신 것이 있습니까?", True, "그렇게 물어보신 뒤, 그 팀원이 맡은 역할에서 리더님이 실제로 바꾸신 것은 무엇이었습니까?"),
-            ("이후 다른 일을 전달할 때도 같은 방식으로 이어 가신 일이 있습니까?", True, "이후 다른 일을 전달할 때도 같은 방식으로 이어 가신 일은 무엇이었습니까?"),
-            ("그 일을 계기로, 그 팀원이 지금은 리더님께 먼저 해 오는 일이 있습니까?", True, "그 일을 계기로, 그 팀원이 지금은 리더님께 먼저 해 오는 일은 무엇입니까?"),
-            ("그 뒤로 달리 해 보신 게 있어요?", False, "그 뒤로 달리 해 보신 것은 무엇이었어요?"),
-            ("그런 일이 생길 때 팀에서 달리 하고 계신 게 있어요?", False, "그런 일이 생길 때 팀에서 달리 하고 계신 것은 무엇이에요?"),
-            ("무엇이 힘든지 들으신 뒤, 따로 챙기신 적이 있으세요?", False, "무엇이 힘든지 들으신 뒤, 따로 챙기신 일은 무엇이었어요?"))
-    for q, formal, want in rows:
-        assert S.closed_tail(q) and S.open_tail(q, formal) == want, (q, S.open_tail(q, formal))
-    # 묻는 말이 있는 질문 · 꾸미는 말이 없는 질문 · 사람이 있었는지를 묻는 질문은 그대로
-    for q in ("그 자리에서 어떤 일이 있었습니까?", "그런 일이 있었습니까?", "그 자리에 다른 분도 있었습니까?", "그 뒤로 팀원들은 어떻게 하고 있습니까?"):
-        assert not S.closed_tail(q) and S.open_tail(q, True) == q
     src = (ROOT / "diag_project/services/coach_s5.py").read_text(encoding="utf-8")
-    assert "_q_open = open_tail(q, _formal(persona))" in src      # 사례 안 턴(render)에서만 — 여는 질문과 사례 없음 고정 문안은 이 길을 지나지 않는다
-    for fixed in (S.NONE_STEP2, S.NONE_STEP3, S.USUAL_ASKS):
-        assert all(not S.closed_tail(t) for t in fixed.values() if isinstance(t, str))
+    assert not hasattr(S, "open_tail") and not hasattr(S, "closed_tail") and "open_tail(q" not in src and 'meta["q_open"]' not in src
 
 
 # ── 3. '그럴 수 있습니다' — 여는 질문에 사례가 없다·떠오르지 않는다는 답에만 ─────────────────────────────────────────
@@ -83,7 +70,7 @@ def test_p303_can_be_is_not_used_inside_a_story(monkeypatch):
     undone = "알게는 됐지만, 그때 맡은 일을 바꾸지는 못했습니다."
     assert "그럴 수" not in S.fit_receive("그럴 수 있습니다.", last_answer=undone, persona_name="Jessica", coach_said=[], meta={}, in_case=True)
     src = (ROOT / "diag_project/services/coach_s5.py").read_text(encoding="utf-8")
-    assert src.count("in_case=in_story(") == 4      # 사례 안 턴 둘 · 넘어가는 턴 둘
+    assert src.count("in_case=in_story(") == 5      # 사례 안 턴 셋(P30-4 3 의 recv_only 포함) · 넘어가는 턴 둘
     assert "여는 질문에 그런 일이 없었다거나 떠오르지 않는다고 한 답에만 쓴다" in S.RECV_LINES and "여는 질문에 그런 일이 없었다거나 떠오르지 않는다고 한 답에만 쓴다" in S.BRIDGE_SYSTEM
     assert all("그럴 수" not in c for _a, _b, c, _d in S._BR_EX_FORMAL + S._BR_EX_POLITE)      # 이야기 안의 답에 붙인 보기는 뺐다
 

@@ -296,7 +296,7 @@ def test_p282_system_lines_and_examples(monkeypatch):
                  "일이 크게 틀어졌거나, 사람 사이의 다툼이나 불만을 마주했거나, 팀원이 눈에 띄게 처지거나 힘들어하는 것을 마주했거나, 압박이나 부당한 요구를 받았거나, 실패한 일", "짐작하는 것은 리더 본인의 마음뿐이다",      # 8
                  "리더가 무엇을 했을지를 짐작하는 말은 공감이 아니다", "평범한 업무 판단에는 붙이지 않는다. 한 사례에서 한 번만 쓴다.",
                  "한 턴에 한 가지만 묻는다. 두 가지가 떠오르면 아래 순서에서 앞선 것 하나만 묻고", "한 문장 안에 물음 둘을 '-고', '-며'로 잇지 않는다.",      # 9
-                 "열린 꼴로 묻는다", "예나 아니오로 답이 끝나는 꼴로 맺지 않는다.",      # 10
+                 "열린 꼴로 묻는다", "있었는지 아직 듣지 못한 일은",      # 10 → (P30-4 1) 있었는지 모르는 일은 있었는지부터 묻는다
                  "풀이하거나 잘됐다고 값을 매기는 문장을 덧붙이지 않는다", "한 일이 있으면 그 일만 받고, 없으면 짧은 호응만 쓴다"):      # 12
         assert part in sys_f, part
     # p281 의 실제 문장(사용자가 든 금지 예)은 지시문·보기에 넣지 않았다 — 금지 예도 베낀다(CLAUDE.md)
@@ -305,8 +305,8 @@ def test_p282_system_lines_and_examples(monkeypatch):
         assert gone not in whole, gone
     # 해요체 코치 — 지시문의 꼴과 보기가 해요체
     sys_p = S.build_system("mid", "Ella", sub_name="문제해결", can_close=False, single_tail=False, prior=False, then_asked=False)
-    assert "'~셨겠어요'" in sys_p and "셨겠습니다" not in sys_p and "습니까" not in sys_p.replace("'~습니다/~습니까'", "") and "'있었어요', '됐어요'" in sys_p
-    assert "습니까" not in S.bridge_system("Ella").replace("'~습니다/~습니까'", "") and "'있었습니까', '됐습니까'" in sys_f
+    assert "'~셨겠어요'" in sys_p and "셨겠습니다" not in sys_p and "습니까" not in sys_p.replace("'~습니다/~습니까'", "") and "'~신 것이 있으세요', '~신 적이 있으세요'" in sys_p
+    assert "습니까" not in S.bridge_system("Ella").replace("'~습니다/~습니까'", "") and "'~신 것이 있습니까', '~신 적이 있습니까'" in sys_f      # (P30-4 1) 종전 보기는 '있었습니까', '됐습니까'(쓰지 말라는 꼴)였다
     # 보기 — 되짚기는 한 문장·열두 어절 이하, 짧은 호응은 한마디, 공감은 리더의 마음을 짐작한 문장, 질문은 한 가지를 열린 꼴로
     for rows in (S._EX_FORMAL, S._EX_POLITE):
         for said, way, recv, q in rows:
