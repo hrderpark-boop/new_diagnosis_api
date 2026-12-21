@@ -173,11 +173,11 @@ def test_p2615_ack_does_not_double_the_thanks(monkeypatch):
     llm, meta = _FakeLLM([]), {}
     text, how = asyncio.run(C1.render_area_close(llm, convo=convo, persona_name="Jessica", chapter="organization_management", n_heard=1, meta=meta))
     assert how == "fixed:few" and text == f"{f[3]} {thanks}" and text.count("잘") == 1
-    # 마지막 답 받기 — 한 일을 말한 답에는 짧은 한마디만 나가지 않는다(test_p26_14 의 같은 자리)
+    # 마지막 답 받기 — 한 일을 말한 답에는 짧은 한마디만 나가지 않는다(test_p26_14 의 같은 자리). (P31-1 B-5) 모델을 부르지 않고 '말씀 잘 들었습니다' 한 가지로 받는다
     ans = "지난달에 팀원 목표를 같이 적어 봤습니다. 그 뒤로 다시 보지는 않았습니다."
     llm = _FakeLLM(["그 뒤로 다시 보지는 않으셨군요.", "다시 보지는 못하셨군요."])
     text, how = asyncio.run(C1.render_final_receive(llm, question="질문?", answer=ans, persona_name="Jessica"))
-    assert not V.is_ack(text) and how == "fallback:recv_lack"
+    assert not V.is_ack(text) and how == "fixed:heard" and text == C1.FINAL_RECV_FALLBACK["formal"] and not llm.calls
 
 
 # ── 4. 깔고 묻는 꼴 ──────────────────────────────────────────────────────────────────────────────────────

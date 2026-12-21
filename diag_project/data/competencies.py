@@ -778,9 +778,35 @@ NONE_SCENES_S5: dict[str, str] = {
 }
 
 
+# (2026-12-22 P31-1 B-1) 5점 척도(FM_SCALE5=1) 경로에서만 바꿔 쓰는 여는 질문 문안 — {하위역량 키: {문안 번호(0부터): 문안}}.
+#   비전 문안 1: 12/21 실세션의 Olivia·Ella·Lucas 가 종전 문안("새로운 방향에 확신이 서지 않던 팀원들과 뜻을 맞추신 일")에 바뀐 것을 들이며 팀원을 설득한
+#   사례를 답했고, 대화 매핑이 그 사례를 변화관리·혁신의 근거로 보아 비전 칸이 비었다(Olivia '사례 미확인'). 팀이 갈 방향을 말하거나 함께 정한 일을 묻는다.
+#   꺼진 경로는 이 사전을 읽지 않는다(위 사전의 문안 그대로). 문안 2 와 사례 없음 2·3단계 문안은 그대로다.
+ANCHOR_QUESTIONS_S5: dict[str, dict[int, str]] = {
+    "vision_sharing": {0: "팀이 앞으로 어디로 가야 할지 팀원들에게 직접 이야기하거나 함께 정하신 일, 최근에 있으셨어요?"},
+}
+
+
+def _scale5_on() -> bool:
+    from diag_project.services.scoring import scale5_on
+    return scale5_on()
+
+
 def get_anchor_questions(sub_key: str) -> list[str]:
-    """하위역량 키 → 대상자에게 던지는 앵커 질문 2개(없으면 빈 리스트)."""
-    return list(SUBCOMPETENCY_ANCHOR_QUESTIONS.get(sub_key, []))
+    """하위역량 키 → 대상자에게 던지는 앵커 질문 2개(없으면 빈 리스트). (P31-1 B-1) 5점 척도에서는 ANCHOR_QUESTIONS_S5 의 문안으로 바꿔 넣는다."""
+    rows = list(SUBCOMPETENCY_ANCHOR_QUESTIONS.get(sub_key, []))
+    if rows and sub_key in ANCHOR_QUESTIONS_S5 and _scale5_on():
+        for i, q in ANCHOR_QUESTIONS_S5[sub_key].items():
+            if 0 <= i < len(rows):
+                rows[i] = q
+    return rows
+
+
+def anchor_questions_any(sub_key: str) -> list[str]:
+    """(P31-1 B-1) 이 하위역량의 여는 질문으로 나갔을 수 있는 문안 모두 — 지금의 문안에 더해, 5점 척도에서 바꾸기 전의 문안도 함께.
+    문안을 바꾸기 전에 진행한 세션의 리포트를 조회할 때 '여는 질문이 전달됐는가'를 종전 문안으로도 알아보는 데 쓴다. 꺼진 경로에서는 get_anchor_questions 와 같다."""
+    rows = get_anchor_questions(sub_key)
+    return rows + [q for q in SUBCOMPETENCY_ANCHOR_QUESTIONS.get(sub_key, []) if q not in rows]
 
 
 def find_sub_key_by_name(chapter_key: str, sub_name: str) -> str | None:

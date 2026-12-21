@@ -303,19 +303,21 @@ def test_p2614_final_ask_target_shape_and_summary(monkeypatch):
 def test_p2614_final_receive(monkeypatch):
     _on(monkeypatch)
     f = V.S5_ACKS["formal"]
-    # 없다 류 답 — 짧은 한마디(모델을 부르지 않는다)
+    # 없다 류 답 — 모델을 부르지 않는다. (P31-1 B-5) '하나만 더'의 답을 받는 말은 한 가지('말씀 잘 들었습니다') — 짧은 한마디를 고르던 것도 이 문장으로 모았다
     llm = _FakeLLM([])
     text, how = asyncio.run(C1.render_final_receive(llm, question="질문?", answer="딱히 떠오르는 일이 없습니다.", persona_name="Jessica", coach_said=[f"{f[0]} 앞의 질문?"]))
-    assert text == f[1] and how == "fixed:none" and len(llm.calls) == 0
-    # 한 일이 든 답 — 모델이 쓴다. 하지 않은 것을 되짚으면 다시 쓰고, 남으면 종전의 고정 문장((P26-15 3) 짧은 한마디로 바꾸지 않는다)
+    assert text == C1.FINAL_RECV_FALLBACK["formal"] and how == "fixed:heard" and len(llm.calls) == 0
+    # 한 일이 든 답 — (P31-1 B-5) 되짚지 않는다. 모델을 부르지 않고 같은 한 문장으로 받는다(종전: 모델이 쓰고, 하지 않은 것을 되짚으면 다시 쓰고, 남으면 이 고정 문장)
     ans = "지난달에 팀원 목표를 같이 적어 봤습니다. 그 뒤로 다시 보지는 않았습니다."
-    llm = _FakeLLM(["그 뒤로 다시 보지는 않으셨군요.", "팀원 목표를 같이 적어 보셨군요."])
+    for persona, reg in (("Jessica", "formal"), ("Ella", "polite")):
+        llm = _FakeLLM(["그 뒤로 다시 보지는 않으셨군요.", "팀원 목표를 같이 적어 보셨군요."])
+        text, how = asyncio.run(C1.render_final_receive(llm, question="질문?", answer=ans, persona_name=persona))
+        assert text == C1.FINAL_RECV_FALLBACK[reg] and how == "fixed:heard" and len(llm.calls) == 0
+    # 꺼진 경로는 종전대로 모델이 쓴다
+    monkeypatch.delenv("FM_SCALE5")
+    llm = _FakeLLM(["팀원 목표를 같이 적어 보셨군요."])
     text, how = asyncio.run(C1.render_final_receive(llm, question="질문?", answer=ans, persona_name="Jessica"))
-    assert text.startswith("팀원 목표를 같이 적어 보셨") and "않으셨" not in text and len(llm.calls) == 2 and V.S5_NOTES["recv_lack"] in llm.calls[1]["prompt"]
-    assert C1._FINAL_RECV_NONE_S5.strip() in llm.calls[0]["prompt"] + llm.calls[0].get("system_instruction", "")
-    llm = _FakeLLM(["그 뒤로 다시 보지는 않으셨군요.", "다시 보지는 못하셨군요."])
-    text, how = asyncio.run(C1.render_final_receive(llm, question="질문?", answer=ans, persona_name="Jessica"))
-    assert text == C1.FINAL_RECV_FALLBACK["formal"] and how == "fallback:recv_lack"
+    assert len(llm.calls) == 1 and how == "llm" and C1._FINAL_RECV_NONE_OLD.strip() in llm.calls[0]["prompt"]
 
 
 # ── 8. 시뮬 리더 도구 ─────────────────────────────────────────────────────────────────────────────────────

@@ -316,7 +316,7 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
                         prior_opens: list[str] | None = None, sub_names: list[str] | None = None, trace: list | None = None,
                         meta: dict | None = None, prior_leads: list[str] | None = None, q_lead: str | None = None,
                         avoid_frames: list[str] | None = None, chapter: str | None = None, n_link: int = 0,
-                        prev_link: bool = False) -> tuple[str | None, str]:
+                        prev_link: bool = False, emp_session: list[str] | None = None) -> tuple[str | None, str]:
     """n_link · prev_link — (P29-4 3) 이 영역에서 이미 쓴 이음말의 수 · 바로 앞 넘어가는 턴에 썼는가(5점 척도에서만 쓴다).
     (넘어가는 턴 | None, 기록 'llm' | 'llm_retry' | 'llm_first' | 'stub' | 'miss:<사유>').
     avoid_frames — (P26-10 6) 5점 척도에서 호출자가 넘기는 '이미 다 쓴 넘김말 틀'(frames_to_avoid — 꺼져 있으면 None). None 이 아니면 5점 척도의 검사
@@ -332,7 +332,8 @@ async def render_bridge(llm, *, case: list[tuple[str, str]], next_q: str, person
         # (2026-12-14 P28-1) 5점 척도 — 넘어가는 턴은 [마지막 답을 받는 말] + [방금 이야기를 맺고 건너가는 말] + 사전 질문(coach_s5). 아래의 5점 척도 갈래는 더 지나지 않는다.
         from diag_project.services import coach_s5 as _c5
         return await _c5.render_bridge(llm, case=case, next_q=next_q, persona_name=persona_name, coach_said=coach_said, sub_names=sub_names,
-                                       trace=trace, meta=meta, q_lead=q_lead, chapter=chapter, n_link=n_link, prev_link=prev_link)
+                                       trace=trace, meta=meta, q_lead=q_lead, chapter=chapter, n_link=n_link, prev_link=prev_link,
+                                       emp_session=emp_session)      # (P31-1 B-6) 같은 공감 표현은 세션에서 한 번(5점 척도에서만 쓰인다)
     leader_texts = [t for r, t in case if r == "user"]
     leader_last = leader_texts[-1] if leader_texts else ""
     prior_recv = C.prior_recvs(coach_said)
@@ -432,11 +433,16 @@ def with_lead(lead: str | None, question: str | None) -> str:
 #   말머리 규칙(P30-1 10 — 직전 두 사례 안에서 같은 이야기를 다시 썼을 때만)의 예외다. 사례를 듣지 못한 하위역량에는 붙이지 않는다.
 #   그 하위역량의 사례가 바로 앞의 사례면 '방금', 그보다 앞의 사례면 '앞에서'. 말투와 무관한 절이라 코치마다 따로 두지 않는다.
 FINAL_LEADS = {"recent": "방금 들려주신 일 말고 다른 때에,", "earlier": "앞에서 들려주신 일 말고 다른 때에,"}
+# (2026-12-22 P31-1 B-5) 문안에 '최근에 · 근래에'가 있으면 '다른 때에'를 뺀다 — "…말고 다른 때에, …신 일, 최근에 있으셨습니까"는 때를 두 번 말한다
+FINAL_LEADS_SHORT = {"recent": "방금 들려주신 일 말고,", "earlier": "앞에서 들려주신 일 말고,"}
+_WHEN_IN_Q_RE = re.compile(r"최근에|근래에")
 
 
-def final_lead(kind: str | None) -> str:
-    """'하나만 더'의 앞 절 — kind 는 사례 원장의 final_lead(recent | earlier). 표시가 없으면 빈 문자열."""
-    return FINAL_LEADS.get(str(kind or ""), "")
+def final_lead(kind: str | None, question: str | None = None) -> str:
+    """'하나만 더'의 앞 절 — kind 는 사례 원장의 final_lead(recent | earlier). 표시가 없으면 빈 문자열.
+    question — (P31-1 B-5) 뒤에 붙을 문안. 문안에 때를 가리키는 말('최근에 · 근래에')이 있으면 짧은 절을 쓴다(5점 척도의 호출자만 넘긴다)."""
+    rows = FINAL_LEADS_SHORT if (question and _WHEN_IN_Q_RE.search(question)) else FINAL_LEADS
+    return rows.get(str(kind or ""), "")
 
 
 # ── (2026-12-11 P26-10 6) 넘김말의 틀 — 같은 틀은 영역당 한 번, 세션 두 번까지(5점 척도) ─────────────────────────────────────────
@@ -1282,8 +1288,10 @@ async def render_final_receive(llm, *, question: str, answer: str, persona_name:
     skip = _usable(llm)
     if skip or not (answer or "").strip():
         return FINAL_RECV_FALLBACK[reg], skip or "fallback:empty"
-    if C.s5_on() and C.none_only(answer):
-        return C.pick_ack(persona_name, coach_said), "fixed:none"      # (P26-14 1) 없다 류 답 — 짧은 한마디(모델을 부르지 않는다)
+    if C.s5_on():
+        # (2026-12-22 P31-1 B-5) '하나만 더'의 답을 받는 말은 한 가지 — 되짚지 않는다(모델을 부르지 않는다). 12/21 실세션: 코치마다 되짚은 턴과 이 문장으로 받은 턴이 섞였다.
+        #   없다 류 답에 짧은 한마디를 고르던 것(P26-14 1)도 이 문장으로 모은다.
+        return FINAL_RECV_FALLBACK[reg], "fixed:heard"
     system = _system(persona_name).replace("출력은 지정한 JSON 객체 하나뿐이다. 다른 글을 붙이지 않는다.", "코치가 할 말만 쓴다. 설명·따옴표·괄호를 붙이지 않는다.")
     note, why = None, "empty"
     for attempt in (0, 1):

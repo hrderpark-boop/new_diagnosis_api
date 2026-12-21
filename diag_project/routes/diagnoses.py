@@ -1201,6 +1201,13 @@ async def _submit_message_phase3a(
     _bei_user_text = (state.get("resume_pending") or {}).get("user_text") or request.content or ""
     _all_subs_b = list(state.get("all_subcompetencies") or [])
     _ch_msgs_b = [m for m in history_messages if m.chapter == chapter] if chapter else []
+
+    def _emp_session() -> list[str] | None:
+        """(2026-12-22 P31-1 B-6) 이 세션의 앞선 코치 턴들에 나온 공감 문장 — 같은 표현은 세션에서 한 번(5점 척도에서만 쓴다. 꺼져 있으면 None)."""
+        if not _cv2.s5_on():
+            return None
+        from diag_project.services.coach_s5 import emp_sents_of as _eso_5
+        return _eso_5([(m.content or "") for m in history_messages if (m.role == MessageRole.MODEL or m.role == "model")])
     _turn_index_b = state.get("turn_count", 0) + state.get("rapport_turn_count", 0)
 
     def _anchor_for_sub(sub: str | None, *, alt: bool = False, raw: str | None = None) -> str:
@@ -1360,7 +1367,8 @@ async def _submit_message_phase3a(
                 # (2026-12-09 P25 A-6) 같은 일에 대해 앞선 대화에서 팀 밖 답을 이미 들었다 — 다시 묻지 않는다
                 spread_heard=bool(ep_v2.get("spread_ref")),
                 then_qs=_cv2.session_then_qs(session.self_assessment_data),      # (P26-10) 앞의 사례들에서 쓴 '그 뒤' 질문 — 꺼져 있으면 빈 목록
-                then_area=_cv2.area_then_qs(session.self_assessment_data, chapter))      # (P26-11 2) 이 영역의 것 — '지금' 뼈대는 영역당 두 번까지
+                then_area=_cv2.area_then_qs(session.self_assessment_data, chapter),      # (P26-11 2) 이 영역의 것 — '지금' 뼈대는 영역당 두 번까지
+                emp_session=_emp_session())      # (P31-1 B-6)
             _tm["v2_meta"] = {**_meta_v2, "how": _out_s[1]}
             return _out_s
         _out_v2 = await _cv2.render(
@@ -1391,7 +1399,8 @@ async def _submit_message_phase3a(
                                    asked=_cv2.asked_of(ep_s), can_close=_cv2.can_close(ep_s),      # (P26-11 3)
                                    spread_heard=bool(ep_s.get("spread_ref")),      # (P25 A-6)
                                    then_qs=_cv2.session_then_qs(session.self_assessment_data),      # (P26-10)
-                                   then_area=_cv2.area_then_qs(session.self_assessment_data, chapter))      # (P26-11 2)
+                                   then_area=_cv2.area_then_qs(session.self_assessment_data, chapter),      # (P26-11 2)
+                                   emp_session=_emp_session())      # (P31-1 B-6)
         return _o_s[0], _o_s[1], _m_s, _d_s, round(_time.perf_counter() - _t0_s, 2)
 
     if chapter and instruction_used in ("COMPETENCY_ALIGN", "EPISODE_PROBE"):
@@ -2482,6 +2491,13 @@ async def _submit_message_phase3a(
         _txt_rs, _how_rs = await _cv2.render_receive_s(llm, kind="rapport", history=_h_rs, persona_name=(state.get("coach_persona") or {}).get("name"),
                                                        next_q=next_q, trace=_call_drops)
         _tm["rapport_recv"] = f"sonnet:{_how_rs}"
+        if _txt_rs and _cv2.s5_on():
+            # (2026-12-22 P31-1 B-7) 받는 말은 한 문장만 — 12/21 Daniel: 같은 뜻의 두 문장이 나갔다. 접속어로 시작한 문장이면 쓰지 않는다(종전 길로)
+            from diag_project.services.coach_s5 import rapport_one as _ro_rs
+            _one_rs = _ro_rs(_txt_rs)
+            if _one_rs != _txt_rs:
+                _tm["rapport_one"] = _txt_rs[:120]
+            _txt_rs = _one_rs
         return f"{_txt_rs} {next_q}" if _txt_rs else None
 
     if _smalltalk_turn and system_override_text is None:
@@ -2771,14 +2787,18 @@ async def _submit_message_phase3a(
                         llm, chapter=chapter, sub_name=current_target_sub, convo=_conv_s1, fallback_q=str(_bei_anchor_text), asked_qs=_asked_s1,
                         sub_names=list(state.get("all_subcompetencies") or []), persona_name=_pn_s1, trace=_call_drops, meta=_meta_s1, heard=_heard_s1,
                         # (P29-4 7) · (P30-5 1) 사례를 들은 하위역량이면 문안 앞에 다른 때의 일을 청하는 절(표시가 없으면 문안 그대로)
-                        fixed_q=(_cs1.with_lead(_cs1.final_lead(_bei_ep.get("final_lead")), _final_anchor(current_target_sub)) or None) if _cv2.s5_on() else None,
+                        # (P31-1 B-5) 문안에 '최근에 · 근래에'가 있으면 '다른 때에'를 뺀 짧은 절
+                        fixed_q=(_cs1.with_lead(_cs1.final_lead(_bei_ep.get("final_lead"), _final_anchor(current_target_sub)), _final_anchor(current_target_sub)) or None) if _cv2.s5_on() else None,
                         last=not _get_next_chapter(chapter),      # (P25 A-4) 마지막 영역에는 '넘어가기 전에' 문구를 쓰지 않는다
                         # (P26-14 4) 이 영역에서 들은 일의 수 — 적으면 요약 없이 잘 들었다는 말만(5점 척도에서만 쓰인다)
                         n_heard=sum(1 for e in _bei.episodes(session.self_assessment_data or {}, chapter)
                                     if e.get("status") not in ("open", "no_case", "repeat") and not e.get("final_ask")))
                     _tm["s1"] = f"final_ask:{_how_s1}"
-                    if _cv2.s5_on() and _bei_ep.get("final_lead") and _cs1.final_lead(_bei_ep.get("final_lead")) in (_s1_text or ""):
-                        _tm["q_lead"] = _cs1.final_lead(_bei_ep.get("final_lead"))      # (P30-5 1) 나간 앞 절을 적어 둔다
+                    if _cv2.s5_on() and _bei_ep.get("final_lead"):
+                        # (P30-5 1 · P31-1 B-5) 나간 앞 절을 적어 둔다 — 짧은 절('…말고,')과 긴 절('…말고 다른 때에,') 가운데 실제로 나간 것
+                        _fl_s1 = next((x for x in (_cs1.final_lead(_bei_ep.get("final_lead")), _cs1.final_lead(_bei_ep.get("final_lead"), "최근에")) if x and x in (_s1_text or "")), "")
+                        if _fl_s1:
+                            _tm["q_lead"] = _fl_s1
                 else:
                     _case_s1 = _ep_transcript(_bei_closed[-1]) if _bei_closed else []
                     if not _case_s1:      # 이번 턴에 닫힌 사례 기록이 없으면 이 영역의 끝 대화 몇 줄로 대신한다
@@ -2803,7 +2823,8 @@ async def _submit_message_phase3a(
                         n_link=sum(1 for e in _bei.episodes(session.self_assessment_data or {}, chapter) if e.get("link")),
                         prev_link=bool(next((e.get("link") for e in reversed(_bei.episodes(session.self_assessment_data or {}, chapter))
                                              if _cv2.case_tag(e) != _cv2.case_tag(_bei_ep)), None)),
-                        chapter=chapter)      # (P29-1 C-9) 공감의 영역 상한(5점 척도에서만 쓰인다)
+                        chapter=chapter,      # (P29-1 C-9) 공감의 영역 상한(5점 척도에서만 쓰인다)
+                        emp_session=_emp_session())      # (P31-1 B-6) 같은 공감 표현은 세션에서 한 번
                     _tm["s1"] = f"bridge:{_how_s1}"
                     if _s1_text and _meta_s1.get("question"):
                         # (P24-5 2) 이 턴의 질문 문장을 사례에 적어 둔다 — 같은 답 안내 턴이 잇는 말 없이 이 문장만 다시 붙인다
@@ -3258,6 +3279,12 @@ async def _submit_message_phase3a(
             # (2026-11-25 P16-2) 기대 답을 받는 말도 리더 말을 옮기지 않는 짧은 한마디만 — 아니면 받는 말 없이 안내로 간다
             _tm["rapport_recv"] = "intro:drop_v2"
             llm_acknowledgment = ""
+        if _cv2.s5_on() and llm_acknowledgment:
+            # (2026-12-22 P31-1 B-7) 접속어로 시작한 받는 말은 쓰지 않는다 — 12/21 Michael: "다만 리더님의 기대는 확인했어요." 받는 말 없이 안내로 간다
+            from diag_project.services.coach_s5 import rapport_one as _ro_i
+            if not _ro_i(llm_acknowledgment):
+                _tm["rapport_recv"] = "intro:drop_conj"
+                llm_acknowledgment = ""
         anchor_section = build_intro_anchor_section((state.get('coach_persona') or {}).get('name'))   # (P11-A5) 코치 말투별 본문
         clean_reply = f"{llm_acknowledgment}\n\n{anchor_section}".strip() if llm_acknowledgment else anchor_section
 

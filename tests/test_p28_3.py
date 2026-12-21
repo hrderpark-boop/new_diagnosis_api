@@ -145,7 +145,9 @@ def test_p283_team_members_may_be_honoured_and_area_summary_honours_the_leader(m
         assert not S.hon_thing(x), x
     for x in ("그 방식이 지금까지 이어지셨군요.", "회의가 잘 마무리되셨네요."):
         assert S.hon_thing(x), x
-    assert "팀원이나 상대가 한 일은 높여도 되고" in _sys() and "팀원이나 상대가 한 일은 높여도 되고" in S.bridge_system("Ella") and V.S5_HON_LINE not in _sys()
+    # (P31-1 B-7) 지시문은 팀원이 한 일에 높임을 붙이지 않게 바꿨다 — 검사(hon_thing)는 종전대로 팀원을 높인 말을 걸지 않는다(위)
+    assert "팀원이 한 일에는 '-시-'를 붙이지 않는다" in _sys() and "팀원이 한 일에는 '-시-'를 붙이지 않는다" in S.bridge_system("Ella") and V.S5_HON_LINE not in _sys()
+    assert "높여도 되고 높이지 않아도 된다" not in _sys()
     assert "풀이말은 이어지는 것마다 높여 쓴다" in C1.DIRECTION_S5
     monkeypatch.delenv("FM_SCALE5")
     assert "높여 쓴다" not in C1._direction_line(None)

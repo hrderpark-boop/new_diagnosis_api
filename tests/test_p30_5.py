@@ -110,13 +110,15 @@ def test_p305_route_lead_only_when_a_case_was_heard(client, seed_data, monkeypat
             return dict((await db.get(DiagnosisSession, uuid.UUID(sid))).self_assessment_data or {})
     store = client.portal.call(_read2)
     fin = [e for e in B.episodes(store, ch) if e.get("final_ask")]
-    leads = tuple(C1.FINAL_LEADS.values())
+    leads = tuple(C1.FINAL_LEADS.values()) + tuple(C1.FINAL_LEADS_SHORT.values())      # (P31-1 B-5) 문안에 '최근에 · 근래에'가 있으면 짧은 절
     if not on:      # 스위치가 꺼져 있으면 표시도 절도 없다(종전의 고르는 길 — final_target 을 타지 않는다)
         assert not picked and all(not e.get("final_lead") for e in fin) and not any(x in (final_text or "") for x in leads)
         return
     assert fin and final_text and after is not None and fin[0].get("opener_sub") == picked["sub"]
     if rank:
-        assert fin[0].get("final_lead") in C1.FINAL_LEADS and C1.final_lead(fin[0]["final_lead"]) in final_text
+        assert fin[0].get("final_lead") in C1.FINAL_LEADS and any(C1.final_lead(fin[0]["final_lead"], q) in final_text for q in (None, "최근에"))
+        if C1._WHEN_IN_Q_RE.search(final_text):      # 문안이 때를 말하면 '다른 때에'를 겹쳐 말하지 않는다
+            assert "다른 때에" not in final_text
         assert fin[0].get("status") == "no_case" and "?" not in after.split("\n\n")[0]      # 그 일뿐 — 더 묻지 않고 영역을 닫는다
     else:
         assert not fin[0].get("final_lead") and not any(x in final_text for x in leads)

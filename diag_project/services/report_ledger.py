@@ -44,11 +44,11 @@ def anchor_delivered(coach_texts: List[str], chapter: str, sub_name: str) -> boo
     앵커를 알 수 없으면(키/질문 없음) 판단 불가 → True(보수적: 근거 미확보 유지).
     """
     from diag_project.data.competencies import (
-        find_sub_key_by_name, get_anchor_questions,
+        anchor_questions_any, find_sub_key_by_name,
     )
     from diag_project.services.output_guard import anchor_overlap
     sub_key = find_sub_key_by_name(chapter, sub_name)
-    anchors = get_anchor_questions(sub_key) if sub_key else []
+    anchors = anchor_questions_any(sub_key) if sub_key else []      # (P31-1 B-1) 5점 척도에서 바꾸기 전의 문안으로 진행한 세션도 알아본다
     if not anchors:
         return True
     return any(anchor_overlap(t, aq) >= ANCHOR_DELIVERED_MIN_OVERLAP

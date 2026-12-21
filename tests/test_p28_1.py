@@ -170,7 +170,8 @@ def test_p281_kept_checks(monkeypatch):
     # 없앤 검사 — 긴 질문 · 리더 말과 겹치는 받는 말 · 여러 문장의 받는 말 · 예·아니오 끝맺음은 걸리지 않는다
     long_q = "민원이 잦은 업무를 앞 창구로 옮기기로 하셨을 때 창구 직원들과는 어떤 이야기를 나누셨는지 조금 더 자세히 들려주시겠습니까?"
     two = "민원이 잦은 업무를 앞 창구로 옮기셨군요. 안내 직원도 한 명 세우셨네요."
-    assert S.text_issues(two, long_q, **kw) == [] and S.text_issues(ok_r, "그 뒤로 대기 줄이 줄었습니까?", **kw) == []
+    assert S.text_issues(two, long_q, **kw) == [] and S.text_issues(ok_r, "그날 대기 줄이 줄었습니까?", **kw) == []      # (P31-1 B-2) '그 뒤'를 예·아니오로 묻는 꼴은 이제 걸린다 — 그때의 일을 묻는 꼴로 바꿨다
+    assert S.text_issues(ok_r, "그 뒤로 대기 줄이 줄었습니까?", **kw) == ["lead_q"]
     # 본보기의 '…이야기는 잘 들었습니다'는 점검 상태를 드러낸 말로 보지 않는다
     assert not S._state_talk("번호표 순서를 바꾸신 이야기는 잘 들었습니다.") and V.state_talk("번호표 순서를 바꾸신 이야기는 잘 들었습니다.")
 

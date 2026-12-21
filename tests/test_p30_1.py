@@ -165,11 +165,19 @@ def test_p301_final_target_picks_what_the_analysis_would_leave_low():
     weak, one = _row("약함", strong=False), _row("하나뿐", answers=("매대 순서를 제가 바꿨습니다.",))
     assert S.final_rank(plan) in (0, 1) and S.final_rank(weak) == 2 and S.final_rank(one) == 3 and S.final_rank(_row("충분")) is None
     assert S.final_target([one, weak, _row("충분"), plan])[0] == "계획뿐" and S.final_target([one, _row("충분"), weak])[0] == "약함"
-    # 이미 깊이 물은 것 · 없다고 한 것 · 문안을 다 쓴 것은 약해도 고르지 않는다
-    for kw in ({"turns": S.DEEP_TURNS}, {"deep": True}, {"said_none": True}, {"spent": True}):
+    # 없다고 한 것 · 문안을 다 쓴 것은 약해도 고르지 않는다
+    for kw in ({"said_none": True}, {"spent": True}):
         assert S.final_rank(_row("가", strong=False, **({"turns": 2} | kw))) is None, kw
+    # (P31-1 B-5) 깊이 물은 것(네 턴 이상 · 깊은 사례)은 강한 근거로 잡혔을 때만 고르지 않는다 — 잡히지 않았으면 여러 턴을 물었어도 먼저 고른다
+    for kw in ({"turns": S.DEEP_TURNS}, {"deep": True}):
+        assert S.final_rank(_row("가", strong=False, **({"turns": 2} | kw))) == 2, kw
+        assert S.final_rank(_row("가", strong=True, **({"turns": 2} | kw))) is None, kw
     got, log = S.final_target([_row("가", turns=5, strong=False), _row("나")])
+    assert got == "가" and log == [["가", 2], ["나", None]]
+    got, log = S.final_target([_row("가", turns=5), _row("나")])
     assert got is None and log == [["가", None], ["나", None]]
+    # 강한 근거로 잡히지 않은 것이 짧게 물은 것(3)보다 먼저다
+    assert S.final_target([_row("하나뿐", answers=("매대 순서를 제가 바꿨습니다.",)), _row("깊지만 약함", turns=5, deep=True, strong=False)])[0] == "깊지만 약함"
 
 
 # ── 9. 쉬어 가기 뒤 ──────────────────────────────────────────────────────────────────────────────────────────

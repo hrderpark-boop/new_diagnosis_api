@@ -75,16 +75,18 @@ def test_p303_can_be_is_not_used_inside_a_story(monkeypatch):
     assert all("그럴 수" not in c for _a, _b, c, _d in S._BR_EX_FORMAL + S._BR_EX_POLITE)      # 이야기 안의 답에 붙인 보기는 뺐다
 
 
-# ── 4. '하나만 더'의 대상 — 꼬리 질문을 둘 쓴 사례 · 같은 이야기를 되풀이해 답한 하위역량은 고르지 않는다 ───────────────────
+# ── 4. '하나만 더'의 대상 — 같은 이야기를 되풀이해 답한 하위역량은 고르지 않는다. 꼬리 질문을 둘 쓴 사례는 강한 근거로 잡혔을 때만 고르지 않는다(P31-1 B-5) ───
 def test_p303_final_target_skips_two_tail_cases_and_retold_ones(monkeypatch):
     _on(monkeypatch)
     row = lambda sub, **kw: {"sub": sub, "turns": 2, "deep": False, "said_none": False, "spent": False, "strong": False, "answers": [PLAN], **kw}      # noqa: E731
     assert S.final_rank(row("가")) == 1      # 계획뿐인 답 — 고를 수 있다
-    assert S.final_rank(row("가", turns=3, tails=2)) is None and S.final_rank(row("가", tails=1)) == 1
+    # (P31-1 B-5) 꼬리 질문을 둘 썼어도 강한 근거로 잡히지 않았으면 고른다(종전: 고르지 않음) — 강한 근거로 잡혔으면 종전대로 고르지 않는다
+    assert S.final_rank(row("가", turns=3, tails=2)) == 1 and S.final_rank(row("가", tails=1)) == 1
+    assert S.final_rank(row("가", turns=3, tails=2, strong=True)) is None
     assert S.final_rank(row("가", retold=True)) is None
-    got, rec = S.final_target([row("가", turns=3, tails=2), row("나", retold=True), row("다", tails=1)])
+    got, rec = S.final_target([row("가", turns=3, tails=2, strong=True), row("나", retold=True), row("다", tails=1)])
     assert got == "다" and rec == [["가", None], ["나", None], ["다", 1]]
-    assert S.final_target([row("가", turns=3, tails=2), row("나", retold=True)])[0] is None      # 남는 후보가 없으면 묻지 않는다
+    assert S.final_target([row("가", turns=3, tails=2, strong=True), row("나", retold=True)])[0] is None      # 남는 후보가 없으면 묻지 않는다
     src = (ROOT / "diag_project/routes/diagnoses.py").read_text(encoding="utf-8")
     assert '"tails": max((int(e.get("leader_turns") or 0) - 1 for e in _own_f), default=0), "retold": any(e.get("repeat_of") is not None for e in _own_f)}' in src
 
