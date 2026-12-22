@@ -4,7 +4,7 @@ import uuid
 import json
 import logging
 from diag_project.services.participant_auth import Caller, get_caller, assert_can_access_participant, assert_can_access_session  # (2026-10-29 보안) 참여자 API 소유자 확인
-from diag_project.services.case_match import late_owner_note
+from diag_project.services.case_match import late_owner_note, owner_label
 from diag_project.services.episode_context import build_episode_index   # (2026-11-06 P6) 사례 단위 게이트 입력
 from datetime import datetime
 from typing import List, Dict, Any, Optional
@@ -83,6 +83,9 @@ def _build_chapter_transcripts(
     - 각 챕터에 수집된 Event(STAR·mapped_subcompetency)도 함께 묶어 근거 강화.
     """
     transcripts: Dict[str, str] = {}
+    # (2026-12-22 P31-2 B-1) 5점 척도 — 사례 줄의 하위역량 표지에 그 사례를 연 하위역량을 늘 넣는다(사례 색인의 opener_sub). 꺼져 있으면 종전 표지 그대로
+    from diag_project.services.scoring import scale5_on as _s5_on_t
+    _openers = {str(x.get("id")): x.get("opener_sub") for x in (episodes or [])} if _s5_on_t() else None
     for key in COMPETENCY_FRAMEWORK.keys():
         if key == "supplementary":
             continue
@@ -97,8 +100,9 @@ def _build_chapter_transcripts(
         ev_lines = []
         for e in chap_events:
             parts = []
-            if e.mapped_subcompetency:
-                parts.append(f"하위역량={e.mapped_subcompetency}")
+            _label = e.mapped_subcompetency if _openers is None else owner_label(e.mapped_subcompetency, _openers.get(str(getattr(e, "id", ""))))
+            if _label:
+                parts.append(f"하위역량={_label}")
             if e.summary:
                 parts.append(f"요약={e.summary}")
             if e.core_action:

@@ -136,8 +136,11 @@ def test_p292_owner_sub_reaches_the_gate_even_if_the_judge_left_it_empty(monkeyp
     # 판정기가 스스로 고른 근거가 있으면 그대로 쓴다
     seen, _ = _gate(monkeypatch, late=True, owner_ev=["벽에 그림을 붙이고 한 사람씩 맡을 자리를 정했습니다."])
     assert seen[OWNER]["evidence"] == ["벽에 그림을 붙이고 한 사람씩 맡을 자리를 정했습니다."]
-    # 늦은 답으로 연 사례가 아니거나, 갈린 칸만 다시 보는 실행에서 그 칸이 아니면 채우지 않는다
-    assert OWNER not in _gate(monkeypatch, late=False)[0] and OWNER not in _gate(monkeypatch, late=True, eval_subs=[NOW])[0]
+    # 갈린 칸만 다시 보는 실행에서 그 칸이 아니면 채우지 않는다
+    assert OWNER not in _gate(monkeypatch, late=True, eval_subs=[NOW])[0]
+    # (2026-12-22 P31-2 B-2) 5점 척도 — 늦은 답으로 연 사례가 아니어도, 매핑이 약해도, 그 하위역량으로 연 자기 사례면 근거 후보로 올린다(종전에는 채우지 않았다)
+    seen, res = _gate(monkeypatch, late=False)
+    assert all(q in FIRST for q in seen[OWNER]["evidence"]) and res["sub_ledger"][OWNER]["measured"]
 
 
 # ── D 시뮬 리더 ─────────────────────────────────────────────────────────────────────────────────────────────

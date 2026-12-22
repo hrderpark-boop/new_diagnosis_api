@@ -118,6 +118,8 @@ RECV_LINES = (
     "라) 바로 질문: 받는 말을 따로 두지 않는다. receive 를 비우고, 방금 답에 나온 사람이나 물건, 일을 질문 안에서 가리켜('그 ~', '그때', '그 말을 듣고') 말이 이어지게 묻는다. "
     "질문 앞에 답을 다시 풀어 놓지 않는다.\n"
     "- 리더의 문장을 그대로 옮기지 않는다. 리더의 문장 끝에 '~라고 하셨습니다', '~다는 말씀입니다', '~는군요'만 붙인 꼴은 받는 말이 아니다.\n"
+    # (2026-12-22 P31-2 C-7) 리더의 1인칭을 그대로 옮긴 말 — p311o 자기인식: 리더의 '제가 한 말'이 코치의 질문에 그대로 들어갔다
+    "- 리더의 말을 옮기거나 가리킬 때, 리더가 자신을 가리킨 말(제가, 저는, 저희)을 그대로 두지 않는다 — 받는 말에서도 질문에서도 '리더님이', '리더님 팀이'로 바꾸고 그 풀이말을 높인다.\n"
     "- 바로 앞 답만 받는다. 두세 턴 전의 답을 다시 받지 않는다. 그 답에 없는 것을 얹지 않는다 — 리더가 말하지 않은 행동이나 자리를 한 것처럼 말하지 않는다. 리더가 하지 않은 말을 '~라고 하셨는데', '~라고 하셨지요' 하고 리더가 한 말처럼 옮기지도 않는다.\n"
     "- 받는 말에서 한 말을 질문에서 다시 풀어 말하지 않는다. 질문은 '그때', '그 자리에서', '그 뒤로'처럼 가리키는 말로 잇고, 새로 궁금한 것만 담는다.\n"
     "- 리더가 없다, 하지 않았다, 하지 못했다, 모르겠다, 기억나지 않는다고만 답했으면 짧은 호응만 쓴다. 그 앞의 답을 끌어와 받지 않는다. "
@@ -199,6 +201,12 @@ SELF_LINE = ("- 이 일은 리더 자신에 관한 이야기다. 리더의 답�
              "리더가 자신에 대해 이미 말했으면 위의 순서대로 묻는다.\n")
 CENTRAL_LINE = ("- 이 일에서는 상대가 어떻게 반응했는지보다 그때 리더가 지키려던 기준이 무엇이었는지를 먼저 묻는다. 그것을 들었으면 무엇을 보고 그렇게 판단했는지를 묻고, "
                 "그다음에도 물을 수 있으면 그 뒤 비슷한 요구에는 어떻게 했는지를 묻는다. 한 턴에는 이 가운데 하나만 묻는다. 리더의 답에 이미 있는 것은 건너뛴다.\n")
+# (2026-12-22 P31-2 C-6) 회복탄력성 — 그 일의 둘째 질문은 리더 자신 쪽(SELF_LINE 이 시뮬에서 듣지 않았다 — p311o: 꼬리 질문 셋이 모두 과정 쪽)
+RESIL_SECOND_LINE = ("- 이번 질문은 이 일의 둘째 질문이다. 이번에는 업무나 과정이 아니라 리더 자신 쪽을 묻는다 — 그 일을 겪으면서 리더 자신은 무엇으로 다시 추슬렀는지, "
+                     "또는 그 뒤 본인의 방식에서 무엇을 바꿨는지 가운데 아직 듣지 못한 것 하나를 '무엇'으로 여는 방향 없는 꼴로 묻는다. 위의 순서보다 이것이 먼저다.\n")
+# 중심성 — 질문이 한 번뿐인 짧은 일에서도 '그 뒤'보다 기준과 그 까닭이 먼저다(p311o: '어떤 말로 그 기준을 꺼내셨어요')
+CENTRAL_SHORT_LINE = ("- 이 일에서는 질문을 한 번만 할 수 있어도 '그 뒤'나 그때 한 말보다 이것이 먼저다 — 그때 리더가 지키려던 기준과 그렇게 판단한 까닭을 한 물음으로 묻는다. "
+                      "기준을 이미 말했으면 그렇게 판단한 까닭만 묻는다.\n")
 _SUB_LINES = {"vision_sharing": VISION_LINE, "self_awareness": SELF_LINE, "resilience": SELF_LINE, "centrality": CENTRAL_LINE}
 
 
@@ -343,9 +351,10 @@ def _voiced(lines: str, persona_name: str | None) -> str:
 
 
 def build_system(mode: str, persona_name: str | None, *, sub_name: str | None, can_close: bool, single_tail: bool, prior: bool,
-                 then_asked: bool, tail_last: bool = False) -> str:
+                 then_asked: bool, tail_last: bool = False, n_tail: int | None = None) -> str:
     """사례 중간 턴(mid) · 마지막 질문(wrap)의 지시문. 짧은 사례의 꼬리 질문(single_tail)은 질문이 한 번뿐이다.
-    tail_last — (P29-4 6) 꼬리 질문의 답에도 리더가 한 일이 없어 한 번만 더 묻는 턴."""
+    tail_last — (P29-4 6) 꼬리 질문의 답에도 리더가 한 일이 없어 한 번만 더 묻는 턴.
+    n_tail — (P31-2 C-6) 이 일에서 이미 나간 꼬리 질문 수(모르면 None — 종전 그대로). 회복탄력성의 둘째 질문 · 중심성의 짧은 일 첫 질문에 줄이 달라진다."""
     q = Q_LINES
     prior = bool(prior) and mode == "mid"
     if mode == "mid" and single_tail:
@@ -356,8 +365,13 @@ def build_system(mode: str, persona_name: str | None, *, sub_name: str | None, c
         q += WRAP_LINE
     else:
         q += ("" if prior else MORE_LINE) + (MID_CLOSE_LINE if can_close else "")
-    if mode == "mid" and not prior and (single_tail or not then_asked):
+    _sk = sub_key_of(sub_name) if n_tail is not None else None
+    if _sk == "resilience" and n_tail == 1 and not single_tail and not prior and not then_asked:
+        q += RESIL_SECOND_LINE      # (P31-2 C-6) 둘째 질문 — 마무리 턴(wrap)이어도 붙는다
+    elif mode == "mid" and not prior and (single_tail or not then_asked):
         q += sub_line(sub_name)      # (P31-1 B-1·3·4) 하위역량별로 먼저 물을 것 — 위 줄들 뒤에 놓는다('위의 순서보다 먼저')
+        if _sk == "centrality" and single_tail and n_tail == 0:
+            q += CENTRAL_SHORT_LINE      # (P31-2 C-6)
     if prior:
         q += PRIOR_LINE + (PRIOR_CLOSE_LINE if can_close else "")
     return HEAD + _voiced(RECV_LINES, persona_name) + _voiced(q, persona_name) + HON_LINE + register_lines(persona_name) + example_block(persona_name) + OUT_LINES
@@ -1063,6 +1077,97 @@ def plain_then(persona_name: str | None, coach_said: list[str] | None, kind: str
     return min(order, key=lambda r: (n[r], order.index(r)))
 
 
+def then_spent(persona_name: str | None, coach_said: list[str] | None, kind: str | None = None) -> bool:
+    """(2026-12-22 P31-2 C-5) 같은 고정 문안은 한 영역에서 한 번만 — 이번에 고를 문안(덜 쓴 것)이 이 영역에서 이미 나갔는가(= 두 문안이 모두 나갔다).
+    12/21 Jessica 사람관리: 유도 꼴 여섯이 모두 바뀌면 두 문안이 세 번씩 나간다."""
+    row = plain_then(persona_name, coach_said, kind)
+    return any(row in (t or "") for t in (coach_said or []))
+
+
+def nothing_said(answer: str | None) -> bool:
+    """(P31-2 C-5) 방금 답이 기억나지 않는다 · 따로 한 것이 없다는 답인가 — 그 뒤에 '그 뒤에는 어떻게 하고 계십니까'를 붙이지 않는다(p311o 비전 t10).
+    없다는 답을 짧은 호응으로 받는 판별(no_follow — 문장마다 없다 · 거기까지였다 · 기억나지 않는다)을 그대로 쓴다. 한 일을 말한 문장이 따로 있는 답은 아니다."""
+    return no_follow(answer)
+
+
+# ── (2026-12-22 P31-2 C-6) 하위역량별로 반드시 물을 것 — 모델의 질문이 그쪽이 아니면 정해 둔 물음으로 바꾼다(사용자 문안) ─────────────────────────
+SELF_SECOND = {"formal": ("그 일을 겪으면서 리더님 자신은 무엇으로 다시 추스르셨습니까?", "그 뒤 본인의 방식에서 무엇을 바꾸셨습니까?"),
+               "polite": ("그 일을 겪으면서 리더님 자신은 무엇으로 다시 추스르셨어요?", "그 뒤 본인의 방식에서 무엇을 바꾸셨어요?")}
+# 중심성 — (둘 다 듣지 못함, 기준은 들음, 까닭은 들음). 이미 답한 것은 다시 묻지 않는다 — 둘 다 들었으면 바꾸지 않는다
+CENTRAL_TAIL = {"formal": ("그때 리더님이 지키려던 기준과 그렇게 판단하신 까닭은 무엇이었습니까?", "그때 그 기준을 지켜야 한다고 판단하신 까닭은 무엇이었습니까?",
+                           "그때 리더님이 지키려던 기준은 무엇이었습니까?"),
+                "polite": ("그때 리더님이 지키려던 기준과 그렇게 판단하신 까닭은 무엇이었어요?", "그때 그 기준을 지켜야 한다고 판단하신 까닭은 무엇이었어요?",
+                           "그때 리더님이 지키려던 기준은 무엇이었어요?")}
+_SELF_SIDE_RE = re.compile(r"리더님\s*자신|본인|스스로|추스[르려른린릴]|추슬|다잡|마음을\s*(?:잡|다독|가라앉히|돌리)|기운을\s*(?:차리|되찾)")
+_RECOVER_RE = re.compile(r"추스[르려른린릴]|추슬|다잡|기운을\s*(?:차리|되찾)|마음을\s*(?:잡|다독|가라앉히|돌리)")
+_CENTRAL_Q_RE = re.compile(r"기준(?:이|은|을)?\s*(?:무엇|뭐|어떤\s*것)|(?:어떤|무슨)\s*기준|까닭|이유|(?<![가-힣])왜(?=\s)|(?:무엇|뭘|어떤\s*점)을?\s*보고|판단하[셨신]")
+_STANDARD_SAID_RE = re.compile(r"기준|원칙|규정|방침")
+_REASON_SAID_RE = re.compile(r"판단(?:했|하고|해서|해(?=[\s,，])|하여|이\s)|때문|까닭|이유|고려(?:해|하여|했)|(?:다고|라고)\s*(?:생각했|봤|보았|여겼)|(?:무너지|흔들리|없어지|어긋나)[가-힣]*다고")
+
+
+def tail_qs(case: list[tuple[str, str]] | None, sub_name: str | None) -> list[str]:
+    """이 일에서 이미 나간 꼬리 질문 — 여는 질문과, 그 질문을 다시 건넨 턴(쉬어 간 뒤 같은 질문 · 없다는 답에 다른 문안이나 예전 일로 다시 여쭌 것 ·
+    평소의 방식을 답했을 때 한 번의 일을 청한 것)은 세지 않는다."""
+    qs = [q for q in (C._last_question(t) for r, t in (case or []) if r == "model") if q]
+    rows = opener_rows(sub_key_of(sub_name))
+    again = [x.split("{scene}")[0][-14:].strip() for x in NONE_STEP3.values()] + [C._last_question(u) for us in USUAL_ASKS.values() for u in us]
+    return [q for q in qs[1:] if q != qs[0] and not any(opener_used(r, [q]) for r in rows) and not any(a and a in q for a in again)]
+
+
+def sub_fixed(sub_name: str | None, question: str | None, persona_name: str | None, *, tails: list[str] | None, leader_texts: list[str] | None,
+              single_tail: bool = False) -> tuple[str, str] | None:
+    """(갈래, 바꿀 물음) | None — tails: 이 일에서 이미 나간 꼬리 질문(tail_qs).
+    회복탄력성: 이 일의 둘째 꼬리 질문이 리더 자신 쪽이 아니면 '무엇으로 다시 추스르셨는지'(그것을 이미 들었으면 '본인의 방식에서 무엇을 바꾸셨는지').
+    중심성: 첫 꼬리 질문(짧은 일에서는 하나뿐인 질문)이 지키려던 기준이나 그렇게 판단한 까닭을 묻지 않으면 그것으로 — 기준을 이미 말했으면 까닭만, 까닭을 이미 말했으면 기준만,
+    둘 다 말했으면 바꾸지 않는다(이미 답한 것은 다시 묻지 않는다). 모델이 그쪽으로 물었으면 그대로 둔다."""
+    key = sub_key_of(sub_name)
+    reg = "formal" if _formal(persona_name) else "polite"
+    n_tail = len(tails or [])
+    if key == "resilience" and n_tail == 1 and not single_tail:
+        if _SELF_SIDE_RE.search(question or ""):
+            return None
+        heard = any(_RECOVER_RE.search(t or "") for t in list(leader_texts or []) + list(tails or []))
+        return "resil2", SELF_SECOND[reg][1 if heard else 0]
+    if key == "centrality" and n_tail == 0:
+        if _CENTRAL_Q_RE.search(question or ""):
+            return None
+        said = any(_STANDARD_SAID_RE.search(t or "") for t in (leader_texts or []))
+        why = any(_REASON_SAID_RE.search(t or "") for t in (leader_texts or []))
+        if said and why:
+            return None
+        return "central1", CENTRAL_TAIL[reg][1 if said else 2 if why else 0]
+    return None
+
+
+# ── (2026-12-22 P31-2 C-7) 리더의 1인칭을 그대로 옮긴 말 — 다시 쓰지 않고 그 낱말만 바꾼다(p311o 자기인식: '…제가 한 말이 어떻게 닿았는지 알게 되셨어요?') ──
+_MY_NOUNS = "말|말씀|방식|생각|판단|결정|실수|잘못|탓|책임|습관|버릇|반응|태도|팀|의견|설명|피드백|지적|말투|표현|기준|원칙|행동"
+_FP_RULES = (
+    (re.compile(r"(?<![가-힣])(?:제가|내가)\s+한(?=\s)"), "리더님이 하신"),
+    (re.compile(r"(?<![가-힣])(?:제가|내가)\s+했던(?=\s)"), "리더님이 하셨던"),
+    (re.compile(r"(?<![가-힣])(?:제가|내가)\s+하는(?=\s)"), "리더님이 하시는"),
+    (re.compile(r"(?<![가-힣])(?:제가|내가)(?=[\s,，])"), "리더님이"),
+    (re.compile(r"(?<![가-힣])저는(?=[\s,，])"), "리더님은"),
+    (re.compile(r"(?<![가-힣])저도(?=[\s,，])"), "리더님도"),
+    (re.compile(r"(?<![가-힣])저를(?=[\s,，])"), "리더님을"),
+    (re.compile(r"(?<![가-힣])저(?:에게|한테)(?=[\s,，])"), "리더님께"),
+    (re.compile(r"(?<![가-힣])저희\s*팀"), "리더님 팀"),
+    (re.compile(r"(?<![가-힣])저희가(?=[\s,，])"), "리더님 팀이"),
+    (re.compile(r"(?<![가-힣])저희는(?=[\s,，])"), "리더님 팀은"),
+    (re.compile(r"(?<![가-힣])저희(?=(?:도|를|의|끼리)?[\s,，])"), "리더님 팀"),
+    (re.compile(r"(?<![가-힣])제(?=\s+(?:" + _MY_NOUNS + r"))"), "리더님"),
+)
+_COACH_OWN_RE = re.compile(r"^\s*(?:[가-힣]+\s+){0,3}?(?:여쭤|여쭙|여쭌|여쭐|묻겠|물어\s*보겠|물어\s*볼|잘못\s*(?:이해|들)|놓쳤)")      # 코치가 자신을 가리킨 말('제가 여쭤본')은 그대로 둔다
+
+
+def no_first_person(text: str | None) -> str:
+    """코치의 말에 그대로 남은 리더의 1인칭(제가 · 저는 · 저희 · 제 말)을 '리더님이 · 리더님은 · 리더님 팀 · 리더님 말'로 바꾼다. '제가 한 · 했던 · 하는'은 풀이말도 높인다.
+    그 밖의 풀이말은 그대로다(높임까지 고쳐 쓰지는 않는다). '제때 · 제 몫'의 '제', '힘이 나는'의 '나는'은 건드리지 않는다."""
+    t = text or ""
+    for rx, to in _FP_RULES:
+        t = rx.sub(lambda m, to=to: m.group(0) if _COACH_OWN_RE.search(m.string[m.end():]) else to, t)
+    return t
+
+
 YN_AREA_MAX = 2      # 있었는지 묻는 꼴(확인하는 꼴)의 꼬리 질문은 한 영역에서 이만큼까지
 
 
@@ -1397,6 +1502,7 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
     emp_used = list(dict.fromkeys([k for x in (emp_session or []) for k in emp_keys(x)] + emp_cores(coach_said)))      # (P31-1 B-6) 이 대화에서 이미 쓴 공감 표현
     yn_used = len(yn_tails(coach_said, chapter))      # (P31-1 B-2) 이 영역에서 이미 나간, 있었는지 묻는 꼴의 꼬리 질문
     then_in_case = then_asked or any(then_question(x) for x in case_qs)
+    tails = tail_qs(case, sub_name)      # (P31-2 C-6) 이 일에서 이미 나간 꼬리 질문(여는 질문을 다시 건넨 턴은 뺀다)
     _kw_i = dict(leader_texts=leader_texts, case_qs=case_qs, asked=asked, plan=plan, yn_used=yn_used)
     meta.update({"p28": 1, "plan": plan, "stage": "tail" if single_tail else ("prior" if prior else mode), "lack": 1 if no_follow(last_answer) else 0})
     if late:
@@ -1414,7 +1520,8 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
         meta["then_none"] = 1
         return _close("then_none")
     done = then_asked and not single_tail and not prior      # '그 뒤'까지 물은 일 — 닫는 것이 먼저이고 언제든 닫을 수 있다
-    system = build_system(mode, persona, sub_name=sub_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), then_asked=then_asked, tail_last=tail_last)
+    system = build_system(mode, persona, sub_name=sub_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), then_asked=then_asked, tail_last=tail_last,
+                          n_tail=len(tails))
     note, first, why = None, None, "empty"
     for attempt in (0, 1):
         user = build_user(mode, chapter=chapter, sub_name=sub_name, case=case, coach_said=coach_said, note=note, prior=prior, single_tail=single_tail, late=late, tail_last=tail_last,
@@ -1457,9 +1564,27 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
             o["ask"], meta["named"] = "더", o["named"][:60]
         if q != q0:
             meta["q_trim"] = q0[:200]
+        # (2026-12-22 P31-2 C-7) 리더의 1인칭을 그대로 옮긴 말 — 그 낱말만 바꾼다
+        _fp = (no_first_person(recv), no_first_person(q))
+        if _fp != (recv, q):
+            meta["first_person"] = f"{recv} {q}".strip()[:200]
+            recv, q = _fp
+        # (2026-12-22 P31-2 C-6) 회복탄력성의 둘째 꼬리 질문은 리더 자신 쪽 · 중심성의 첫 꼬리 질문은 지키려던 기준과 그렇게 판단한 까닭 — 모델의 질문이 그쪽이 아니면 정해 둔 물음으로
+        _fix = None if prior else sub_fixed(sub_name, q, persona, tails=tails, leader_texts=leader_texts, single_tail=single_tail)
+        if _fix:
+            meta["sub_swap"] = f"{_fix[0]}|{q}"[:200]
+            q = _fix[1]
+            o["ask"] = "그 뒤" if then_question(q) else "행동"
+            more_bad = False
         # (2026-12-22 P31-1 B-2) 답을 깔아 주는 질문 — 다시 쓰지 않고 방향 없는 '그 뒤' 물음으로 바꾼다. 이 일에서 '그 뒤'를 이미 물었으면 닫을 수 있는 턴은 닫고,
         #   닫을 수 없는 턴은 아래 검사에 걸려 한 번 다시 쓴다(그래도 남으면 그대로 내고 기록한다)
+        # (2026-12-22 P31-2 C-5) 같은 고정 문안은 한 영역에서 한 번만 — 고를 문안이 이미 나갔으면 바꾸지 않고 그 꼬리 질문을 건너뛰어 닫는다.
+        #   방금 답이 기억나지 않는다 · 따로 한 것이 없다는 답이어도 고정 물음을 붙이지 않고 닫는다
         _lead = lead_question(q)
+        _skip = ("none" if nothing_said(last_answer) else "spent" if then_spent(persona, coach_said, _lead) else None) if (_lead and not then_in_case) else None
+        if _skip:
+            meta["lead_drop"] = f"{_lead}|{_skip}|{q}"[:200]
+            return _close("lead_q")
         if _lead and not then_in_case:
             meta["lead_swap"] = f"{_lead}|{q}"[:200]
             q = plain_then(persona, coach_said, _lead)

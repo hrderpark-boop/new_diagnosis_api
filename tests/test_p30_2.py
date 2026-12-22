@@ -10,10 +10,10 @@ from tests.test_p30_1 import _on
 def test_p302_exec_criteria_excludes_rescheduling_with_a_hired_party():
     from diag_project.data import scale5 as S
     e = S.CRITERIA["실행력"]["4.5"]
-    assert S.SCALE5_VERSION.endswith("s5-v6")
+    assert S.SCALE5_VERSION.endswith("s5-v7")      # (P31-2) 기준 문장은 그대로 — 자기관리 규칙으로 판을 올렸다
     assert "이해가 엇갈리는 외부 상대를 말함" in e and "이미 섭외·계약한 강사·업체와 일정이나 조건을 다시 맞추는 일은 포함하지 않음(4.0의 장애 제거에 속함)" in e
     doc = (ROOT / "docs/criteria_5scale_2026-12.md").read_text(encoding="utf-8")
-    assert e in doc and "s5-v6" in doc
+    assert e in doc and "s5-v7" in doc
 
 
 def test_p302_exec_mark_drops_a_hired_party_as_the_outside_target():
@@ -73,7 +73,7 @@ def test_p302_team_adoption_quote_still_counts_across_the_same_area(monkeypatch)
         lv, fixed, _n, extra = LG.s5_level_check({"level_quote": TEAM}, 4, sub, [TEAM, MADE], [MADE], [TEAM, MADE])
         assert (lv, fixed) == (4, False) and extra["level_quote"] == TEAM, sub
     assert "다만 [유형]이 자기 범위 안·그 역량 안에서 최선인 항목의 level_quote·level_quote2(주기·기록·기간이 드러난 문장)는 이 하위역량의 근거 사례에서 나온 리더 발화여야 한다" in LG.GATE_SYSTEM_S5
-    assert "근거 사례에서 나온 리더 발화여야 한다 — 다른 하위역량을 다룬 사례에 나온 주기" not in LG.GATE_SYSTEM and LG.S5_GATE_VERSION.endswith("gate-v6")
+    assert "근거 사례에서 나온 리더 발화여야 한다 — 다른 하위역량을 다룬 사례에 나온 주기" not in LG.GATE_SYSTEM and LG.S5_GATE_VERSION.endswith("gate-v7")
     assert "주기·기록·기간이 드러난 문장)는" not in LG.GATE_SYSTEM_HALF
 
 

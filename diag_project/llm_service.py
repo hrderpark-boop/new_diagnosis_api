@@ -2268,7 +2268,8 @@ STEP C — 확신도·어조 조정 (-0.5 ~ +0.5)
             _eps_g = getattr(self, "_episode_index", None) or []
             if _scale5_on() or any(e.get("late") for e in _eps_g):      # (P30-1 A-1) 5점 척도는 늦은 답이 아닌 사례도 · (P29-2 A-3) 늦게 떠올린 답으로 연 사례의 주인 하위역량 — 판정기가 근거를 고르지 않았으면 그 사례로 게이트에 올린다
                 from diag_project.services.case_match import fill_owner_evidence
-                _own_f = fill_owner_evidence(parsed, _eps_g, ckey, result.get("_eval_subs"))
+                # (P31-2 B-2) 5점 척도 — 매핑이 약해도 그 하위역량으로 연 자기 사례가 있으면 근거 후보로(수준은 종전대로 판정기의 주장과 게이트가 정한다)
+                _own_f = fill_owner_evidence(parsed, _eps_g, ckey, result.get("_eval_subs"), weak_ok=_scale5_on())
                 if _own_f:
                     logger.info("🧭 판정기가 근거를 비운 하위역량의 자기 사례를 근거 후보로 [%s] %s", ckey, _own_f)
             candidates = {

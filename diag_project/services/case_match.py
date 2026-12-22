@@ -3,6 +3,7 @@
   · late_mark · late_block · late_is_prev : 방금 '사례 없음'으로 닫은 질문의 일을 리더가 다음 여는 질문에서 떠올려 말했는가(칸 판정에 항목 하나로 묻는다)
   · late_owner_note · fill_owner_evidence : (P29-2) 늦게 떠올린 답으로 연 사례는 앞 질문의 하위역량이 주인이다 — 분석의 입력과 근거에 그렇게 싣는다
   · shared_strong          : 대화 쪽의 강한 근거를 분석 쪽과 같은 기준으로 한 번 더 본다
+  · owner_label            : (P31-2 B-1) 분석 입력의 사례 줄에 적는 하위역량 표지 — 그 사례를 연 하위역량을 늘 맨 앞에 넣는다
 
 slot_judge 에 두지 않은 까닭 — 그 파일의 글은 누설 사전(leak_lexicon)의 재료라, 여기 설명을 더하면 꺼진 경로의 사전까지 달라진다."""
 from __future__ import annotations
@@ -78,9 +79,20 @@ def late_owner_note(episodes: list[dict] | None, chapter: str) -> str:
             "있으면 그 문장을 다른 하위역량에 썼더라도 이 하위역량의 evidence 에도 넣는다]\n" + "\n".join(lines))
 
 
-def fill_owner_evidence(parsed: dict | None, episodes: list[dict] | None, chapter: str, only: list | None = None) -> list[str]:
+def owner_label(mapped: str | None, opener_sub: str | None) -> str:
+    """(2026-12-22 P31-2 B-1) 분석 입력 '[수집된 핵심 사건]' 줄의 하위역량 표지 — 그 사례를 연 하위역량을 늘 넣는다(맨 앞에).
+    종전에는 대화 매핑이 강한 근거로 본 하위역량만 적어서, 매핑이 자기 사례를 다른 하위역량의 근거로 보면 연 하위역량이 표지에서 빠졌고
+    판정기가 그 칸을 비웠다(12/21 Olivia 비전 — 비전으로 연 사례의 표지가 '변화관리(변화지향), 혁신적 사고'였다). 5점 척도에서만 부른다."""
+    subs = [s.strip() for s in str(mapped or "").split(",") if s.strip()]
+    op = (opener_sub or "").strip()
+    return ", ".join(([op] if op and op not in subs else []) + subs)
+
+
+def fill_owner_evidence(parsed: dict | None, episodes: list[dict] | None, chapter: str, only: list | None = None, weak_ok: bool = False) -> list[str]:
     """(P29-2 A-3 · P30-1 A-1) 그 하위역량의 질문에 답한 사례(늦게 떠올린 답으로 연 사례, 또는 대화의 매핑이 강한 근거로 본 자기 사례)가 있는데
     판정기가 근거를 하나도 고르지 않았으면, 그 사례의 첫 답 문장을 근거 후보로 넣는다.
+    (2026-12-22 P31-2 B-2) weak_ok — 매핑이 약해도 그 하위역량으로 연 자기 사례가 있으면 같은 길로 올린다(물어서 답을 받은 칸이 '사례 미확인'이 되지 않게).
+    일반론뿐인 답은 종전대로 올리지 않는다(_told_sents 가 걸러 낸다). 채운 칸은 owner_filled 라 '한 번 더 돌림'(outer_merge.refill_subs)의 대상도 같은 기준이 된다.
     점수를 주는 것이 아니다 — 게이트가 사례 전체를 보고 수준을 정하고, 그 행동이 없으면 떨어뜨린다. 주장 수준은 판정기가 같은 사례로 다른 하위역량에 준 가장 높은 수준
     (없으면 2 — 게이트는 주장보다 올리지 못한다). only 가 있으면 그 하위역량들만(갈린 칸만 다시 보는 실행). 채운 하위역량 이름을 돌려준다."""
     from diag_project.services.episode_context import find_episode_for_quote
@@ -89,7 +101,7 @@ def fill_owner_evidence(parsed: dict | None, episodes: list[dict] | None, chapte
         sub = e.get("opener_sub")
         # (2026-12-18 P30-1 A-1) 늦은 답이 아니어도 — 그 하위역량의 질문에 답했고 대화의 매핑이 강한 근거로 본 사례인데 판정기가 근거를 비웠으면 같은 길로 올린다
         #   (12/17 실세션 인재육성: 계획을 물은 질문에 계획을 답했고 매핑은 강함이었는데 '사례 미확인'이 됐다)
-        if e.get("chapter") != chapter or not (e.get("late") or sub in (e.get("mapped") or [])) or not sub or sub not in (parsed or {}) or (only is not None and sub not in only):
+        if e.get("chapter") != chapter or not (e.get("late") or weak_ok or sub in (e.get("mapped") or [])) or not sub or sub not in (parsed or {}) or (only is not None and sub not in only):
             continue
         if (parsed[sub] or {}).get("evidence"):
             continue
