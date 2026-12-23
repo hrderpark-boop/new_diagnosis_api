@@ -2089,12 +2089,13 @@ def done_deeds(answers: list[str] | None) -> list[str]:
 
 
 def final_rank(row: dict) -> int | None:
-    """row = {sub, turns, deep, said_none, spent, strong, answers, tails, retold}. 작을수록 먼저 묻는다. None 이면 고르지 않는다.
+    """row = {sub, turns, deep, said_none, spent, strong, answers, tails, retold, last}. 작을수록 먼저 묻는다. None 이면 고르지 않는다.
+    (2026-12-23 P31-4 B) 그 영역의 마지막 사례로 방금 물은 하위역량(last)은 고르지 않는다 — 묻고 닫은 바로 다음에 같은 것을 다시 묻게 된다(p313o 자기관리: 중심성).
     (P30-3 4 → P31-1 B-5) 리더가 앞의 이야기를 되풀이해 답한 하위역량(retold)은 고르지 않는다. 깊이 물은 하위역량(깊은 사례 · 네 턴 이상 · 꼬리 질문 둘)은
     강한 근거로 잡혔을 때만 고르지 않는다 — 잡히지 않았으면 0~2 로 먼저 고른다.
     0 근거 문장이 하나도 거름을 통과하지 못함 · 1 한 일이 없이 계획·의도뿐 · 2 그 하위역량으로 연 사례가 강한 근거로 잡히지 않음 · 3 꼬리 질문 하나로 닫혀 한 일이 하나뿐."""
     from diag_project.services.case_match import _told_sents
-    if row.get("said_none") or row.get("spent") or row.get("retold"):
+    if row.get("said_none") or row.get("spent") or row.get("retold") or row.get("last"):
         return None
     # (2026-12-22 P31-1 B-5) 여러 턴을 물었어도(깊은 사례 · 네 턴 이상 · 꼬리 질문 둘) 자기 사례가 강한 근거로 잡히지 않았으면 고른다 — 12/21 Olivia 비전:
     #   깊은 사례로 꼬리 질문 둘까지 물었지만 대화 매핑이 그 사례를 다른 하위역량의 근거로 보아 비전 칸이 '사례 미확인'이 됐고, '하나만 더'는 깊은 사례라 고르지 않았다.
@@ -2118,6 +2119,15 @@ def final_target(rows: list[dict]) -> tuple[str | None, list[list]]:
     ranked = [(final_rank(r), int(r.get("turns") or 0), i, r["sub"]) for i, r in enumerate(rows or [])]
     ok = [x for x in ranked if x[0] is not None]
     return (min(ok)[3] if ok else None), [[x[3], x[0]] for x in ranked]
+
+
+# (2026-12-23 P31-4 B) '하나만 더'에 쓰지 않는 문안 — 지난 일이 있었는지를 묻는 꼴이 아니라 어떻게 행동하는지를 묻는 꼴('…할 때 어떻게 행동하셨나요 · 어떻게 하십니까')
+_HOW_ACT_ROW_RE = re.compile(r"어떻게\s*(?:행동하|하)(?:셨나요|셨어요|셨습니까|셨을까요|시나요|세요|십니까|실까요)\s*\??\s*$")
+
+
+def final_row_ok(row: str | None) -> bool:
+    """'하나만 더'의 질문으로 쓸 수 있는 문안인가 — 지난 일을 묻는 꼴만 쓴다."""
+    return bool(row) and not _HOW_ACT_ROW_RE.search((row or "").strip())
 
 
 def final_lead_kind(rank: int | None, last_sub: str | None, sub: str | None) -> str | None:

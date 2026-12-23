@@ -1270,7 +1270,9 @@ async def _submit_message_phase3a(
         (P29-5 2) 쓰지 않은 문안이 없으면 빈 문자열 — 그 하위역량은 건너뛴다(p294e: 비전의 두 문안을 다 쓴 뒤 첫 질문이 그대로 다시 나갔다)."""
         from diag_project.services import coach_s5 as _c5_f
         _used_f = _chapter_questions()
-        _row_f = next((r for r in _c5_f.opener_rows(_fsk_b(chapter, sub) if (chapter and sub) else None) if not _c5_f.opener_used(r, _used_f)), "")
+        # (2026-12-23 P31-4 B) 지난 일을 묻는 꼴이 아닌 문안('…할 때 어떻게 행동하셨나요')은 쓰지 않는다 — 남는 문안이 없으면 그 하위역량은 건너뛴다
+        _row_f = next((r for r in _c5_f.opener_rows(_fsk_b(chapter, sub) if (chapter and sub) else None)
+                       if not _c5_f.opener_used(r, _used_f) and _c5_f.final_row_ok(r)), "")
         return _anchor_for_sub(sub, raw=_row_f) if _row_f else ""
 
     def _s5_none_text(ep: dict | None, no_case: bool) -> str | None:
@@ -1538,7 +1540,7 @@ async def _submit_message_phase3a(
                 ep_t["slots"] = {**(ep_t.get("slots") or {}), "result": {"status": "filled", "quote": _q_t}}
                 _tm["then_result"] = 1
 
-        def _final_row(sub: str, spent: set) -> dict:
+        def _final_row(sub: str, spent: set, last_sub: str | None = None) -> dict:
             """(P30-1 8) '하나만 더'의 대상을 고르는 재료 — 그 하위역량으로 연 사례들의 리더 답·리더 턴·자기 사례의 매핑."""
             _all_f = _bei.episodes(_store, chapter)
             _own_f = [e for e in _all_f if e.get("opener_sub") == sub]
@@ -1550,6 +1552,7 @@ async def _submit_message_phase3a(
                 if _b_f is None and (not _ans_f or _ans_f[-1] != (request.content or "")):
                     _ans_f.append(_bei_user_text)      # 이번 턴에 닫힌 사례의 마지막 답
             return {"sub": sub, "turns": sum(int(e.get("leader_turns") or 0) for e in _own_f), "said_none": any(e.get("said_none") for e in _own_f), "spent": sub in spent,
+                    "last": bool(last_sub) and sub == last_sub,      # (P31-4 B) 이 영역의 마지막 사례로 방금 물은 하위역량
                     "deep": any(e.get("kind", "episode") == "episode" and e.get("status") not in ("no_case", "repeat") for e in _own_f), "answers": _ans_f,
                     "strong": any(lb.get("sub") == sub and lb.get("strength") == "strong" for e in _own_f for lb in (e.get("labels") or [])),
                     # (P30-3 4) 꼬리 질문을 둘 쓴 사례 · 앞의 이야기를 되풀이해 답한 사례
@@ -1575,7 +1578,9 @@ async def _submit_message_phase3a(
                 if _cv2.s5_on() and not _no_room_f:
                     # (2026-12-18 P30-1 8) 분석에서 미확인이거나 낮게 나올 하위역량 — 이미 깊이 물은 것은 고르지 않는다(coach_s5.final_rank). 고른 까닭을 남긴다
                     from diag_project.services.coach_s5 import final_target as _ft_5
-                    _wk_f, _tm["final_rank"] = _ft_5([_final_row(x, _spent_f) for x in _all_subs_b])
+                    # (2026-12-23 P31-4 B) 이 영역의 마지막 사례로 방금 물은 하위역량은 뺀다 — 남는 대상이 없으면 묻지 않는다
+                    _last_f = next((e.get("opener_sub") for e in reversed(_bei.episodes(_store, chapter)) if not e.get("final_ask")), None)
+                    _wk_f, _tm["final_rank"] = _ft_5([_final_row(x, _spent_f, _last_f) for x in _all_subs_b])
                     if not _wk_f:
                         _tm["final_ask_skip"] = "none_shallow"
                 else:
