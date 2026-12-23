@@ -207,6 +207,10 @@ RESIL_SECOND_LINE = ("- 이번 질문은 이 일의 둘째 질문이다. 이번�
 # 중심성 — 질문이 한 번뿐인 짧은 일에서도 '그 뒤'보다 기준과 그 까닭이 먼저다(p311o: '어떤 말로 그 기준을 꺼내셨어요')
 CENTRAL_SHORT_LINE = ("- 이 일에서는 질문을 한 번만 할 수 있어도 '그 뒤'나 그때 한 말보다 이것이 먼저다 — 그때 리더가 지키려던 기준과 그렇게 판단한 까닭을 한 물음으로 묻는다. "
                       "기준을 이미 말했으면 그렇게 판단한 까닭만 묻는다.\n")
+# (2026-12-23 P31-3 1) 신뢰형성 — 리더의 답에 상대에게 무엇이 필요한지 알게 된 경위가 없으면 한 번 그것을 묻는다(기준 3.0 = 상대방의 기대를 이해하고 그에 맞게 행동함)
+TRUST_LINE = ("- 이번 질문에서는 그때 리더가 상대에게 무엇이 필요하다고 보았는지와 그것을 어떻게 알게 됐는지를 한 물음으로 묻는다. 위의 순서보다 이것이 먼저다. "
+              "'무엇이'와 '어떻게'로 여는 방향 없는 꼴로만 묻는다 — 상대에게 직접 물어봤는지, 확인했는지처럼 한 일을 깔아 주는 꼴은 쓰지 않는다. "
+              "리더가 아직 특정한 한 번의 일을 들려주지 않았으면 이 줄은 건너뛰고 위의 순서대로 묻는다.\n")
 _SUB_LINES = {"vision_sharing": VISION_LINE, "self_awareness": SELF_LINE, "resilience": SELF_LINE, "centrality": CENTRAL_LINE}
 
 
@@ -351,10 +355,11 @@ def _voiced(lines: str, persona_name: str | None) -> str:
 
 
 def build_system(mode: str, persona_name: str | None, *, sub_name: str | None, can_close: bool, single_tail: bool, prior: bool,
-                 then_asked: bool, tail_last: bool = False, n_tail: int | None = None) -> str:
+                 then_asked: bool, tail_last: bool = False, n_tail: int | None = None, trust_ask: bool = False) -> str:
     """사례 중간 턴(mid) · 마지막 질문(wrap)의 지시문. 짧은 사례의 꼬리 질문(single_tail)은 질문이 한 번뿐이다.
     tail_last — (P29-4 6) 꼬리 질문의 답에도 리더가 한 일이 없어 한 번만 더 묻는 턴.
-    n_tail — (P31-2 C-6) 이 일에서 이미 나간 꼬리 질문 수(모르면 None — 종전 그대로). 회복탄력성의 둘째 질문 · 중심성의 짧은 일 첫 질문에 줄이 달라진다."""
+    n_tail — (P31-2 C-6) 이 일에서 이미 나간 꼬리 질문 수(모르면 None — 종전 그대로). 회복탄력성의 둘째 질문 · 중심성의 짧은 일 첫 질문에 줄이 달라진다.
+    trust_ask — (P31-3 1) 신뢰형성의 일에서 상대에게 무엇이 필요한지 알게 된 경위를 아직 듣지 못해 이번에 묻는 턴(trust_due). 그때만 줄이 붙는다."""
     q = Q_LINES
     prior = bool(prior) and mode == "mid"
     if mode == "mid" and single_tail:
@@ -372,6 +377,8 @@ def build_system(mode: str, persona_name: str | None, *, sub_name: str | None, c
         q += sub_line(sub_name)      # (P31-1 B-1·3·4) 하위역량별로 먼저 물을 것 — 위 줄들 뒤에 놓는다('위의 순서보다 먼저')
         if _sk == "centrality" and single_tail and n_tail == 0:
             q += CENTRAL_SHORT_LINE      # (P31-2 C-6)
+    if trust_ask and not prior and not then_asked:
+        q += TRUST_LINE      # (P31-3 1)
     if prior:
         q += PRIOR_LINE + (PRIOR_CLOSE_LINE if can_close else "")
     return HEAD + _voiced(RECV_LINES, persona_name) + _voiced(q, persona_name) + HON_LINE + register_lines(persona_name) + example_block(persona_name) + OUT_LINES
@@ -1098,6 +1105,16 @@ CENTRAL_TAIL = {"formal": ("그때 리더님이 지키려던 기준과 그렇게
                            "그때 리더님이 지키려던 기준은 무엇이었습니까?"),
                 "polite": ("그때 리더님이 지키려던 기준과 그렇게 판단하신 까닭은 무엇이었어요?", "그때 그 기준을 지켜야 한다고 판단하신 까닭은 무엇이었어요?",
                            "그때 리더님이 지키려던 기준은 무엇이었어요?")}
+# (2026-12-23 P31-3 1) 신뢰형성 — 상대에게 무엇이 필요한지 알게 된 경위(사용자 문안). 가리키는 말은 리더의 답에 팀원이 나오면 '그 팀원', 아니면 '그분'
+TRUST_TAIL = {"formal": "그때 {who}에게 무엇이 필요하다고 보셨고, 그것을 어떻게 아셨습니까?", "polite": "그때 {who}에게 무엇이 필요하다고 보셨고, 그것을 어떻게 아셨어요?"}
+_TRUST_WHO_RE = re.compile(r"팀원|직원|구성원|후배|사원|담당자")
+# 모델의 질문이 이미 그쪽인가 — 그것을 어떻게 알았는지까지 묻는 방향 없는 물음일 때만 그대로 둔다(앞의 두 물음 줄이기가 뒤 절을 뗀 질문 · 물어봤는지를 확인하는 꼴은 정해 둔 물음으로)
+_TRUST_Q_RE = re.compile(r"어떻게\s*(?:아셨|알게\s*되셨|파악하셨)")
+_TRUST_ASKED_RE = re.compile(r"무엇이\s*필요하다고\s*보셨|어떻게\s*(?:아셨|알게\s*되셨|파악하셨)")      # 이 일에서 이미 그것을 물었는가(정해 둔 물음 또는 모델의 같은 물음)
+_CASE_ASK_RE = re.compile(r"들려주시겠|들려주실|한\s*번을|어떤\s*일이었")      # 모델이 한 번의 일을 청하는 질문 — 아직 일을 듣지 못한 턴이다
+# 리더가 이미 말했는가 — 한 답 안에 상대의 바람·필요를 가리키는 말과 그것을 알게 된 경위가 함께 있다
+_TRUST_NEED_RE = re.compile(r"바라[는던]|바랐|원하[는던]|원했|필요(?:로|하다|한\s*(?:것|게|건)|했|해\s*보)|기대(?:하는|하던|했|가|를)|걱정(?:하|이|을|했)|부담(?:스러|이|을)|불안(?:해|하|이)|답답(?:해|하)|아쉬워|서운|힘들어")
+_TRUST_HOW_RE = re.compile(r"물어\s*보|물어봤|물었|여쭤|들어\s*보|듣고|들었|들으니|들어서|면담|(?:말|이야기|얘기)(?:를\s*)?(?:해\s*(?:줬|주었|주셨|주더|줘서)|하더|하길래)|털어놓|확인해\s*보|알게\s*(?:됐|되었)|알았")
 _SELF_SIDE_RE = re.compile(r"리더님\s*자신|본인|스스로|추스[르려른린릴]|추슬|다잡|마음을\s*(?:잡|다독|가라앉히|돌리)|기운을\s*(?:차리|되찾)")
 _RECOVER_RE = re.compile(r"추스[르려른린릴]|추슬|다잡|기운을\s*(?:차리|되찾)|마음을\s*(?:잡|다독|가라앉히|돌리)")
 _CENTRAL_Q_RE = re.compile(r"기준(?:이|은|을)?\s*(?:무엇|뭐|어떤\s*것)|(?:어떤|무슨)\s*기준|까닭|이유|(?<![가-힣])왜(?=\s)|(?:무엇|뭘|어떤\s*점)을?\s*보고|판단하[셨신]")
@@ -1114,12 +1131,25 @@ def tail_qs(case: list[tuple[str, str]] | None, sub_name: str | None) -> list[st
     return [q for q in qs[1:] if q != qs[0] and not any(opener_used(r, [q]) for r in rows) and not any(a and a in q for a in again)]
 
 
+def trust_due(sub_name: str | None, tails: list[str] | None, leader_texts: list[str] | None) -> bool:
+    """(P31-3 1) 신뢰형성의 일에서 이번에 '무엇이 필요하다고 보았고 그것을 어떻게 알았는지'를 물을 차례인가 — 이 일에서 아직 그것을 묻지 않았고(한 번만),
+    리더가 일을 들려줬는데(없다는 답 · 계획뿐인 답이 아니다) 그 경위가 아직 없다. 이미 말했으면 묻지 않는다."""
+    texts = [t for t in (leader_texts or []) if t]
+    if sub_key_of(sub_name) != "trust_building" or not texts or no_follow(texts[-1]) or plan_answer(texts[-1]):
+        return False
+    if any(_TRUST_ASKED_RE.search(q or "") for q in (tails or [])):
+        return False
+    return not any(_TRUST_NEED_RE.search(t) and _TRUST_HOW_RE.search(t) for t in texts)
+
+
 def sub_fixed(sub_name: str | None, question: str | None, persona_name: str | None, *, tails: list[str] | None, leader_texts: list[str] | None,
-              single_tail: bool = False) -> tuple[str, str] | None:
+              single_tail: bool = False, trust: bool | None = None) -> tuple[str, str] | None:
     """(갈래, 바꿀 물음) | None — tails: 이 일에서 이미 나간 꼬리 질문(tail_qs).
     회복탄력성: 이 일의 둘째 꼬리 질문이 리더 자신 쪽이 아니면 '무엇으로 다시 추스르셨는지'(그것을 이미 들었으면 '본인의 방식에서 무엇을 바꾸셨는지').
     중심성: 첫 꼬리 질문(짧은 일에서는 하나뿐인 질문)이 지키려던 기준이나 그렇게 판단한 까닭을 묻지 않으면 그것으로 — 기준을 이미 말했으면 까닭만, 까닭을 이미 말했으면 기준만,
-    둘 다 말했으면 바꾸지 않는다(이미 답한 것은 다시 묻지 않는다). 모델이 그쪽으로 물었으면 그대로 둔다."""
+    둘 다 말했으면 바꾸지 않는다(이미 답한 것은 다시 묻지 않는다). 모델이 그쪽으로 물었으면 그대로 둔다.
+    신뢰형성(P31-3 1): 리더의 답에 상대에게 무엇이 필요한지 알게 된 경위가 없고 이 일에서 아직 묻지 않았으면(trust_due — trust 로 넘겨받으면 그 값),
+    모델의 질문이 그쪽이 아닐 때 정해 둔 물음으로. 모델이 한 번의 일을 청하는 질문이면 그대로 둔다(아직 일을 듣지 못한 턴)."""
     key = sub_key_of(sub_name)
     reg = "formal" if _formal(persona_name) else "polite"
     n_tail = len(tails or [])
@@ -1136,6 +1166,11 @@ def sub_fixed(sub_name: str | None, question: str | None, persona_name: str | No
         if said and why:
             return None
         return "central1", CENTRAL_TAIL[reg][1 if said else 2 if why else 0]
+    if key == "trust_building" and (trust_due(sub_name, tails, leader_texts) if trust is None else trust):
+        if (_TRUST_Q_RE.search(question or "") and not lead_question(question or "")) or _CASE_ASK_RE.search(question or ""):
+            return None
+        who = "그 팀원" if any(_TRUST_WHO_RE.search(t or "") for t in (leader_texts or [])) else "그분"
+        return "trust1", TRUST_TAIL[reg].format(who=who)
     return None
 
 
@@ -1503,6 +1538,7 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
     yn_used = len(yn_tails(coach_said, chapter))      # (P31-1 B-2) 이 영역에서 이미 나간, 있었는지 묻는 꼴의 꼬리 질문
     then_in_case = then_asked or any(then_question(x) for x in case_qs)
     tails = tail_qs(case, sub_name)      # (P31-2 C-6) 이 일에서 이미 나간 꼬리 질문(여는 질문을 다시 건넨 턴은 뺀다)
+    trust_now = (not prior) and (not then_in_case) and trust_due(sub_name, tails, leader_texts)      # (P31-3 1) 신뢰형성 — 이번에 무엇이 필요했고 어떻게 알았는지를 물을 차례
     _kw_i = dict(leader_texts=leader_texts, case_qs=case_qs, asked=asked, plan=plan, yn_used=yn_used)
     meta.update({"p28": 1, "plan": plan, "stage": "tail" if single_tail else ("prior" if prior else mode), "lack": 1 if no_follow(last_answer) else 0})
     if late:
@@ -1521,7 +1557,7 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
         return _close("then_none")
     done = then_asked and not single_tail and not prior      # '그 뒤'까지 물은 일 — 닫는 것이 먼저이고 언제든 닫을 수 있다
     system = build_system(mode, persona, sub_name=sub_name, can_close=can_close, single_tail=single_tail, prior=bool(prior), then_asked=then_asked, tail_last=tail_last,
-                          n_tail=len(tails))
+                          n_tail=len(tails), trust_ask=trust_now)
     note, first, why = None, None, "empty"
     for attempt in (0, 1):
         user = build_user(mode, chapter=chapter, sub_name=sub_name, case=case, coach_said=coach_said, note=note, prior=prior, single_tail=single_tail, late=late, tail_last=tail_last,
@@ -1570,7 +1606,9 @@ async def render(llm, *, mode: str, chapter: str, sub_name: str | None, case: li
             meta["first_person"] = f"{recv} {q}".strip()[:200]
             recv, q = _fp
         # (2026-12-22 P31-2 C-6) 회복탄력성의 둘째 꼬리 질문은 리더 자신 쪽 · 중심성의 첫 꼬리 질문은 지키려던 기준과 그렇게 판단한 까닭 — 모델의 질문이 그쪽이 아니면 정해 둔 물음으로
-        _fix = None if prior else sub_fixed(sub_name, q, persona, tails=tails, leader_texts=leader_texts, single_tail=single_tail)
+        # (2026-12-23 P31-3 1) 신뢰형성의 첫 꼬리 질문은 상대에게 무엇이 필요하다고 보았고 그것을 어떻게 알았는지(리더가 이미 말했으면 그대로)
+        #   모델이 상황을 묻는 턴(ask '상황' — 없다는 답 뒤에 다시 여쭙거나 아직 일을 듣지 못한 턴)은 바꾸지 않는다
+        _fix = None if (prior or o["ask"] == "상황") else sub_fixed(sub_name, q, persona, tails=tails, leader_texts=leader_texts, single_tail=single_tail, trust=trust_now)
         if _fix:
             meta["sub_swap"] = f"{_fix[0]}|{q}"[:200]
             q = _fix[1]

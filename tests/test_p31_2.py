@@ -219,3 +219,56 @@ def test_p312_first_person_is_not_carried_into_the_coach_turn(monkeypatch):
     whole = S.RECV_LINES + S.Q_LINES + S.RESIL_SECOND_LINE + S.CENTRAL_SHORT_LINE
     for said in ("제가 한 말이 어떻게 닿았는지", "어떤 말로 그 기준을 꺼내셨", "과정의 어떤 부분을 어떻게 바꾸기로"):
         assert said not in whole, said
+
+
+# ── (2026-12-23 P31-3 1) 신뢰형성 — 상대에게 무엇이 필요한지 알게 된 경위 ────────────────────────────────────────────────────
+T_OPEN = "팀원들과 믿음을 쌓으려고 특별히 신경 써서 하신 일, 최근에 있으셨어요?"
+T_ANS = "지난봄에 포장 일을 맡은 팀원이 주문을 두 번 빠뜨렸을 때 매장에서 말하지 않고 마감 뒤에 둘이 앉아 경위를 같이 적어 봤습니다."
+T_Q = "그 자리에서 그 팀원에게 어떤 말을 먼저 하셨습니까?"
+
+
+def test_p313_trust_first_tail_asks_what_was_needed_and_how_it_was_known(monkeypatch):
+    _on(monkeypatch)
+    kw = dict(mode="mid", chapter="people_management", sub_name="신뢰형성", coach_said=[])
+    case = [("model", T_OPEN), ("user", T_ANS)]
+    for persona, reg in (("Jessica", "formal"), ("Olivia", "polite")):
+        for single in (True, False):      # 짧은 일의 하나뿐인 질문에도, 깊은 일의 첫 꼬리 질문에도
+            llm = _FakeLLM([_j("행동", "다", "네, 그러셨군요.", T_Q)])
+            text, how, meta = _render(llm, case=case, persona_name=persona, single_tail=single, **kw)
+            want = S.TRUST_TAIL[reg].format(who="그 팀원")
+            assert how == "llm" and len(llm.calls) == 1 and text.endswith(want) and meta["sub_swap"].startswith("trust1|"), text
+            assert S.TRUST_LINE[2:30] in llm.calls[0]["system_instruction"]
+    # 확인하는 꼴 · 뒤 절이 떨어진 꼴은 정해 둔 물음으로, 어떻게 알았는지까지 방향 없이 물었으면 그대로
+    for q, kept in (("그 팀원이 바라는 것을 직접 물어보셨습니까?", False), ("그때 그 팀원에게 무엇이 필요하다고 보셨습니까?", False), ("그 팀원이 무엇을 바라는지는 어떻게 아셨습니까?", True)):
+        text, how, meta = _render(_FakeLLM([_j("행동", "다", "네, 그러셨군요.", q)]), case=case, persona_name="Jessica", single_tail=False, **kw)
+        assert text.endswith(q) == kept and ("sub_swap" in meta) != kept, (q, text)
+    # 리더가 이미 말했으면 묻지 않는다 — 지시 줄도 붙지 않는다
+    told = T_ANS + " 적으면서 물어보니 그 팀원은 바쁜 시간에 혼자 두지 않기를 바랐습니다."
+    llm = _FakeLLM([_j("행동", "다", "네, 그러셨군요.", T_Q)])
+    text, how, meta = _render(llm, case=[("model", T_OPEN), ("user", told)], persona_name="Jessica", single_tail=False, **kw)
+    assert text.endswith(T_Q) and "sub_swap" not in meta and S.TRUST_LINE[2:30] not in llm.calls[0]["system_instruction"]
+    # 한 번만 — 둘째 꼬리 질문부터는 그대로. 다른 하위역량의 일에는 걸리지 않는다
+    second = case + [("model", "네. " + S.TRUST_TAIL["formal"].format(who="그 팀원")), ("user", "혼자 감당하기 어려워 보였습니다. 표정이 굳어 있었습니다.")]
+    llm = _FakeLLM([_j("행동", "다", "네.", T_Q)])
+    text, how, meta = _render(llm, case=second, persona_name="Jessica", single_tail=False, **kw)
+    assert text.endswith(T_Q) and "sub_swap" not in meta and S.TRUST_LINE[2:30] not in llm.calls[0]["system_instruction"]
+    text, how, meta = _render(_FakeLLM([_j("행동", "다", "네, 그러셨군요.", T_Q)]), case=case, persona_name="Jessica", single_tail=False, **{**kw, "sub_name": "갈등관리"})
+    assert text.endswith(T_Q) and "sub_swap" not in meta
+    # 아직 일을 듣지 못한 턴은 그대로 — 없다는 답 · 계획뿐인 답 · 모델이 상황을 묻거나 한 번의 일을 청하는 질문
+    again = "그러면 팀원과 약속한 것을 지키려고 따로 챙기신 일이 최근에 있으셨습니까?"
+    for ans, raw in (("그런 일은 딱히 없었습니다.", _j("상황", "다", "알겠습니다.", again)), ("다음 달부터 면담을 달마다 하려고 합니다.", _j("행동", "다", "네.", T_Q)),
+                     (T_ANS, _j("상황", "다", "네, 그러셨군요.", "그때 매장은 어떤 상황이었습니까?")), ("팀원이 실수하면 늘 따로 불러서 이야기하는 편입니다.", _j("행동", "다", "네.", "그 가운데 기억나는 한 번을 들려주시겠습니까?"))):
+        text, how, meta = _render(_FakeLLM([raw]), case=[("model", T_OPEN), ("user", ans)], persona_name="Jessica", single_tail=False, **kw)
+        assert "sub_swap" not in meta and "필요하다고 보셨" not in text, (ans, text)
+    # 상황을 먼저 물은 일에서는 그다음 꼬리 질문에서 묻는다(이 일에서 아직 묻지 않았으므로). '그 뒤'를 물은 다음에는 묻지 않는다
+    after = case + [("model", "네. 그때 매장은 어떤 상황이었습니까?"), ("user", "주말 낮이라 줄이 길었고 그 팀원 혼자 포장대를 보고 있었습니다.")]
+    text, how, meta = _render(_FakeLLM([_j("행동", "다", "네.", T_Q)]), case=after, persona_name="Jessica", single_tail=False, **kw)
+    assert text.endswith(S.TRUST_TAIL["formal"].format(who="그 팀원")) and meta["sub_swap"].startswith("trust1|")
+    assert not S.trust_due("신뢰형성", ["그때 그 팀원에게 무엇이 필요하다고 보셨고, 그것을 어떻게 아셨습니까?"], [T_ANS, "혼자 감당하기 어려워 보였습니다."])
+    # 가리키는 말 — 리더의 답에 팀원이 없으면 '그분'. 정해 둔 물음은 남긴 검사에 걸리지 않는다(유도 꼴 아님 · '그 뒤' 물음 아님)
+    assert S.sub_fixed("신뢰형성", T_Q, "Jessica", tails=[], leader_texts=["옆 부서 과장과 마감 날짜를 두고 따로 만났습니다."])[1] == S.TRUST_TAIL["formal"].format(who="그분")
+    for reg in ("formal", "polite"):
+        q = S.TRUST_TAIL[reg].format(who="그 팀원")
+        assert S.text_issues("네.", q, leader_texts=[T_ANS], case_qs=[], asked=set(), plan="own") == [] and not S.lead_question(q) and not S.then_question(q), q
+    sysk = dict(sub_name="신뢰형성", can_close=False, prior=False, then_asked=False, single_tail=False)
+    assert S.TRUST_LINE not in S.build_system("mid", "Jessica", **sysk) and S.TRUST_LINE in S.build_system("mid", "Jessica", trust_ask=True, **sysk)
